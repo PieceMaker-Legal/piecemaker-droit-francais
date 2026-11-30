@@ -200,6 +200,58 @@ footer { margin-block: 28px; }
     <p><strong>Correctif.</strong> Dans <code>service.ts</code>, faire primer le modèle explicite du projet au prochain tour. Si le choix « Modèle par défaut » est activé, effacer le modèle mémorisé par le chat via le raccord de <code>index.ts</code>.</p>
     <p>Vérifier le couple fournisseur et modèle avant l’appel. En mode Auto, <code>ModelSelect</code> mélange les catalogues alors que le serveur choisit le premier fournisseur connecté. Limiter les choix au fournisseur effectif ou enregistrer le couple.</p>
   </article>
+
+  <article class="card">
+    <h3>4. Vue personnalisée absente du volet Agent</h3>
+    <p>Le clic sur « Vue personnalisée » sélectionne « Fils ». <code>AgentPanel.tsx:275–283</code> lit ou mémorise le filtre d’état dans <code>localStorage</code>, sous la clé <code>pm-agent-view</code>.</p>
+    <p>La branche auditée ne déclare aucun onglet dédié. Le test du clic dans le DOM a restauré le filtre. Il n’a monté ni visionneuse ni iframe, même avec la vue épinglée fournie au volet.</p>
+    <p>Le fichier <code>artifact.json</code> contient le tag <code>agent-custom-view</code>. La vue <code>vue-personnalisee</code> est épinglée et possède une version 2. Le test HTTP isolé la retrouve dans la liste épinglée.</p>
+    <p><code>artifacts.mjs:158–165, 379–382</code> omet le tag dans les résumés. La liste filtre par épinglage et par type. <code>index.ts:244</code> réduit encore la liste du volet Agent à l’URL, au titre et à la date.</p>
+    <p>Le parcours HTML existant passe par <code>ProjectArtifact</code>, <code>ReviewedPage</code> puis <code>ArtifactFrame</code>. Ce dernier demande un jeton et attend le signal <code>ready</code> du script injecté.</p>
+    <p>Sur le serveur isolé, <code>POST /api/piecemaker/artifacts/:id/frame</code> renvoie 200 et un jeton valable une heure. <code>GET /api/piecemaker/local/artifact-frame/…</code> sert le HTML v2 et le script injecté avec HTTP 200.</p>
+    <p>Le serveur a répondu 404 avec un jeton inconnu. La politique de sécurité est construite à partir du domaine et du port reçus. Le test a vérifié l’en-tête avec <code>localhost:5173</code>.</p>
+    <p><strong>Correctif.</strong> Raccorder un onglet à <code>ProjectCustomView</code> et au détail de <code>vue-personnalisee</code>, puis réutiliser <code>ArtifactFrame</code>. Filtrer le tag ou l’identifiant historique côté serveur dans les galeries et les listes de session.</p>
+    <p>Les commits <code>69e33c82f</code>, <code>5f8af7cc2</code> et <code>9bcbd195b</code> portent déjà ces changements sur une autre branche. Reprendre leurs ajouts ciblés en gardant les évolutions du volet Agent courant.</p>
+    <p>Le commit <code>e4e91e341</code> traite séparément le domaine transmis par le proxy Vite. Le vérifier si le navigateur bloque le script de l’iframe après raccordement.</p>
+    <p class="muted">Contrôles effectués dans un DOM simulé et sur les routes Express isolées avec la vraie version 2. L’exécution de l’iframe dans l’application complète reste à vérifier.</p>
+  </article>
+
+  <article class="card">
+    <h3>5. Réglages enregistrés et moment d’application</h3>
+    <p>Le volet envoie <code>PUT /api/piecemaker/orchestrateur/settings</code>. <code>routes.ts:27–34, 80</code> sélectionne le projet, puis <code>applySettings</code> valide et fusionne les champs envoyés.</p>
+    <p><code>service.ts:428–447</code> appelle <code>save()</code>. <code>store.ts:29–37</code> remplace le fichier <code>etat.json</code> de ce projet et incrémente sa révision. L’agent central a son propre fichier.</p>
+    <p>Un essai PUT sur dossier fictif a vérifié les champs enregistrés et le refus du dream hors agent central. Les paramètres du projet réel ont été lus seuls.</p>
+  </article>
+
+  <div class="card scroll" tabindex="0" role="region" aria-label="Application des réglages">
+    <table>
+      <caption>Enregistrement et application des réglages</caption>
+      <thead><tr><th scope="col">Champ dans <code>settings</code></th><th scope="col">Application et limite</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Instructions<br><code>instructions</code></th><td>Enregistrées. Injectées au début d’une session, au premier tour après recyclage et au lancement d’un nouveau fil. Le tour suivant d’une session déjà ouverte garde ses anciennes consignes. Vérifié sur trois tours fictifs.</td></tr>
+        <tr><th scope="row">Fournisseur de l’agent<br><code>orchestratorProvider</code></th><td>Enregistré. Recycle immédiatement si le chat existe et que l’agent est au repos. Pendant un tour, le recyclage attend sa fin. Le prochain événement démarre avec le nouveau fournisseur. Voir <code>service.ts:194–205, 224, 260, 439–443</code>.</td></tr>
+        <tr><th scope="row">Modèle de l’agent<br><code>orchestratorModel</code></th><td>Enregistré. Appliqué seulement si la session visible n’a pas de modèle mémorisé. Le test confirme que l’ancien modèle l’emporte avant et après recyclage. Voir le bug 3.</td></tr>
+        <tr><th scope="row">Fournisseur des fils<br><code>defaultProvider</code></th><td>Enregistré. Relu par <code>prepareThread</code> à la création si le fournisseur est absent ou Auto. Le choix « chat » suit le fournisseur du chat visible. Un fournisseur explicite garde la priorité.</td></tr>
+        <tr><th scope="row">Modèles des fils<br><code>defaultModels</code></th><td>Enregistrés et fusionnés par fournisseur. <code>prepareThread</code> choisit le modèle explicite, puis le défaut du fournisseur, puis celui du catalogue. Le choix est fixé dans le fil à sa création. Il n’existe aucun champ global de modèle pour les fils.</td></tr>
+        <tr><th scope="row">Simultanés<br><code>concurrency</code></th><td>Entiers positifs, fusionnés par fournisseur. <code>drain</code> relit aussitôt la limite pour les fils en file. Les fils en cours et bloqués occupent une place. Une baisse laisse finir les tours déjà partis.</td></tr>
+        <tr><th scope="row">Dossiers autorisés<br><code>folders</code></th><td>Chemins normalisés et enregistrés. <code>allowed</code> et <code>drain</code> filtrent les fils en file. Une approbation déjà ouverte doit encore être traitée. Au central, le prompt relit la liste lors de la reprise. Le dream ignore cette liste.</td></tr>
+        <tr><th scope="row">Recyclage<br><code>recycleAfter</code></th><td>Entier positif, enregistré. <code>service.ts:245–249</code> compare le seuil après le prochain tour réussi. Le seuil de contexte de 70 % peut déclencher plus tôt. Le bouton de recyclage est une action séparée.</td></tr>
+        <tr><th scope="row">Dream<br><code>dream</code></th><td>Enregistré au central seulement. <code>dreamDue</code> relit <code>enabled</code> et <code>cron</code> au passage du minuteur. <code>dream</code> relit son fournisseur et son modèle avant les appels. Le lancement manuel peut partir même si le cron est désactivé.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>Corrections ciblées des réglages</h3>
+    <ul>
+      <li><strong>Instructions différées.</strong> Indiquer « au prochain recyclage » dans le volet. Si l’effet au tour suivant est attendu, planifier une reprise à la fin du tour en cours après enregistrement.</li>
+      <li><strong>Retour au modèle de fil par défaut.</strong> <code>AgentPanel.tsx:209–210</code> intercepte le choix vide avec <code>model &amp;&amp; save</code>. Envoyer le vide et retirer cette valeur du réglage par fournisseur côté serveur. Valider les modèles saisis contre le catalogue disponible.</li>
+      <li><strong>Dossiers et dream.</strong> Dans <code>service.ts:519</code>, filtrer aussi par <code>allowed(folder)</code>. Actuellement, un dossier retiré reste éligible s’il a de l’activité. Si un dossier est ajouté par Paramètres, réconcilier la demande d’accès en attente de ce dossier.</li>
+      <li><strong>Champs numériques.</strong> Dans <code>AgentPanel.tsx:200–212</code>, synchroniser les entrées avec les valeurs enregistrées. Vérifier les entiers positifs avant envoi. Les champs actuels utilisent <code>defaultValue</code> et peuvent garder un nombre périmé à l’écran.</li>
+    </ul>
+    <p>Chaque champ accepté par le serveur a un lecteur. Les défauts confirmés sont le modèle masqué, le retour au défaut bloqué et la liste des dossiers ignorée par le dream.</p>
+    <p class="muted">État réel, révision 15200 : modèle agent vide, fournisseur Mistral, fils Codex Sol, trois simultanés par fournisseur et recyclage à 60 tours. Aucune configuration de dream dans cet état de projet.</p>
+  </div>
 </section>
 
 <section id="priorites">
@@ -208,7 +260,10 @@ footer { margin-block: 28px; }
     <li><strong>Conserver le motif et suspendre les appels en cas de quota.</strong> Montrer l’erreur et l’heure de reprise dans le chat public. Vérifier qu’aucun nouveau tour ne repart pendant la suspension.</li>
     <li><strong>Conserver les demandes interrompues.</strong> Vérifier un refus au démarrage, un échec après action et un redémarrage pendant un tour. Vérifier qu’un fil arrêté reste arrêté.</li>
     <li><strong>Appliquer le modèle choisi.</strong> Vérifier le modèle du tour suivant avec une ancienne valeur en base. Vérifier aussi le retour au défaut et le fournisseur Auto.</li>
+    <li><strong>Respecter les dossiers actifs dans le dream.</strong> Vérifier qu’un dossier retiré cesse d’être éligible. Régler aussi les demandes d’accès en attente lors d’une autorisation explicite.</li>
+    <li><strong>Raccorder la vue personnalisée.</strong> Vérifier le clic, le jeton et le signal <code>ready</code>. Vérifier que la vue sort des listes générales.</li>
     <li><strong>Retirer le bloc vide.</strong> Vérifier un ancien post, un nouveau post et une notification. Préserver un bloc contenant des citations.</li>
+    <li><strong>Afficher le moment d’application des réglages.</strong> Vérifier le retour au modèle de fil par défaut et la valeur affichée après un changement extérieur.</li>
     <li><strong>Mesurer les prochains incidents.</strong> Compter les tours, appels et entrées/sorties par rôle, fournisseur et résultat. Enregistrer le motif du recyclage séparément du récapitulatif envoyé.</li>
   </ol>
 </section>
@@ -254,7 +309,7 @@ footer { margin-block: 28px; }
 </main>
 
 <footer>
-  <p>Audit du code à la révision Git <code>4879ee6a0</code> et des journaux disponibles. Les 32 tests ciblés existants passent. Aucun nouveau tour fournisseur lancé pour reproduire les incidents.</p>
+  <p>Audit du code à la révision Git <code>4879ee6a0</code> et des journaux disponibles. Les 42 tests ciblés existants passent. Les contrôles supplémentaires portent sur le clic, les routes de la visionneuse et la persistance des réglages. Aucun nouveau tour fournisseur lancé pour reproduire les incidents.</p>
 </footer>
 </body>
 </html>
