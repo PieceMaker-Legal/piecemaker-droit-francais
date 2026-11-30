@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit agent PieceMaker</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --fg: #f7f7f8;
+  --muted: #a4a4ac;
+  --line: #ffffff19;
+  --accent: #9ab6ff;
+  --card: #161618;
+  --chip: #252529;
+  --time: #f5b13d;
+  --wash: #352345;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7fa;
+  --fg: #19191d;
+  --muted: #5e5e6b;
+  --line: #20203023;
+  --accent: #244cb0;
+  --card: #ffffff;
+  --chip: #eeeeF4;
+  --time: #785005;
+  --wash: #e7ddf5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0a0a0b;
+    --fg: #f7f7f8;
+    --muted: #a4a4ac;
+    --line: #ffffff19;
+    --accent: #9ab6ff;
+    --card: #161618;
+    --chip: #252529;
+    --time: #f5b13d;
+    --wash: #352345;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --fg: #f7f7f8;
+  --muted: #a4a4ac;
+  --line: #ffffff19;
+  --accent: #9ab6ff;
+  --card: #161618;
+  --chip: #252529;
+  --time: #f5b13d;
+  --wash: #352345;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 Inter, system-ui, sans-serif;
+}
+header, main, footer { padding-inline: 16px; }
+header { background: linear-gradient(155deg, var(--wash), var(--bg) 75%); padding-block: 48px 20px; }
+.wrap, main, footer { max-width: 792px; margin-inline: auto; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -.025em; }
+h1 { margin: 8px 0 16px; font-size: clamp(2.4rem, 8vw, 4.25rem); }
+h2 { margin: 0 0 20px; font-size: clamp(1.5rem, 4vw, 2rem); }
+h3 { margin: 0 0 10px; font-size: 1.12rem; }
+p { margin: 0 0 12px; }
+time { color: var(--time); }
+a { color: var(--accent); }
+a:focus-visible, .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+nav a { background: var(--chip); border-radius: 999px; padding: 5px 12px; text-decoration: none; }
+section { margin-block: 26px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; margin-block: 12px; padding: clamp(16px, 4vw, 24px); }
+.card > :last-child { margin-bottom: 0; }
+.muted, footer { color: var(--muted); font-size: .94rem; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 8px; margin: 20px 0 0; }
+.metrics div { padding: 12px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; }
+.metrics dt { color: var(--muted); font-size: .92rem; }
+.metrics dd { margin: 0; font-size: 1.55rem; font-weight: 680; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+caption { text-align: left; font-weight: 650; padding-bottom: 8px; }
+th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { color: var(--muted); font-size: .9rem; }
+.num { text-align: right; white-space: nowrap; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+ul, ol { margin: 0 0 12px; padding-left: 1.4em; }
+li + li { margin-top: 8px; }
+footer { margin-block: 28px; }
+@media print {
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --fg: #15151a;
+    --muted: #4a4a52;
+    --line: #c6c6d0;
+    --accent: #244cb0;
+    --card: #ffffff;
+    --time: #563a09;
+    --wash: #ffffff;
+  }
+  header { padding-top: 0; }
+  nav { display: none; }
+  tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <time datetime="2026-11-30">30 novembre 2026</time>
+    <h1>Audit agent PieceMaker</h1>
+    <p>Le quota Codex a déclenché 4 671 échecs du coordinateur en environ 22 heures. Le correctif du 25 novembre coupe la boucle de reprise autonome.</p>
+    <p>La priorité reste de transmettre la cause au chat et de conserver les demandes en attente quand le quota bloque un tour.</p>
+    <dl class="metrics">
+      <div><dt>Alertes dans l’état</dt><dd>10</dd></div>
+      <div><dt>Fils du projet</dt><dd>18</dd></div>
+      <div><dt>Fils relancés</dt><dd>9</dd></div>
+      <div><dt>Tokens Codex du coordinateur</dt><dd>22,5 M</dd></div>
+    </dl>
+    <nav aria-label="Sommaire">
+      <a href="#deroule">Déroulé</a>
+      <a href="#bugs">Causes et correctifs</a>
+      <a href="#priorites">Priorités</a>
+      <a href="#tokens">Tokens</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section id="deroule">
+  <h2>Déroulé observé</h2>
+  <div class="card">
+    <p>L’état du projet, révision 15193, contient 129 messages du 20 au 30 novembre. Le coordinateur en a 75, l’avocat 44 et le système 10.</p>
+    <p>Les 10 alertes système ont le même texte, « Échec du coordinateur : Tour interrompu. ». Neuf datent du 20 novembre et une du lendemain.</p>
+    <p>L’état compte 7 tours réussis dans la session interne actuelle et 4 674 recyclages cumulés. Le compteur de recyclage augmente dès la réinitialisation.</p>
+    <p>Le dernier coordinateur utilise <code>mistral-large-latest</code> selon la base de l’application. Le réglage de modèle du projet est vide. Le modèle par défaut des fils Codex est <code>gpt-6.2-sol</code>.</p>
+    <p class="muted">Source de comptage : <code>.piecemaker/orchestrateur/etat.json</code> et bases locales des applications de bureau et de développement.</p>
+  </div>
+
+  <div class="card scroll" tabindex="0" role="region" aria-label="Fils par fournisseur">
+    <table>
+      <caption>Fils par fournisseur</caption>
+      <thead><tr><th scope="col">Fournisseur</th><th scope="col" class="num">Fils</th><th scope="col" class="num">Réponses</th><th scope="col" class="num">Relances</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Codex</th><td class="num">11</td><td class="num">14</td><td class="num">7</td></tr>
+        <tr><th scope="row">Mistral</th><td class="num">5</td><td class="num">8</td><td class="num">2</td></tr>
+        <tr><th scope="row">Claude</th><td class="num">2</td><td class="num">2</td><td class="num">0</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <p>Le projet compte 8 fils clos, 6 à relire, 2 en cours, 1 arrêté et 1 en échec. Il conserve 24 réponses de fils.</p>
+    <p>Cinq des six fils à relire ont été relancés. Deux fils marqués clos gardent une erreur et zéro réponse. La clôture manuelle peut produire cet état.</p>
+    <p>Les journaux des fils Codex comptent 10 fins de tour pour quota atteint. Un journal Claude montre une erreur de limite HTTP 429.</p>
+    <p>Une des trois recherches rapides Mistral a rencontré une limite de contexte. Le motif du fil arrêté reste indéterminé.</p>
+    <p class="muted">Le statut <code>review_ready</code> signale une réponse à relire. Le statut <code>stopped</code> peut suivre un arrêt explicite ou un événement <code>aborted</code>.</p>
+  </div>
+</section>
+
+<section id="bugs">
+  <h2>Causes et correctifs minimaux</h2>
+  <article class="card">
+    <h3>1. Interruptions, relances et demandes perdues</h3>
+    <p>Codex a journalisé 4 760 démarrages, 4 759 fins et 4 671 refus pour quota dans 4 673 sessions internes. Les heures vont du 20 novembre à 10 h 47 au 21 à 9 h 57, heure de Paris.</p>
+    <p><code>server/piecemaker/index.ts:211–217</code> transforme une fin <code>success: false</code> en « Tour interrompu. ». La fin regroupe les arrêts et les sorties en erreur. Le motif du fournisseur se perd à cette étape. Les alertes système restent dans le journal du projet. Le filtre du chat public les écarte.</p>
+    <p>Dans le code historique, chaque échec recycle la session. Le moteur relance ensuite le récapitulatif seul après dix secondes, même avec une file vide.</p>
+    <p>Le commit <code>012912799</code> supprime ce tour autonome. Désormais, le récapitulatif attend un nouvel événement et part avec sa clé de session.</p>
+    <p>Dans le code actuel, un échec après démarrage consomme le lot d’événements. Au redémarrage, le lot en cours existe seulement en mémoire. La demande peut ainsi rester visible dans le chat sans reprise automatique.</p>
+    <p><code>service.ts:286–354, 575</code> relance automatiquement un fil une fois, sauf modèle invalide. Le compteur est attaché au fil. Il reste consommé après succès. La relance ajoute une phrase générique à la boîte déjà dépilée.</p>
+    <p><code>store.ts:55–78</code> marque les fils actifs en échec au redémarrage. Cette voie produit un autre message que « Tour interrompu. ».</p>
+    <p><strong>Correctif.</strong> Dans <code>index.ts</code>, remonter l’erreur du fournisseur et le motif d’arrêt. Dans <code>service.ts</code>, détecter le quota avec <code>detectQuotaLimit</code> et suspendre la file jusqu’à sa réouverture.</p>
+    <p>Conserver le lot des tentatives refusées. Pour un tour déjà lancé, reprendre les événements encore sans suite et éviter les doubles actions. Enregistrer le lot en cours avec l’état pour couvrir un redémarrage.</p>
+    <p>Appliquer la même règle aux fils. Garder l’unique relance pour une erreur transitoire et lui redonner l’entrée du tour.</p>
+  </article>
+
+  <article class="card">
+    <h3>2. Bloc de citations vide dans le chat</h3>
+    <p><code>harness/citation-instructions.ts</code> exige le bloc <code>&lt;CITATIONS&gt;[]&lt;/CITATIONS&gt;</code> sans source. <code>harness/chat-harness.ts:73–78, 148–150</code> ajoute cette consigne au prompt interne du coordinateur et à celui des fils.</p>
+    <p><code>prompt.ts:16</code> rend le texte final interne privé. Le harnais filtre les blocs dans le flux de texte. Les arguments de <code>post_message</code> suivent un autre chemin.</p>
+    <p><code>service.ts:665–676</code> enregistre le texte de <code>post_message</code> et <code>edit_message</code> tel quel. <code>chatHistory</code> le renvoie au chat public via <code>orchestrator-runtime.ts:25–32</code>.</p>
+    <p>Les journaux privés Codex contiennent 87 fins de tour réduites au bloc vide. L’état public du projet conserve un post avec ce bloc. Ce relevé confirme les deux voies et mesure leur fréquence locale.</p>
+    <p><strong>Correctif.</strong> Dans <code>service.ts</code>, retirer le suffixe vide à la présentation d’un post du coordinateur, y compris dans l’historique existant. Préserver les blocs non vides et valider le texte restant.</p>
+    <p>Dans <code>citation-instructions.ts</code>, supprimer aussi l’obligation d’émettre le bloc vide. Si l’injection est désactivée pour la coordination, distinguer ce rôle des fils et des recherches rapides.</p>
+  </article>
+
+  <article class="card">
+    <h3>3. Modèle sélectionné ignoré</h3>
+    <p><code>AgentPanel.tsx:192–200</code> utilise <code>ModelSelect</code> pour envoyer le modèle avec <code>PUT /api/piecemaker/orchestrateur/settings</code>. <code>routes.ts:80</code> mène à <code>applySettings</code>.</p>
+    <p><code>update_project_settings</code> convertit <code>orchestrator_provider</code> et <code>orchestrator_model</code> vers les mêmes réglages. La modification du modèle est donc enregistrée.</p>
+    <p><code>service.ts:226</code> choisit d’abord le modèle de la session visible. Cette valeur masque le modèle du projet. Le compositeur peut remplir cette valeur à chaque envoi.</p>
+    <p>Le recyclage conserve la session visible et son modèle. <code>changeChatProvider</code> efface ce modèle au changement de fournisseur. Un changement de modèle seul ne déclenche aucune action équivalente.</p>
+    <p><strong>Correctif.</strong> Dans <code>service.ts</code>, faire primer le modèle explicite du projet au prochain tour. Si le choix « Modèle par défaut » est activé, effacer le modèle mémorisé par le chat via le raccord de <code>index.ts</code>.</p>
+    <p>Vérifier le couple fournisseur et modèle avant l’appel. En mode Auto, <code>ModelSelect</code> mélange les catalogues alors que le serveur choisit le premier fournisseur connecté. Limiter les choix au fournisseur effectif ou enregistrer le couple.</p>
+  </article>
+</section>
+
+<section id="priorites">
+  <h2>Corrections par priorité</h2>
+  <ol class="card">
+    <li><strong>Conserver le motif et suspendre les appels en cas de quota.</strong> Montrer l’erreur et l’heure de reprise dans le chat public. Vérifier qu’aucun nouveau tour ne repart pendant la suspension.</li>
+    <li><strong>Conserver les demandes interrompues.</strong> Vérifier un refus au démarrage, un échec après action et un redémarrage pendant un tour. Vérifier qu’un fil arrêté reste arrêté.</li>
+    <li><strong>Appliquer le modèle choisi.</strong> Vérifier le modèle du tour suivant avec une ancienne valeur en base. Vérifier aussi le retour au défaut et le fournisseur Auto.</li>
+    <li><strong>Retirer le bloc vide.</strong> Vérifier un ancien post, un nouveau post et une notification. Préserver un bloc contenant des citations.</li>
+    <li><strong>Mesurer les prochains incidents.</strong> Compter les tours, appels et entrées/sorties par rôle, fournisseur et résultat. Enregistrer le motif du recyclage séparément du récapitulatif envoyé.</li>
+  </ol>
+</section>
+
+<section id="tokens">
+  <h2>Tokens et fenêtres d’usage</h2>
+  <div class="card scroll" tabindex="0" role="region" aria-label="Tokens relevés">
+    <table>
+      <caption>Tokens relevés dans les journaux du projet</caption>
+      <thead><tr><th scope="col">Activité</th><th scope="col" class="num">Entrée</th><th scope="col" class="num">Sortie</th><th scope="col" class="num">Total</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Coordination Codex</th><td class="num">22 483 807</td><td class="num">32 907</td><td class="num">22 516 714</td></tr>
+        <tr><th scope="row">Fils Codex</th><td class="num">146 442 880</td><td class="num">210 170</td><td class="num">146 653 050</td></tr>
+        <tr><th scope="row">Fils Claude</th><td class="num">2 147 975</td><td class="num">9 500</td><td class="num">2 157 475</td></tr>
+        <tr><th scope="row">Coordination Mistral</th><td class="num">608 513</td><td class="num">506</td><td class="num">609 019</td></tr>
+        <tr><th scope="row">Fils Mistral</th><td class="num">111 742</td><td class="num">425</td><td class="num">112 167</td></tr>
+        <tr><th scope="row">Recherches rapides Mistral</th><td class="num">242 368</td><td class="num">740</td><td class="num">243 108</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <p><strong>Codex.</strong> Somme du dernier <code>total_token_usage</code> par journal. Des compteurs existent dans 5 des 4 673 sessions internes et 8 des 10 journaux de fils accessibles.</p>
+    <p>La coordination représente 13,3 % du volume Codex mesuré. Les entrées de coordination incluent 21 879 552 tokens lus en cache, soit 97,3 %.</p>
+    <p>La plupart des tentatives refusées n’ont aucun compteur. Le coût de la boucle reste inconnu. Le récapitulatif courant inclut jusqu’à 20 messages, la dernière réponse de chaque fil, les livrables et les décisions ouvertes.</p>
+    <p><strong>Claude.</strong> Dernier <code>cost-state.modelUsage</code> des deux journaux de fils. L’entrée inclut les lectures et créations de cache. La sortie inclut déjà la part de raisonnement.</p>
+    <p><strong>Mistral.</strong> Somme du dernier appel connu par session. Le compteur existe pour 3 sessions internes, 1 des 5 fils et 3 recherches rapides. Ces valeurs couvrent une partie de la consommation.</p>
+    <p>Le compteur du chat mesure la place occupée par le dernier appel dans la fenêtre du modèle. Après un tour réussi, le coordinateur recycle au-delà de 70 % ou au seuil de tours, ici 60.</p>
+    <p>Les historiques ne permettent pas de reconstituer la facture. Les fenêtres ci-dessous mesurent l’usage du compte entier. Les dates de remise à zéro proviennent directement de Codex.</p>
+  </div>
+  <div class="card scroll" tabindex="0" role="region" aria-label="Fenêtres d’usage des comptes">
+    <table>
+      <caption>Fenêtres d’usage au 30 novembre 2026, vers 11 h 01 (Paris)</caption>
+      <thead><tr><th scope="col">Fournisseur</th><th scope="col">5 heures</th><th scope="col">7 jours</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Codex</th><td>6 % utilisés<br>Remise à zéro le 1er déc. à 15 h 10</td><td>36 % utilisés<br>Remise à zéro le 4 déc. à 12 h 02</td></tr>
+        <tr><th scope="row">Claude</th><td colspan="2">Lecture SDK interrompue après 20 secondes. Valeurs indisponibles.</td></tr>
+        <tr><th scope="row">Mistral</th><td colspan="2">Fenêtres absentes de l’API utilisée par PieceMaker.</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">Relevé de compte Codex via <code>account/rateLimits/read</code>. La jauge appelle <code>GET /api/piecemaker/provider-limits</code>. La documentation est dans <code>docs/consommation-providers.md</code>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Audit du code à la révision Git <code>4879ee6a0</code> et des journaux disponibles. Les 32 tests ciblés existants passent. Aucun nouveau tour fournisseur lancé pour reproduire les incidents.</p>
+</footer>
+</body>
+</html>
