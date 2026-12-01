@@ -8,6 +8,7 @@ import { withWorkspacePanels, WorkspaceIconTabs } from '@/modules/piecemaker-wor
 import { AgentChatCard } from '@/modules/piecemaker-workspace-tabs/agent/AgentCards';
 import { AgentPanel } from '@/modules/piecemaker-workspace-tabs/agent/AgentPanel';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
+import { ThemeProvider } from '@/shared/context/ThemeContext';
 import type { AgentState, AgentThread } from '@/modules/piecemaker-workspace-tabs/agent/agentApi';
 import type { AppTab, Project, ProjectSession } from '@/shared/types';
 
@@ -144,6 +145,20 @@ it('limite le catalogue Auto au fournisseur effectif et envoie le choix par déf
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: PROJECT, orchestratorModel: '' }, method: 'PUT' });
 });
 
+it('ouvre la vue personnalisée vide du projet', async () => {
+  const projectPath = '/dossiers/vue-fictive';
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    if (url.pathname.endsWith('/vue-personnalisee')) return Response.json({ code: 'not_found' }, { status: 404 });
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(<ThemeProvider><MemoryRouter><AgentPanel projectPath={projectPath} projectId="projet-fictif" /></MemoryRouter></ThemeProvider>);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Vue personnalisée' }));
+  expect(await screen.findByText(/Demandez à l’agent de créer la vue personnalisée/)).toBeTruthy();
+  expect(fetcher.mock.calls.some(([input]) => new URL(input, 'http://localhost').pathname.endsWith('/vue-personnalisee'))).toBe(true);
+});
+
 const Workspace = withWorkspacePanels((props) => <>
   <output data-testid={`main ${props.selectedProject?.fullPath}`} data-project-id={props.selectedProject?.projectId}>{props.selectedSession?.id}</output>
   <WorkspaceIconTabs activeTab={props.activeTab} setActiveTab={props.setActiveTab} shouldShowTasksTab={false} shouldShowBrowserTab={false} />
@@ -191,7 +206,7 @@ it('réunit les instructions et les réglages et permet d’arrêter chaque type
   render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
   expect(await screen.findByRole('textbox', { name: /Instructions du projet/ })).toBeTruthy();
-  expect(screen.getAllByRole('tab')).toHaveLength(3);
+  expect(screen.getAllByRole('tab')).toHaveLength(4);
   fireEvent.click(screen.getByRole('tab', { name: 'Tâches planifiées' }));
   for (const [title, kind, id] of [[thread.title, 'reminder', 'f1'], ['Message fictif', 'once', 's1'], ['Routine fictive', 'cron', 's2']]) {
     expect(screen.queryByRole('button', { name: `Arrêter : ${title}` })).toBeNull();

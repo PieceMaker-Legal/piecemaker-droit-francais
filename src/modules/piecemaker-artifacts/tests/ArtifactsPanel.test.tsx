@@ -2,10 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { SessionArtifacts } from '@/modules/piecemaker-artifacts';
-import { ProjectArtifact } from '@/modules/piecemaker-artifacts/ArtifactsPanel';
+import { ProjectArtifact, ProjectCustomView } from '@/modules/piecemaker-artifacts/ArtifactsPanel';
 import { ThemeProvider } from '@/shared/context/ThemeContext';
 import type { ArtifactThread } from '@/shared/types';
-
 import { mount, unmount } from '@/../plugins/piecemaker-artifacts/src/index';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -77,6 +76,32 @@ test('a review opened from Project saves annotations and decisions to its select
   expect(screen.queryByText(quote)).toBeNull();
 });
 
+test('the Agent view loads the latest version and waits for its ready signal', async () => {
+  const project = '/dossiers/vue-fictive';
+  const frameVersions: string[] = [];
+  const request = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    if (url.pathname.endsWith('/vue-personnalisee')) return Response.json({
+      id: 'vue-personnalisee', title: 'Vue projet', version: 2, url: 'piecemaker://artifact/vue-personnalisee',
+      data_stamp: 0, created_at: '2026-01-01', versions: [{ version: 2, published_at: '2026-01-02' }, { version: 1, published_at: '2026-01-01' }],
+    });
+    if (url.pathname.endsWith('/frame')) {
+      frameVersions.push(url.searchParams.get('ver') ?? '');
+      return Response.json({ src: '/frame-v2' });
+    }
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', request);
+  render(<ThemeProvider><ProjectCustomView project={project} /></ThemeProvider>);
+  const frame = await screen.findByTitle('Vue projet');
+  expect(frameVersions).toEqual(['2']);
+  fireEvent(window, new MessageEvent('message', {
+    source: (frame as HTMLIFrameElement).contentWindow,
+    data: { channel: 'piecemaker-artifact', op: 'ready' },
+  }));
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+});
+
 test('the original gallery opens HTML and Word artifacts from the thread', async () => {
   const project = '/dossiers/projet-fictif';
   const id = 'note-fictive';
@@ -112,7 +137,7 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
   try {
     const tab = within(container);
     await tab.findByRole('heading', { name: title });
-    expect(tab.getByRole('tab', { name: 'Tous' }).getAttribute('aria-selected')).toBe('true');
+    expect(tab.getByRole('tab', { name: 'Artefacts' }).getAttribute('aria-selected')).toBe('true');
     render(<SessionArtifacts project={project} sessionId="fil-fictif" subscribe={() => () => undefined} />);
     const threadArtifacts = within(await screen.findByRole('group', { name: 'Artifacts de la session' }));
     fireEvent.click(threadArtifacts.getByRole('button', { name: title }));
