@@ -5,13 +5,14 @@ import path from 'node:path';
 import { z } from 'zod/v4';
 
 import { isImageAttachmentDescriptor } from '@/shared/image-attachments.js';
+import { detectQuotaLimit } from '../../../shared/piecemaker/quota-limit.js';
 
 import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage } from './prompt.js';
 import { openProjectStore } from './store.js';
 import { RUNNABLE_PROVIDERS, THREAD_STATES } from './types.js';
 import type {
   ChatMessage, Decision, Deliverable, OrchestratorDependencies, ProviderChoice, Reaction,
-  Settings, Thread, ThreadReply, TurnOptions, WakeEvent,
+  Settings, Thread, ThreadReply, TurnOptions, TurnResult, WakeEvent,
 } from './types.js';
 
 const SESSION_TITLE = 'PieceMaker Agent';
@@ -130,6 +131,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   let currentBatch: WakeEvent[] = [];
   let generation = 0;
   let retryAt = 0;
+  let waitingForQuota = false;
+  const providerSuspensions = orch.providerSuspensions ??= {};
   const id = (prefix: string) => prefix + '_' + randomUUID();
   const dossiers = () => [...new Set(deps.approvedFolders().map(canonical))].filter(folder => folder !== root);
   function dossier(folder: string | undefined) {
@@ -166,6 +169,12 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const available = await deps.providers(orch.userId);
     return RUNNABLE_PROVIDERS.find(p => (choice === 'auto' || choice === p) && available.some(s => s.provider === p && s.authenticated))
       ?? refuse(400, 'Fournisseur déconnecté. Utilisez suggest_connectors.');
+  }
+  async function orchestratorProvider(choice: ProviderChoice) {
+    const available = await deps.providers(orch.userId);
+    const connected = RUNNABLE_PROVIDERS.filter(p => (choice === 'auto' || choice === p) && available.some(s => s.provider === p && s.authenticated));
+    const selected = connected[0];
+    return selected ? providerSuspensions[selected] ? null : selected : provider(choice);
   }
   async function knownModel(p: (typeof RUNNABLE_PROVIDERS)[number], model: string) {
     const models = await deps.models(p);
@@ -205,7 +214,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return orch.chatSessionId;
   }
   function pump() {
-    if (!orch.running && orch.pending.length && deps.now().getTime() >= retryAt) void orchestrate();
+    if (!waitingForQuota && !orch.running && orch.pending.length && deps.now().getTime() >= retryAt) void orchestrate();
   }
   async function orchestrate() {
     generation++;
@@ -219,9 +228,15 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     save();
     let launched = false;
     let rotate = false;
+    let turnResult: TurnResult | undefined;
     try {
       if (recap) await recoverPreviousPosts();
-      const p = orch.provider ?? await provider(initialProvider);
+      const p = orch.provider && !providerSuspensions[orch.provider] ? orch.provider : await orchestratorProvider(initialProvider);
+      if (!p) {
+        orch.pending.unshift(...batch);
+        waitingForQuota = true;
+        return;
+      }
       const chatSessionId = ensureChat(p);
       const model = deps.sessionModel(chatSessionId) || state.settings.orchestratorModel || await deps.defaultModel(p);
       const permissions = await deps.permissions(p, orch.userId);
@@ -238,6 +253,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__orchestrateur', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
         disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__orchestrateur'), ...ORCHESTRATOR_DENIED])],
       });
+      turnResult = result;
       if (!result.started) {
         orch.pending.unshift(...batch);
         retryAt = deps.now().getTime() + 10000;
@@ -251,8 +267,18 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       rotate = launched;
       if (!launched) retryAt = deps.now().getTime() + 10000;
       if (!launched) orch.pending.unshift(...batch);
-      const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
-      if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
+      const quota = turnResult?.reason === 'quota' ? detectQuotaLimit(turnResult.error, deps.now()) : null;
+      if (quota && orch.provider) {
+        const resetAt = quota.resetAt && Number.isFinite(quota.resetAt.getTime()) ? quota.resetAt.toISOString() : null;
+        providerSuspensions[orch.provider] = { resetAt };
+        waitingForQuota = true;
+        const resume = resetAt ? `Reprise prévue le ${new Date(resetAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Utilisez « Recycler l’orchestrateur maintenant » pour reprendre explicitement.';
+        add('orchestrator', `Quota atteint chez ${orch.provider}. ${resume}`, { posted: true });
+        if (orch.chatSessionId) deps.chatChanged(orch.chatSessionId);
+      } else {
+        const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
+        if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
+      }
     } finally {
       for (const row of userMessages) reaction(row, 'system', '👀', false);
       orch.running = false;
@@ -439,6 +465,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const providerChanged = patch.orchestratorProvider && settings.orchestratorProvider !== patch.orchestratorProvider;
     Object.assign(settings, { ...patch, concurrency: { ...settings.concurrency, ...patch.concurrency }, defaultModels: { ...settings.defaultModels, ...patch.defaultModels } });
     if (providerChanged && orch.chatSessionId && !orch.running) {
+      waitingForQuota = false;
       resetSession();
       queueMicrotask(() => pump());
     }
@@ -561,6 +588,17 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   function tick() {
     const date = deps.now();
     const stamp = date.toISOString();
+    let quotaReleased = false;
+    for (const [key, suspension] of Object.entries(providerSuspensions)) {
+      if (suspension?.resetAt && suspension.resetAt <= stamp) {
+        delete providerSuspensions[key as keyof typeof providerSuspensions];
+        quotaReleased = true;
+      }
+    }
+    if (quotaReleased) {
+      waitingForQuota = false;
+      save();
+    }
     for (const [key, type] of [['quietAt', 'quiet'], ['holdingUntil', 'time_limit']] as const) {
       if (orch[key] && orch[key] <= stamp) {
         orch[key] = null;
@@ -948,6 +986,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     recycle() {
       if (orch.running) manualRecycle = true;
       else {
+        for (const provider of RUNNABLE_PROVIDERS) delete providerSuspensions[provider];
+        waitingForQuota = false;
         resetSession();
         save();
         pump();

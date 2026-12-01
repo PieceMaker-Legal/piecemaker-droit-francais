@@ -92,6 +92,51 @@ test('Un tour regroupe les événements en attente, retire les yeux sans publier
   await assert.rejects(f.service.call(f.root, key, 'read_memory'), { code: 403 });
 });
 
+test('Un quota avec remise à zéro suspend le fournisseur sans perdre les messages entrants', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.turns[0].end({ started: true, error: "You've hit your usage limit. Try again in 1 minute.", reason: 'quota' });
+  await flush();
+  const resetAt = new Date(f.deps.now().getTime() + 60000).toISOString();
+  let state = await f.state();
+  assert.equal(state.orchestrator.providerSuspensions?.claude?.resetAt, resetAt);
+  assert.equal(state.messages.filter(message => message.author === 'orchestrator' && message.posted).length, 1);
+  assert.match(state.messages.find(message => message.author === 'orchestrator' && message.posted)!.text, /Reprise prévue/);
+  f.user('Demande pendant la suspension');
+  await flush();
+  assert.equal(f.turns.length, 1);
+  await f.tick(60000);
+  assert.equal(f.turns.length, 2);
+  state = await f.state();
+  assert.equal(state.orchestrator.providerSuspensions?.claude, undefined);
+  f.turns[1].end();
+  await flush();
+});
+
+test('Un quota sans date reste suspendu jusqu’au recyclage explicite', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.turns[0].end({ started: true, error: 'API rate limit exceeded', reason: 'quota' });
+  await flush();
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude?.resetAt, null);
+  f.user('Demande pendant la suspension');
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  await f.tick(60000);
+  assert.equal(f.turns.length, 1);
+  assert.equal((await restarted.state(f.root)).orchestrator.providerSuspensions?.claude?.resetAt, null);
+  assert.equal(JSON.parse(readFileSync(path.join(f.root, '.piecemaker/orchestrateur/etat.json'), 'utf8')).orchestrator.providerSuspensions.claude.resetAt, null);
+  restarted.stop();
+  f.service.recycle(f.root);
+  await flush();
+  assert.equal(f.turns.length, 2);
+  f.turns[1].end({ started: true, error: 'Tour arrêté à la demande.', reason: 'aborted' });
+  await flush();
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude, undefined);
+});
+
 test('Les places sont propres au fournisseur. Un échec relance une fois et un arrêt libère la place.', async ctx => {
   const f = fixture(ctx);
   f.service.updateSettings(f.root, { concurrency: { claude: 1 } });

@@ -163,6 +163,7 @@ export type OrchestratorState = {
   sessionId: string | null;
   key: string;
   provider: RunnableProvider | null;
+  providerSuspensions?: Partial<Record<RunnableProvider, { resetAt: string | null }>>;
   turns: number;
   running: boolean;
   pending: WakeEvent[];
@@ -196,7 +197,7 @@ export type ProviderStatus = { provider: RunnableProvider; installed: boolean; a
 
 export type PermissionRequest = { requestId: string; toolName: string; input: unknown };
 
-export type TurnResult = { started: boolean; error: string | null };
+export type TurnResult = { started: boolean; error: string | null; reason?: 'quota' | 'aborted' | 'error' };
 
 export type TurnOptions = {
   attachments?: ChatAttachmentDescriptor[];
