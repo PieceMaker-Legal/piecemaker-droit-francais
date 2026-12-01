@@ -145,6 +145,19 @@ it('limite le catalogue Auto au fournisseur effectif et envoie le choix par déf
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: PROJECT, orchestratorModel: '' }, method: 'PUT' });
 });
 
+it('envoie le choix vide pour rétablir le modèle de catalogue d’un fournisseur', async () => {
+  const data = state();
+  data.settings.defaultModels = { claude: 'claude-modele' };
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
+  const threadSettings = screen.getByRole('group', { name: 'Fils de discussion' });
+  const modelSelect = within(threadSettings).getByRole('combobox', { name: 'Modèle Claude' });
+  fireEvent.change(modelSelect, { target: { value: '' } });
+  await act(async () => undefined);
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: PROJECT, defaultModels: { claude: '' } }, method: 'PUT' });
+});
+
 it('ouvre la vue personnalisée vide du projet', async () => {
   const projectPath = '/dossiers/vue-fictive';
   const fetcher = vi.fn(async (input: string) => {

@@ -47,7 +47,7 @@ const decisionInput = z.object({
 });
 const settingsInput = z.strictObject({
   instructions: z.string(), orchestratorProvider: choice, orchestratorModel: z.string(), defaultProvider: z.enum(['chat', ...RUNNABLE_PROVIDERS]),
-  defaultModels: z.partialRecord(z.enum(RUNNABLE_PROVIDERS), string),
+  defaultModels: z.partialRecord(z.enum(RUNNABLE_PROVIDERS), z.string().trim()),
   concurrency: z.partialRecord(z.enum(RUNNABLE_PROVIDERS), z.number().int().positive()),
   folders: z.array(string), recycleAfter: z.number().int().positive(),
   dream: z.strictObject({ enabled: z.boolean(), provider: choice, model: z.string().trim(), cron: z.string().trim().min(1) }).partial(),
@@ -524,7 +524,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const settings = state.settings;
     if (patch.dream) patch.dream = { ...DREAM_DEFAULTS, ...settings.dream, ...patch.dream };
     const providerChanged = patch.orchestratorProvider && settings.orchestratorProvider !== patch.orchestratorProvider;
-    Object.assign(settings, { ...patch, concurrency: { ...settings.concurrency, ...patch.concurrency }, defaultModels: { ...settings.defaultModels, ...patch.defaultModels } });
+    const defaultModels = { ...settings.defaultModels, ...patch.defaultModels };
+    for (const provider of RUNNABLE_PROVIDERS) if (patch.defaultModels?.[provider] === '') delete defaultModels[provider];
+    Object.assign(settings, { ...patch, concurrency: { ...settings.concurrency, ...patch.concurrency }, defaultModels });
     if (principal && patch.folders) {
       const added = new Set(patch.folders.filter(folder => !previousFolders.includes(folder)));
       for (const row of state.messages) {

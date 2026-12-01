@@ -209,7 +209,7 @@ function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
           {PROVIDER_LABELS[value]}{value !== 'chat' && !connected.has(value as AgentProvider) ? ' (non connecté)' : ''}</option>)}</select></label>
       {PROVIDERS.map((provider) => <div key={provider} className="grid grid-cols-[1fr_6rem] gap-2">
         <label className="block text-muted-foreground">Modèle {PROVIDER_LABELS[provider]}<ModelSelect className={`${inputClass} mt-1`} providers={[provider]} disabled={!connected.has(provider)} value={settings.defaultModels[provider] ?? ''}
-          onChange={(model) => model && save({ defaultModels: { [provider]: model } })} /></label>
+          onChange={(model) => save({ defaultModels: { [provider]: model } })} /></label>
         <label className="block text-muted-foreground">Simultanés<input type="number" min={1} className={`${inputClass} mt-1`} defaultValue={settings.concurrency[provider]}
           onBlur={(event) => Number(event.target.value) > 0 && save({ concurrency: { ...settings.concurrency, [provider]: Number(event.target.value) } })} /></label>
       </div>)}

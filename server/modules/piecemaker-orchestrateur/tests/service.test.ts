@@ -813,3 +813,15 @@ test('Un ancien réglage automatique des fils suit désormais le chat principal'
   ctx.after(() => again.stop());
   assert.equal((await again.state(f.root)).settings.defaultProvider, 'chat');
 });
+
+test('Effacer le modèle d’un fournisseur rétablit son modèle de catalogue pour les fils', async ctx => {
+  const f = fixture(ctx);
+  f.deps.defaultModel = async provider => `catalogue-${provider}`;
+  f.service.updateSettings(f.root, { defaultModels: { claude: 'modele-personnalise' } });
+  f.user('Démarrer un fil');
+  await flush();
+  assert.equal((await f.start('Premier fil', { provider: 'claude' })).model, 'modele-personnalise');
+  f.service.updateSettings(f.root, { defaultModels: { claude: '' } });
+  assert.deepEqual((await f.state()).settings.defaultModels, {});
+  assert.equal((await f.start('Fil remis au défaut', { provider: 'claude' })).model, 'catalogue-claude');
+});
