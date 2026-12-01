@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { ModelSelect } from '@/modules/piecemaker-quota';
+import { groupSessionsByState, SessionStateGroups } from '@/modules/piecemaker-session-groups';
+import type { SessionActivityState } from '@/modules/piecemaker-session-groups';
 import { ACTIVE_THREAD_STATES, agentApi } from '@/modules/piecemaker-workspace-tabs/agent/agentApi';
 import type { AgentDeliverable, AgentDreamSettings, AgentProvider, AgentSettings, AgentState, AgentThread, AgentThreadState } from '@/modules/piecemaker-workspace-tabs/agent/agentApi';
 import { AgentCards, pendingCards } from '@/modules/piecemaker-workspace-tabs/agent/AgentCards';
@@ -50,21 +52,26 @@ function DeliverableState({ deliverable, act }: { deliverable: AgentDeliverable;
 }
 
 const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
+const THREAD_ACTIVITY: Record<AgentThreadState, SessionActivityState> = {
+  blocked: 'attention', review_ready: 'attention', queued: 'running', working: 'running', stopped: 'idle', done: 'done', failed: 'failed',
+};
 function Threads({ state, act, query, filter, onOpen }: { state: AgentState; act: AgentActions; query: string; filter: AgentThreadState | 'all'; onOpen: (threadId: string) => void }) {
   const pending = pendingCards(state).count;
+  const hasCriteria = Boolean(query) || filter !== 'all';
   const threads = state.threads
     .filter((thread) => filter === 'all' || thread.state === filter)
     .filter((thread) => !query || thread.title.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const groups = state.central
-    ? [...new Set(threads.map((thread) => thread.projectPath))].map((folder) => ({ folder, threads: threads.filter((thread) => thread.projectPath === folder) }))
+    ? [...new Set([...threads, ...state.threads].map((thread) => thread.projectPath))].map((folder) => ({ folder, threads: threads.filter((thread) => thread.projectPath === folder) }))
     : [{ folder: null, threads }];
   return <>
     {pending > 0 && <div className="px-3 pt-3"><Section title="À traiter" count={pending}><AgentCards state={state} act={act} /></Section></div>}
-    {!threads.length ? <p className="px-4 py-8 text-center text-sm text-muted-foreground">{state.threads.length ? 'Aucun fil ne correspond.' : 'Aucun fil pour l’instant. Les tâches confiées par l’agent apparaîtront ici.'}</p>
-      : groups.map((group) => <section key={group.folder ?? 'fils'} aria-label={group.folder ? `Dossier ${folderName(group.folder)}` : undefined}>
+    {!threads.length && <p className="px-4 py-8 text-center text-sm text-muted-foreground">{state.threads.length ? 'Aucun fil ne correspond.' : 'Aucun fil pour l’instant. Les tâches confiées par l’agent apparaîtront ici.'}</p>}
+    {groups.map((group) => <section key={group.folder ?? 'fils'} hidden={!group.threads.length} aria-label={group.folder ? `Dossier ${folderName(group.folder)}` : undefined}>
         {group.folder && <h3 className="flex items-center gap-2 px-4 pt-3 text-sm font-medium text-muted-foreground"><Folder className="h-3.5 w-3.5" />{folderName(group.folder)}</h3>}
-        <ul className="px-2 py-2">{group.threads.map((thread) => <ThreadRow key={thread.id} thread={thread} state={state} act={act} onOpen={onOpen} />)}</ul>
+        <SessionStateGroups className="px-2 py-2" rowsClassName="space-y-1" forceExpanded={hasCriteria} groups={groupSessionsByState(group.threads, (thread) => THREAD_ACTIVITY[thread.state])}
+          rowKey={(thread) => thread.id} renderRow={(thread) => <ThreadRow thread={thread} state={state} act={act} onOpen={onOpen} />} />
       </section>)}
   </>;
 }
@@ -74,7 +81,7 @@ function ThreadRow({ thread, state, act, onOpen }: { thread: AgentThread; state:
   const subagent = useSubagent();
   const deliverables = state.deliverables.filter((deliverable) => deliverable.threadId === thread.id);
   const active = ACTIVE_THREAD_STATES.includes(thread.state);
-  return <li className="group rounded-xl px-2 py-2 hover:bg-accent" data-thread={thread.id}>
+  return <div className="group rounded-xl px-2 py-2 hover:bg-accent" data-thread={thread.id}>
     <button type="button" className="flex w-full items-center gap-3 text-left" disabled={!thread.sessionId} onClick={() => thread.sessionId && !subagent?.open(thread) && (onOpen ? onOpen(thread.id) : navigate(`/session/${thread.sessionId}`))}>
       <span className={`h-2 w-2 shrink-0 rounded-full ${THREAD_STATE_COLORS[thread.state]}`} />
       <span className="min-w-0 flex-1">
@@ -90,7 +97,7 @@ function ThreadRow({ thread, state, act, onOpen }: { thread: AgentThread; state:
     {deliverables.length > 0 && <ul className="ml-5 mt-1 space-y-1">{deliverables.map((deliverable) => <li key={deliverable.id} className="flex items-center gap-2 text-sm text-foreground/80">
       <File className="h-3.5 w-3.5 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{deliverable.title}</span><DeliverableState deliverable={deliverable} act={act} />
     </li>)}</ul>}
-  </li>;
+  </div>;
 }
 
 function Context({ state, act, projectPath, onTab, onOpenArtifact }: { state: AgentState; act: AgentActions; projectPath: string; onTab: (tab: AgentPanelTab) => void; onOpenArtifact: (url: string) => void }) {

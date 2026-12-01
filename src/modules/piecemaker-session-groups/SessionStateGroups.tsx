@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronDown, CircleDashed, Contrast } from 'lucide-react';
+import { ChevronDown, CircleCheck, CircleDashed, CircleX, Contrast } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/shared/utils';
@@ -10,11 +10,19 @@ const STATE_LABEL_DEFAULTS: Record<SessionActivityState, string> = {
   attention: 'Waiting on you',
   running: 'Running',
   idle: 'Idle',
+  done: 'Done',
+  failed: 'Failed',
 };
 
 function SessionStateIcon({ state }: { state: SessionActivityState }) {
   if (state === 'attention') {
     return <Contrast className="h-3 w-3 flex-shrink-0 text-amber-500" aria-hidden="true" />;
+  }
+  if (state === 'done') {
+    return <CircleCheck className="h-3 w-3 flex-shrink-0 text-emerald-500" aria-hidden="true" />;
+  }
+  if (state === 'failed') {
+    return <CircleX className="h-3 w-3 flex-shrink-0 text-red-500" aria-hidden="true" />;
   }
   if (state === 'running') {
     return (
@@ -34,6 +42,7 @@ type SessionStateGroupsProps<Row> = {
   headerClassName?: string;
   rowsClassName?: string;
   testId?: string;
+  forceExpanded?: boolean;
 };
 
 export function SessionStateGroups<Row>({
@@ -44,6 +53,7 @@ export function SessionStateGroups<Row>({
   headerClassName,
   rowsClassName,
   testId,
+  forceExpanded,
 }: SessionStateGroupsProps<Row>) {
   const { t } = useTranslation('sidebar');
   const [collapsedStates, setCollapsedStates] = useState<ReadonlySet<SessionActivityState>>(new Set());
@@ -58,7 +68,7 @@ export function SessionStateGroups<Row>({
   return (
     <div className={cn('space-y-1.5', className)} data-testid={testId}>
       {groups.map(({ state, rows }) => {
-        const isCollapsed = collapsedStates.has(state);
+        const isCollapsed = !forceExpanded && collapsedStates.has(state);
         const label = t(`sessionGroups.${state}`, STATE_LABEL_DEFAULTS[state]);
         return (
           <section key={state} data-session-state={state} aria-label={label}>
@@ -69,6 +79,7 @@ export function SessionStateGroups<Row>({
                 headerClassName,
               )}
               aria-expanded={!isCollapsed}
+              disabled={forceExpanded}
               onClick={() => toggle(state)}
             >
               <SessionStateIcon state={state} />
