@@ -1,6 +1,6 @@
-export type SessionActivityState = 'attention' | 'running' | 'idle' | 'done' | 'failed';
+export type SessionActivityState = 'attention' | 'running' | 'idle';
 
-export const SESSION_STATE_ORDER: SessionActivityState[] = ['attention', 'running', 'idle', 'done', 'failed'];
+export const SESSION_STATE_ORDER: SessionActivityState[] = ['attention', 'running', 'idle'];
 
 export type SessionStateGroup<Row> = {
   state: SessionActivityState;
