@@ -92,6 +92,72 @@ test('Un tour regroupe les événements en attente, retire les yeux sans publier
   await assert.rejects(f.service.call(f.root, key, 'read_memory'), { code: 403 });
 });
 
+test('Le lot dépilé et les pièces jointes survivent à un redémarrage', async ctx => {
+  const f = fixture(ctx);
+  const upload = { path: '/tmp/piece-fictive.pdf', name: 'piece-fictive.pdf', mimeType: 'application/pdf', size: 12 };
+  f.service.postUserMessage(f.root, 'Première demande', 1, [upload]);
+  await flush();
+  f.user('Demande suivante');
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  let state = await restarted.state(f.root);
+  assert.equal(state.orchestrator.pending[0].text, 'Demande suivante');
+  assert.equal(state.orchestrator.inFlight?.events[0].text, 'Première demande');
+  assert.equal(state.messages.find(message => message.text === 'Première demande')?.uploads?.[0].path, upload.path);
+  await f.tick(3000);
+  const resumed = f.turns.find(turn => turn.content.slice(turn.content.lastIndexOf('<wake')).includes('verify_before_replay="true"'))!;
+  const wake = resumed.content.slice(resumed.content.lastIndexOf('<wake'));
+  assert.ok(wake.indexOf('Première demande') < wake.indexOf('Demande suivante'));
+  assert.equal(resumed.options.attachments?.[0].path, upload.path);
+  resumed.end();
+  await flush();
+  state = await restarted.state(f.root);
+  assert.equal(state.orchestrator.inFlight, undefined);
+});
+
+test('Un post persisté est vérifié avant reprise et ne se duplique pas', async ctx => {
+  const f = fixture(ctx);
+  f.user('Publier le résultat');
+  await flush();
+  await f.call('post_message', { text: 'Résultat déjà publié.' });
+  f.user('Nouvelle demande');
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  assert.equal((await restarted.state(f.root)).messages.filter(message => message.text === 'Résultat déjà publié.').length, 1);
+  await f.tick(3000);
+  const resumed = f.turns.find(turn => turn.content.slice(turn.content.lastIndexOf('<wake')).includes('verify_before_replay="true"'))!;
+  assert.match(resumed.content, /Résultat déjà publié\./);
+  resumed.end();
+  await flush();
+  assert.equal((await restarted.state(f.root)).messages.filter(message => message.text === 'Résultat déjà publié.').length, 1);
+});
+
+test('Un fil créé avant redémarrage reste unique et apparaît dans le lot de vérification', async ctx => {
+  const f = fixture(ctx);
+  f.user('Démarrer un fil');
+  await flush();
+  await f.start('Fil fictif');
+  assert.equal((await f.state()).threads.filter(thread => thread.title === 'Fil fictif').length, 1);
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  assert.equal((await restarted.state(f.root)).threads.filter(thread => thread.title === 'Fil fictif').length, 1);
+  await f.tick(3000);
+  const resumed = f.turns.find(turn => turn.content.slice(turn.content.lastIndexOf('<wake')).includes('verify_before_replay="true"'))!;
+  assert.match(resumed.content, /Fil fictif/);
+  assert.equal((await restarted.state(f.root)).threads.filter(thread => thread.title === 'Fil fictif').length, 1);
+  resumed.end();
+  await flush();
+});
+
 test('Un quota avec remise à zéro suspend le fournisseur sans perdre les messages entrants', async ctx => {
   const f = fixture(ctx);
   f.user('Première demande');

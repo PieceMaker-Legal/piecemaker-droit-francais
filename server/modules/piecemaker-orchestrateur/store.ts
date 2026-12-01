@@ -59,6 +59,7 @@ export function openProjectStore(root: string) {
     orch.turns = 0;
     orch.key = randomUUID();
   }
+  if (orch.running && orch.inFlight) orch.inFlight.verifyBeforeReplay = true;
   let interrupted = state.orchestrator.running;
   state.orchestrator.running = false;
   for (const thread of state.threads) {

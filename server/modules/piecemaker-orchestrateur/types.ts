@@ -164,6 +164,7 @@ export type OrchestratorState = {
   key: string;
   provider: RunnableProvider | null;
   providerSuspensions?: Partial<Record<RunnableProvider, { resetAt: string | null }>>;
+  inFlight?: { events: WakeEvent[]; verifyBeforeReplay: boolean };
   turns: number;
   running: boolean;
   pending: WakeEvent[];

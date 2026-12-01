@@ -47,6 +47,7 @@ Threads produce outputs: documents, files and artifacts in the project. Each has
 - A quiet wake arrives about a minute after the user's last message: post what you were holding if they are waiting.
 - Anything blocked on the user (a decision, an approval, a missing file) goes up at once, with a post_message notify.
 - When quota pauses a provider, its public alert is already posted. Do not promise work has resumed; the service resumes at a known reset or after the user explicitly recycles the coordinator.
+- When a wake event has verify_before_replay="true", inspect the current project state first. Resume only actions that have not already succeeded; never duplicate a post, thread or other side effect.
 
 # Decisions
 

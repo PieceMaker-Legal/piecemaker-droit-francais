@@ -132,6 +132,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   let generation = 0;
   let retryAt = 0;
   let waitingForQuota = false;
+  let holdInFlight = false;
   const providerSuspensions = orch.providerSuspensions ??= {};
   const id = (prefix: string) => prefix + '_' + randomUUID();
   const dossiers = () => [...new Set(deps.approvedFolders().map(canonical))].filter(folder => folder !== root);
@@ -161,6 +162,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function wake(type: WakeEvent['type'], trust: WakeEvent['trust'], text: string, extra: Partial<WakeEvent> = {}) {
     orch.pending.push({ type, trust, text, at: now(), ...extra });
+    holdInFlight = false;
     save();
     if (orch.chatSessionId && ['message', 'decision', 'widget_action'].includes(type)) deps.chatChanged(orch.chatSessionId);
     queueMicrotask(pump);
@@ -214,13 +216,16 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return orch.chatSessionId;
   }
   function pump() {
-    if (!waitingForQuota && !orch.running && orch.pending.length && deps.now().getTime() >= retryAt) void orchestrate();
+    if (!waitingForQuota && !holdInFlight && !orch.running && (orch.inFlight || orch.pending.length) && deps.now().getTime() >= retryAt) void orchestrate();
   }
   async function orchestrate() {
     generation++;
     const initialProvider = state.settings.orchestratorProvider;
     const recap = orch.needsRecap;
-    const batch = orch.pending.splice(0);
+    const priorInFlight = Boolean(orch.inFlight);
+    const batch = [...(orch.inFlight?.events ?? []), ...orch.pending.splice(0)];
+    const verifyBeforeReplay = orch.inFlight?.verifyBeforeReplay ?? false;
+    orch.inFlight = { events: batch, verifyBeforeReplay };
     currentBatch = batch;
     const userMessages = batch.filter(e => e.type === 'message').map(e => message(e.messageId));
     orch.running = true;
@@ -233,7 +238,6 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (recap) await recoverPreviousPosts();
       const p = orch.provider && !providerSuspensions[orch.provider] ? orch.provider : await orchestratorProvider(initialProvider);
       if (!p) {
-        orch.pending.unshift(...batch);
         waitingForQuota = true;
         return;
       }
@@ -245,7 +249,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       orch.sessionId = validSession(orch.sessionId) ?? deps.openSession(p, root, 'Coordination interne', true);
       save();
       const preamble = fresh || recap ? formatPreamble({ state, projectPath: root, memory: store.memory(), sharedFolder: store.sharedFolder, recycled: recap, dossiers: central ? state.settings.folders : undefined }) : '';
-      const content = [preamble, formatWake({ ...orch, events: batch, now: deps.now() })].filter(Boolean).join('\n');
+      const events = verifyBeforeReplay ? batch.map(event => ({ ...event, attrs: { ...event.attrs, verify_before_replay: 'true' } })) : batch;
+      const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
       const result = await deps.runTurn(orch.sessionId, orch.userId, content, {
         attachments: userMessages.flatMap(row => row.uploads ?? []),
@@ -255,18 +260,30 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       });
       turnResult = result;
       if (!result.started) {
-        orch.pending.unshift(...batch);
         retryAt = deps.now().getTime() + 10000;
       }
       if (result.error || !result.started) throw new Error(result.error ?? 'Tour non démarré.');
+      orch.inFlight = undefined;
+      holdInFlight = false;
       orch.needsRecap = false;
       orch.turns++;
       const ratio = await deps.contextRatio(orch.sessionId, p).catch(() => null);
       rotate = orch.turns >= state.settings.recycleAfter || (ratio !== null && ratio > 0.7);
     } catch (error) {
       rotate = launched;
-      if (!launched) retryAt = deps.now().getTime() + 10000;
-      if (!launched) orch.pending.unshift(...batch);
+      if (!launched || turnResult?.started === false) {
+        if (!launched) retryAt = deps.now().getTime() + 10000;
+        if (!priorInFlight) {
+          orch.pending.unshift(...batch);
+          orch.inFlight = undefined;
+        }
+      }
+      if (turnResult?.reason === 'quota') {
+        if (turnResult.started && orch.inFlight) orch.inFlight.verifyBeforeReplay = true;
+      } else if (launched && turnResult?.started !== false) {
+        orch.inFlight!.verifyBeforeReplay = true;
+        holdInFlight = orch.pending.length === 0;
+      }
       const quota = turnResult?.reason === 'quota' ? detectQuotaLimit(turnResult.error, deps.now()) : null;
       if (quota && orch.provider) {
         const resetAt = quota.resetAt && Number.isFinite(quota.resetAt.getTime()) ? quota.resetAt.toISOString() : null;
@@ -466,6 +483,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     Object.assign(settings, { ...patch, concurrency: { ...settings.concurrency, ...patch.concurrency }, defaultModels: { ...settings.defaultModels, ...patch.defaultModels } });
     if (providerChanged && orch.chatSessionId && !orch.running) {
       waitingForQuota = false;
+      holdInFlight = false;
       resetSession();
       queueMicrotask(() => pump());
     }
@@ -597,6 +615,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     }
     if (quotaReleased) {
       waitingForQuota = false;
+      holdInFlight = false;
       save();
     }
     for (const [key, type] of [['quietAt', 'quiet'], ['holdingUntil', 'time_limit']] as const) {
@@ -988,6 +1007,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       else {
         for (const provider of RUNNABLE_PROVIDERS) delete providerSuspensions[provider];
         waitingForQuota = false;
+        holdInFlight = false;
         resetSession();
         save();
         pump();
