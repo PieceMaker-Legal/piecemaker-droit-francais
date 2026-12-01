@@ -1,9 +1,29 @@
 import type { createOrchestratorService } from '@/modules/piecemaker-orchestrateur/index.js';
 import type { providerRuntimeService, sessionsService } from '@/modules/providers/index.js';
 import { normalizeAttachmentDescriptors } from '@/shared/image-attachments.js';
+import type { NormalizedMessage } from '@/shared/types.js';
 import { createCompleteMessage, sliceTailPage } from '@/shared/utils.js';
+import type { TurnResult } from '@/modules/piecemaker-orchestrateur/types.js';
+
+import { detectQuotaLimit } from '../../shared/piecemaker/quota-limit.js';
 
 type Orchestrator = ReturnType<typeof createOrchestratorService>;
+
+export function resolveOrchestratorTurnResult(result: TurnResult, events: NormalizedMessage[]): TurnResult {
+  const complete = events.find(event => event.kind === 'complete');
+  const errors = events.filter(event => event.kind === 'error').map(event => event.content).filter((error): error is string => typeof error === 'string');
+  const quotaError = [...errors, result.error].find(error => Boolean(error && detectQuotaLimit(error)));
+  const success = complete?.success === true;
+  const error = quotaError ?? (success ? null : errors.at(-1) ?? result.error ?? (complete?.success === false ? 'Tour interrompu.' : null));
+  const reason = quotaError
+    ? 'quota'
+    : success
+      ? undefined
+      : complete?.aborted
+        ? 'aborted'
+        : error || complete?.success === false ? 'error' : undefined;
+  return { ...result, error, reason };
+}
 
 export function installOrchestratorRuntime(
   runtime: Pick<typeof providerRuntimeService, 'run' | 'getRunner'>,

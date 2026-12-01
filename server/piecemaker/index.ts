@@ -16,9 +16,6 @@ import { providerAuthService } from '@/modules/providers/services/provider-auth.
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { findApplicationRoot, getApplicationDataRoot, getModuleDirectory, readObjectRecord } from '@/shared/utils.js';
 
-import { detectQuotaLimit } from '../../shared/piecemaker/quota-limit.js';
-
-
 import { createAgentInstructionsRouter, startAgentInstructionsMigration } from './agent-instructions.js';
 import { reconcileClaudeHooks, reconcileCodexHooks, reconcileVibeHooks } from './claude-hooks.js';
 import { createBrain } from './brain.js';
@@ -27,7 +24,7 @@ import { installCustomFiles } from './custom-files.js';
 import { startRequiredAnonymizer } from './anonymizer/lifecycle.js';
 import { installSessionProxyRuntime } from './anonymizer/session-runtime.js';
 import { installCodexPlanRuntime } from './codex-plan.js';
-import { installOrchestratorRuntime } from './orchestrator-runtime.js';
+import { installOrchestratorRuntime, resolveOrchestratorTurnResult } from './orchestrator-runtime.js';
 import { installCodexEventsRuntime } from './codex-events.js';
 import { createProviderLimits, createProviderLimitsRouter } from './provider-limits.js';
 import { createHermesRouter } from './hermes/routes.js';
@@ -216,15 +213,7 @@ const orchestrator = createOrchestratorService({
       options: { ...orchestratorTurnOptions(userId, options), attachments: options.attachments, model: options.model, effort: options.effort, piecemakerOrchestrator: true },
     }, { runtime: providerRuntimeService });
     const events = result.started ? chatRunRegistry.getRun(sessionId)?.events ?? [] : [];
-    const complete = events.find(event => event.kind === 'complete');
-    const success = complete?.success === true;
-    const error = success ? null : events.filter(event => event.kind === 'error').at(-1)?.content ?? result.error ?? (complete?.success === false ? 'Tour interrompu.' : null);
-    const reason = success ? undefined : detectQuotaLimit(error)
-      ? 'quota'
-      : complete?.aborted
-        ? 'aborted'
-        : error || complete?.success === false ? 'error' : undefined;
-    return { ...result, error, reason };
+    return resolveOrchestratorTurnResult(result, events);
   },
   lastAnswer: lastSessionAnswer,
   herissonReport,
