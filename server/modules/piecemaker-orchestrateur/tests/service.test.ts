@@ -703,7 +703,7 @@ test('Un ancien dossier conserve son chat et attend le prochain événement pour
   const old = JSON.parse(readFileSync(file, 'utf8'));
   delete old.orchestrator.chatSessionId;
   const message = { author: 'orchestrator', at: '2026-01-01', attachments: [], decisionIds: [], reactions: [] };
-  old.messages.push({ ...message, id: 'post', text: 'Réponse publiée' }, { ...message, id: 'fin', text: 'Récapitulatif privé' });
+  old.messages.push({ ...message, id: 'post', text: 'Réponse publiée\n<CITATIONS>[]</CITATIONS>' }, { ...message, id: 'fin', text: 'Récapitulatif privé' });
   f.deps.previousPostIds = async id => new Set(id === 'ancien-chat' ? ['post'] : []);
   Object.assign(old.orchestrator, { sessionId: 'ancien-chat', provider: 'claude', turns: 12 });
   writeFileSync(file, JSON.stringify(old));
@@ -719,6 +719,22 @@ test('Un ancien dossier conserve son chat et attend le prochain événement pour
   assert.notEqual(f.turns[0].session, 'ancien-chat');
   assert.match(f.turns[0].content, /You replace a recycled coordinator[\s\S]*Suite/);
   assert.equal(wakeDisplay(f.turns[0].content), 'Suite');
+});
+
+test('Les posts et éditions publiques retirent le bloc de citations vide', async ctx => {
+  const f = fixture(ctx);
+  f.user('Publier la réponse');
+  await flush();
+  const chat = await f.service.session(f.root, 1);
+  const posted = await f.call('post_message', { text: 'Réponse utile.\n<CITATIONS>[]</CITATIONS>', notify: true }) as { message_id: string };
+  assert.equal((await f.state()).messages.find(message => message.id === posted.message_id)?.text, 'Réponse utile.');
+  assert.deepEqual(f.notices, ['Réponse utile.']);
+  assert.equal((await f.service.chatHistory(f.root, chat.sessionId!))?.find(message => message.role === 'assistant')?.content, 'Réponse utile.');
+  await f.call('edit_message', { message_id: posted.message_id, text: 'Réponse utile.\n<CITATIONS>[{"ref":1}]</CITATIONS>' });
+  assert.equal((await f.state()).messages.find(message => message.id === posted.message_id)?.text, 'Réponse utile.\n<CITATIONS>[{"ref":1}]</CITATIONS>');
+  await f.call('edit_message', { message_id: posted.message_id, text: 'Réponse corrigée.\n<CITATIONS>[]</CITATIONS>' });
+  assert.equal((await f.state()).messages.find(message => message.id === posted.message_id)?.text, 'Réponse corrigée.');
+  await assert.rejects(f.call('post_message', { text: '<CITATIONS>[]</CITATIONS>' }), { code: 400 });
 });
 
 test('Un wake sans message de l’avocat s’affiche comme une ligne lisible', () => {

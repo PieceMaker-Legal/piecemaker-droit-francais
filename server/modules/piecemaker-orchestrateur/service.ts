@@ -18,12 +18,17 @@ import type {
 
 const SESSION_TITLE = 'PieceMaker Agent';
 const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil'];
+const EMPTY_CITATION_SUFFIX = /\s*<CITATIONS>\s*\[\s*\]\s*<\/CITATIONS>\s*$/;
 
 function refuse(code: 400 | 403 | 404 | 409, message: string): never {
   throw Object.assign(new Error(message), { code });
 }
 
 const string = z.string().trim().min(1);
+const publicText = z.string().transform(text => {
+  const cleaned = text.replace(EMPTY_CITATION_SUFFIX, '');
+  return cleaned === text ? text : cleaned.trimEnd();
+});
 const choice = z.enum(['auto', ...RUNNABLE_PROVIDERS]);
 const index = z.number().int().nonnegative();
 const outputs = z.array(z.object({ kind: z.enum(['file', 'artifact', 'link']), ref: string, title: string.optional() })).default([]);
@@ -770,7 +775,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const target = () => thread(args.thread_id);
     switch (tool) {
       case 'post_message': {
-        const data = parse(z.object({ text: z.string().refine(text => Boolean(text.trim())), attached_outputs: outputs, decision_ids: contexts, notify: z.boolean().optional() }), args);
+        const data = parse(z.object({ text: publicText.refine(text => Boolean(text.trim())), attached_outputs: outputs, decision_ids: contexts, notify: z.boolean().optional() }), args);
         data.decision_ids.forEach(decision);
         const row = add('orchestrator', data.text, { posted: true, attachments: data.attached_outputs, decisionIds: data.decision_ids, notify: data.notify });
         if (row.notify) deps.notify(orch.userId, orch.chatSessionId, 'Projet', row.text);
@@ -779,7 +784,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       case 'edit_message': {
         const row = message(args.message_id);
         if (row.author !== 'orchestrator') refuse(403, 'Seul un post de l’orchestrateur peut être corrigé.');
-        row.text = parse(string, args.text);
+        row.text = parse(publicText.pipe(string), args.text);
         row.editedAt = now();
         return { message_id: row.id };
       }
@@ -958,7 +963,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         return {
           id: m.id, timestamp: m.at, sessionId: orch.chatSessionId!, provider: orch.chatProvider!,
           role: m.author === 'user' ? 'user' as const : 'assistant' as const, kind: 'text' as const,
-          content: !m.posted && decisions.some(d => d.question === m.text) ? '' : m.text,
+          content: !m.posted && decisions.some(d => d.question === m.text) ? '' : m.author === 'orchestrator' && m.posted ? m.text.replace(EMPTY_CITATION_SUFFIX, '').trimEnd() : m.text,
           images: m.uploads?.filter(isImageAttachmentDescriptor), files: m.uploads?.filter(file => !isImageAttachmentDescriptor(file)),
           agentCard: card,
         };
