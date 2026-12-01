@@ -157,6 +157,21 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     }
     return row;
   }
+  function suspendProvider(provider: Thread['provider'], error: string | null) {
+    const quota = detectQuotaLimit(error, deps.now());
+    const resetAt = quota?.resetAt && Number.isFinite(quota.resetAt.getTime()) ? quota.resetAt.toISOString() : null;
+    const knownResetAt = providerSuspensions[provider]?.resetAt ?? resetAt;
+    providerSuspensions[provider] = { resetAt: knownResetAt };
+    const resume = knownResetAt ? `Reprise prévue le ${new Date(knownResetAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Utilisez « Recycler l’orchestrateur maintenant » pour reprendre explicitement.';
+    const text = `Quota atteint chez ${provider}. ${resume}`;
+    const alert = state.messages.find(message => message.author === 'orchestrator' && message.text.startsWith(`Quota atteint chez ${provider}.`));
+    if (!alert) add('orchestrator', text, { posted: true });
+    else if (knownResetAt && !alert.text.includes('Reprise prévue')) {
+      alert.text = text;
+      alert.editedAt = now();
+    }
+    if (orch.chatSessionId) deps.chatChanged(orch.chatSessionId);
+  }
   function reaction(row: ChatMessage, by: Reaction['by'], emoji: string, on: boolean) {
     row.reactions = row.reactions.filter(r => r.by !== by || r.emoji !== emoji);
     if (on) row.reactions.push({ by, emoji });
@@ -284,14 +299,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         orch.inFlight!.verifyBeforeReplay = true;
         holdInFlight = orch.pending.length === 0;
       }
-      const quota = turnResult?.reason === 'quota' ? detectQuotaLimit(turnResult.error, deps.now()) : null;
-      if (quota && orch.provider) {
-        const resetAt = quota.resetAt && Number.isFinite(quota.resetAt.getTime()) ? quota.resetAt.toISOString() : null;
-        providerSuspensions[orch.provider] = { resetAt };
+      if (turnResult?.reason === 'quota' && orch.provider) {
+        suspendProvider(orch.provider, turnResult.error);
         waitingForQuota = initialProvider === state.settings.orchestratorProvider;
-        const resume = resetAt ? `Reprise prévue le ${new Date(resetAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Utilisez « Recycler l’orchestrateur maintenant » pour reprendre explicitement.';
-        add('orchestrator', `Quota atteint chez ${orch.provider}. ${resume}`, { posted: true });
-        if (orch.chatSessionId) deps.chatChanged(orch.chatSessionId);
       } else if (turnResult?.reason !== 'aborted') {
         const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
         if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
@@ -326,20 +336,36 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (row.approval?.threadId === t.id && row.approval.status === 'pending') row.approval.status = 'resolved';
     }
   }
-  function retry(t: Thread) {
+  function retry(t: Thread): boolean {
+    if (t.state !== 'failed' || invalidModel(t.error ?? '') || providerSuspensions[t.provider]) return false;
+    if (t.inFlight?.reply) {
+      const run = { reply: t.inFlight.reply };
+      runs.set(t.id, run);
+      void finish(t, run, null);
+      return true;
+    }
+    if (!t.inFlight) {
+      const input = t.inbox.splice(0).join('\n\n') || 'The previous turn was interrupted: ' + t.error + '. Pick up where you left off.';
+      t.inFlight = { input, retryCount: 0 };
+    }
+    if (t.inFlight.retryCount > 0) return false;
+    t.inFlight.retryCount = 1;
     t.retries++;
-    t.inbox.unshift('The previous turn was interrupted: ' + t.error + '. Pick up where you left off.');
     t.state = 'queued';
     threadWake(t, 'thread_retry', 'system', t.error ?? '');
+    return true;
   }
   function stopped(t: Thread) {
     runs.delete(t.id);
     clearApprovals(t);
+    t.inbox = [];
+    t.inFlight = undefined;
     Object.assign(t, { state: 'stopped', updatedAt: now(), external: false });
     threadWake(t, 'thread_stopped', 'system', 'Thread stopped.');
   }
-  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string }, error: string | null) {
+  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string }, error: string | null, reason?: TurnResult['reason']) {
     if (runs.get(t.id) !== run) return;
+    if (reason === 'quota' && !error) error = 'Quota du fournisseur atteint.';
     let answer = '';
     let report: string | null = null;
     try {
@@ -353,16 +379,17 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     t.updatedAt = now();
     t.external = false;
     clearApprovals(t);
-    if (t.sessionId && deps.wasAborted(t.sessionId)) stopped(t);
+    if (reason === 'aborted' || (t.sessionId && deps.wasAborted(t.sessionId))) stopped(t);
     else if (error) {
+      if (reason === 'quota') suspendProvider(t.provider, error);
       t.error = error;
       t.state = 'failed';
-      if (!t.retries && !invalidModel(error)) retry(t);
-      else threadWake(t, 'thread_failed', 'system', error);
+      if (!retry(t)) threadWake(t, 'thread_failed', 'system', error);
     } else {
-      const base = run.reply ?? { at: now(), text: answer, outputs: [] };
+      const base = run.reply ?? t.inFlight?.reply ?? { at: now(), text: answer, outputs: [] };
       const reply = report ? { ...base, text: `${base.text}\n\n<system-report>\n${report}\n</system-report>` } : base;
       t.replies.push(reply);
+      t.inFlight = undefined;
       t.error = null;
       t.state = t.resolved ? 'done' : 'review_ready';
       threadWake(t, 'thread_reply', 'relay', reply.text);
@@ -372,19 +399,20 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     drain();
   }
   async function launch(t: Thread) {
-    const run = { startedAt: now() };
+    const count = t.inbox.length;
+    if (!t.inFlight) t.inFlight = { input: t.inbox.splice(0, count).join('\n\n'), retryCount: 0 };
+    const run = { startedAt: now(), reply: t.inFlight.reply };
     runs.set(t.id, run);
     t.state = 'working';
     t.updatedAt = now();
-    const count = t.inbox.length;
     save();
     let error: string | null = null;
+    let reason: TurnResult['reason'];
     try {
       const permissions = await deps.permissions(t.provider, orch.userId);
       if (runs.get(t.id) !== run) return;
       t.sessionId = validSession(t.sessionId) ?? deps.openSession(t.provider, t.projectPath, t.title);
-      const content = t.inbox.splice(0, count).join('\n\n');
-      save();
+      const content = t.inFlight.input;
       const options: TurnOptions = {
         provider: t.provider, model: t.model, effort: t.effort, permissionMode: 'bypassPermissions',
         allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__orchestrateur'), 'mcp__fil'],
@@ -392,16 +420,17 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
           ...(central && t.provider === 'claude' ? fence(t.projectPath) : [])],
       };
       const result = await deps.runTurn(t.sessionId, orch.userId, content, options);
+      reason = result.reason;
       error = result.error || (!result.started ? 'Tour non démarré.' : null);
     } catch (cause) { error = String(cause); }
-    await finish(t, run, error);
+    await finish(t, run, error, reason);
   }
   function allowed(folder: string) {
     return [...(central ? [] : [root]), ...state.settings.folders].some(f => f === canonical(folder));
   }
   function drain() {
     for (const t of state.threads.filter(t => t.state === 'queued').sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))) {
-      if (!allowed(t.projectPath) || state.messages.some(m => m.folderRequest?.threadId === t.id && m.folderRequest.status === 'pending')) continue;
+      if (providerSuspensions[t.provider] || !allowed(t.projectPath) || state.messages.some(m => m.folderRequest?.threadId === t.id && m.folderRequest.status === 'pending')) continue;
       const busy = state.threads.filter(other => active(other) && other.provider === t.provider).length;
       if (busy < state.settings.concurrency[t.provider]) void launch(t);
     }
@@ -446,6 +475,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return { thread_id: t.id, state: t.state };
   }
   function send(t: Thread, text: string) {
+    if (t.state === 'failed' && t.inFlight?.reply) {
+      const run = { reply: t.inFlight.reply };
+      runs.set(t.id, run);
+      void finish(t, run, null);
+    } else if (t.state === 'failed' && (t.inFlight?.retryCount ?? 0) > 0) t.inFlight = undefined;
     t.inbox.push(text);
     t.resolved = false;
     if (!active(t) && t.state !== 'queued') {
@@ -629,7 +663,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         t.reminderAt = null;
         threadWake(t, 'reminder', 'system', t.title);
       }
-      if (t.state === 'failed' && !t.retries && !invalidModel(t.error ?? '')) retry(t);
+      if (t.state === 'failed') retry(t);
       if (!t.sessionId) continue;
       const processing = deps.isProcessing(t.sessionId);
       if (!active(t) && processing && !runs.has(t.id)) {
@@ -703,6 +737,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
             ref: output.ref, title: output.title, state: 'a_relire', thread_id: t.id }));
         state.deliverables.push(...deliverables);
         run.reply = { text, at: now(), outputs: attached_outputs };
+        if (t.inFlight) t.inFlight.reply = run.reply;
         return { thread_id: t.id };
       }
       case 'ask_decision': return ask(args, { threadId: t.id });
@@ -1008,8 +1043,10 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         for (const provider of RUNNABLE_PROVIDERS) delete providerSuspensions[provider];
         waitingForQuota = false;
         holdInFlight = false;
+        for (const thread of state.threads) retry(thread);
         resetSession();
         save();
+        drain();
         pump();
       }
       return { recycled: true };

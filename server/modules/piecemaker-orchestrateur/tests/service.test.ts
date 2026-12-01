@@ -252,7 +252,8 @@ test('Les places sont propres au fournisseur. Un échec relance une fois et un a
   await flush();
   const retry = f.turns.at(-1)!;
   assert.equal(retry.session, a.sessionId);
-  assert.match(retry.content, /Erreur fictive/);
+  const inFlightInput = (await f.state()).threads.find(t => t.id === a.id)!.inFlight!.input;
+  assert.ok(retry.content.includes(inFlightInput));
   retry.end({ started: true, error: 'Nouvel échec' });
   await flush();
   await f.tick(3000);
@@ -262,6 +263,76 @@ test('Les places sont propres au fournisseur. Un échec relance une fois et un a
   assert.equal(s.threads.find(t => t.id === c.id)?.state, 'stopped');
   assert.equal(f.turns.filter(t => t.session === c.sessionId).length, 1);
   assert.ok(f.sessions.includes(b.title));
+});
+
+test('Chaque nouvelle demande transitoire reçoit sa propre relance', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const t = await f.start('Deux demandes');
+  const first = f.turns.at(-1)!;
+  const firstInput = (await f.state()).threads[0].inFlight!.input;
+  first.end({ started: true, error: 'Erreur transitoire 1' });
+  await flush();
+  const firstRetry = f.turns.at(-1)!;
+  assert.ok(firstRetry.content.includes(firstInput));
+  assert.equal((await f.state()).threads[0].retries, 1);
+  firstRetry.end();
+  await flush();
+  await f.call('message_thread', { thread_id: t.id, text: 'Deuxième demande' });
+  await flush();
+  const second = f.turns.at(-1)!;
+  assert.match(second.content, /Deuxième demande/);
+  const secondInput = (await f.state()).threads[0].inFlight!.input;
+  second.end({ started: true, error: 'Erreur transitoire 2' });
+  await flush();
+  const secondRetry = f.turns.at(-1)!;
+  assert.ok(secondRetry.content.includes(secondInput));
+  assert.equal((await f.state()).threads[0].retries, 2);
+  secondRetry.end();
+  await flush();
+  const state = await f.state();
+  assert.equal(state.threads[0].replies.length, 2);
+  assert.equal(state.threads[0].retries, 2);
+});
+
+test('Une réponse déjà enregistrée reprend sans dupliquer sa réponse ni son livrable', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const t = await f.start('Réponse avec livrable');
+  const threadRunsBeforeRestart = f.turns.filter(turn => turn.session === t.sessionId).length;
+  await f.service.call(f.root, t.key, 'reply', { text: 'Réponse explicite', attached_outputs: [
+    { kind: 'file', ref: 'note-fictive.md' },
+  ] });
+  assert.equal((await f.state()).threads[0].inFlight?.reply?.text, 'Réponse explicite');
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  await f.tick(3000);
+  const state = await restarted.state(f.root);
+  assert.equal(state.threads[0].replies.filter(reply => reply.text === 'Réponse explicite').length, 1);
+  assert.equal(state.deliverables.filter(deliverable => deliverable.ref === 'note-fictive.md').length, 1);
+  assert.equal(state.threads[0].inFlight, undefined);
+  assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, threadRunsBeforeRestart);
+});
+
+test('Un fil attend la fin de la suspension de son fournisseur avant sa relance', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const t = await f.start('Reprendre après quota');
+  f.turns.at(-1)!.end({ started: true, error: "You've hit your usage limit. Try again in 1 minute.", reason: 'quota' });
+  await flush();
+  assert.equal((await f.state()).threads.find(thread => thread.id === t.id)?.state, 'failed');
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude?.resetAt, new Date(f.deps.now().getTime() + 60000).toISOString());
+  assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, 1);
+  await f.tick(60000);
+  assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, 2);
+  f.turns.at(-1)!.end();
+  await flush();
 });
 
 test('Une autorisation bloque le fil. Le choix libère la carte et la boîte part en un tour.', async ctx => {
@@ -489,12 +560,13 @@ test('Le redémarrage conserve les événements et reprend une fois le fil inter
   assert.equal(snapshot.orchestrator.pending[0].text, 'Message en attente');
   assert.equal(snapshot.threads[0].state, 'failed');
   assert.equal(snapshot.threads[0].error, 'Interrompu : serveur redémarré');
+  const interruptedInput = snapshot.threads[0].inFlight!.input;
   const saved = JSON.parse(readFileSync(path.join(f.root, '.piecemaker/orchestrateur/etat.json'), 'utf8'));
   assert.equal(saved.revision, snapshot.revision);
   f.processing.clear();
   await f.tick(3000);
   assert.equal((await restarted.state(f.root)).threads[0].retries, 1);
-  assert.match(f.turns.slice().reverse().find(t => t.session === snapshot.threads[0].sessionId)!.content, /serveur redémarré/);
+  assert.ok(f.turns.slice().reverse().find(t => t.session === snapshot.threads[0].sessionId)!.content.includes(interruptedInput));
 });
 
 test('Le fil reçoit le choix de l’avocat et la recherche rapide revient sans créer de fil', async ctx => {

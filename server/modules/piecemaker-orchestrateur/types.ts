@@ -75,6 +75,7 @@ export type Decision = {
 };
 
 export type ThreadReply = { at: string; text: string; outputs: Output[] };
+export type ThreadInFlight = { input: string; retryCount: number; reply?: ThreadReply };
 
 export type Thread = {
   id: string;
@@ -94,6 +95,7 @@ export type Thread = {
   resolved: boolean;
   reminderAt: string | null;
   retries: number;
+  inFlight?: ThreadInFlight;
   replies: ThreadReply[];
   error: string | null;
   pendingRequests: string[];
