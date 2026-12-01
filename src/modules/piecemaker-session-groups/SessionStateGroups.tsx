@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronDown, CircleDashed, Contrast } from 'lucide-react';
+import { ChevronDown, CircleCheck, CircleDashed, CircleX, Contrast } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/shared/utils';
@@ -10,11 +10,19 @@ const STATE_LABEL_DEFAULTS: Record<SessionActivityState, string> = {
   attention: 'Waiting on you',
   running: 'Running',
   idle: 'Idle',
+  done: 'Done',
+  failed: 'Failed',
 };
 
 function SessionStateIcon({ state }: { state: SessionActivityState }) {
   if (state === 'attention') {
     return <Contrast className="h-3 w-3 flex-shrink-0 text-amber-500" aria-hidden="true" />;
+  }
+  if (state === 'done') {
+    return <CircleCheck className="h-3 w-3 flex-shrink-0 text-emerald-500" aria-hidden="true" />;
+  }
+  if (state === 'failed') {
+    return <CircleX className="h-3 w-3 flex-shrink-0 text-red-500" aria-hidden="true" />;
   }
   if (state === 'running') {
     return (

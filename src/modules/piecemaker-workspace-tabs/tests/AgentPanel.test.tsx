@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -23,6 +23,11 @@ vi.mock('@/shared/authToken', () => ({
     if (url.includes('/case?')) return calls.pair;
     if (url.endsWith('/case/goal')) return { ...(calls.pair as object), goals: [{ name: (body as { goal: string }).goal, goal: (body as { text: string }).text, memory: '', archive: '' }] };
     if (url.endsWith('/case/about') || url.endsWith('/case/roadmap')) return { ...(calls.pair as object), ...(url.endsWith('/about') ? { about: (body as { text: string }).text } : { roadmap: (body as { roadmap: unknown }).roadmap }) };
+    if (url.endsWith('/deliverable')) {
+      const current = calls.state as AgentState;
+      calls.state = { ...current, revision: current.revision + 1, deliverables: current.deliverables.map((row) => row.id === (body as { id: string }).id ? { ...row, state: (body as { state: AgentState['deliverables'][number]['state'] }).state } : row) };
+      return {};
+    }
     return {};
   }),
 }));
@@ -430,4 +435,35 @@ it('règle le fournisseur par défaut des fils, qui suit le chat principal tant 
   fireEvent.change(select, { target: { value: 'claude' } });
   await act(async () => undefined);
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: CENTRAL, defaultProvider: 'claude' }, method: 'PUT' });
+});
+
+it('range les fils de l’onglet Fils en accordéons ouverts, « En attente de votre part » en premier', async () => {
+  const data = state();
+  data.threads = [
+    { ...thread, id: 'f-attente', title: 'Relire le bail', state: 'review_ready', sessionId: 's-attente' },
+    { ...thread, id: 'f-cours', title: 'Rédiger la note', state: 'working' },
+    { ...thread, id: 'f-termine', title: 'Classer les pièces', state: 'done', sessionId: 's-termine' },
+    { ...thread, id: 'f-echec', title: 'Vérifier la date', state: 'failed', sessionId: 's-echec' },
+  ];
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  await screen.findByText('Relire le bail');
+  const groups = [...document.querySelectorAll('[data-session-state]')];
+  expect(groups.map((group) => group.getAttribute('data-session-state'))).toEqual(['attention', 'running', 'done', 'failed']);
+  expect(groups[0].textContent).toContain('Relire le bail');
+  expect(groups[1].textContent).toContain('Rédiger la note');
+  groups.forEach((group) => expect(group.querySelector('button')?.getAttribute('aria-expanded')).toBe('true'));
+  fireEvent.click(groups[1].querySelector('button')!);
+  expect(groups[1].querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Rédiger la note')).toBeNull();
+  expect(screen.getByText('Classer les pièces')).toBeTruthy();
+});
+
+it('envoie l’état choisi d’un livrable et l’affiche après relecture', async () => {
+  calls.state = { ...state(), deliverables: [{ id: 'livrable-fictif', kind: 'document', ref: 'note-fictive.docx', title: 'Note fictive', state: 'brouillon', threadId: null, updatedAt: '2026-01-01T00:00:00Z' }] };
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contexte' }));
+  fireEvent.change(await screen.findByRole('combobox', { name: 'État de Note fictive' }), { target: { value: 'a_relire' } });
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'État de Note fictive' }) as HTMLSelectElement).value).toBe('a_relire'));
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/deliverable', body: { project: PROJECT, id: 'livrable-fictif', state: 'a_relire' }, method: 'PUT' });
 });
