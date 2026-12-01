@@ -144,13 +144,16 @@ function Context({ state, act, projectPath, onTab, onOpenArtifact }: { state: Ag
 function Instructions({ state, act }: { state: AgentState; act: AgentActions }) {
   const [instructions, setInstructions] = useState(state.settings.instructions);
   const [memory, setMemory] = useState(state.memory.text);
-  useEffect(() => setInstructions(state.settings.instructions), [state.settings.instructions]);
+  const editingInstructions = useRef(false);
+  useEffect(() => {
+    if (!editingInstructions.current) setInstructions(state.settings.instructions);
+  }, [state.settings.instructions]);
   useEffect(() => setMemory(state.memory.text), [state.memory.revision, state.memory.text]);
   return <div className="space-y-6 overflow-y-auto px-5 py-4">
     <label className="block">
       <span className="text-sm text-foreground">Instructions du projet</span>
-      <span className="mt-1 block text-xs text-muted-foreground">Consignes permanentes données à l’agent au début de chaque conversation.</span>
-      <textarea rows={10} value={instructions} onChange={(event) => setInstructions(event.target.value)} className={`${inputClass} mt-2`} placeholder="Aucune pour l’instant" />
+      <span className="mt-1 block text-xs text-muted-foreground">Les nouvelles consignes prennent effet dans les nouvelles sessions, au premier tour après recyclage et dans les nouveaux fils.</span>
+      <textarea rows={10} value={instructions} onFocus={() => { editingInstructions.current = true; }} onBlur={() => { editingInstructions.current = false; }} onChange={(event) => setInstructions(event.target.value)} className={`${inputClass} mt-2`} placeholder="Aucune pour l’instant" />
     </label>
     <button type="button" className={buttonClass} disabled={instructions === state.settings.instructions} onClick={() => void act('settings', { instructions }, 'PUT')}>Enregistrer les instructions</button>
     <label className="block">
@@ -184,6 +187,33 @@ function Brain({ projectPath }: { projectPath: string }) {
   </fieldset>;
 }
 
+function PositiveIntegerSetting({ label, value, onSave }: { label: string; value: number; onSave: (value: number) => Promise<unknown> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const focused = useRef(false);
+  const savedValue = useRef(value);
+  useEffect(() => {
+    savedValue.current = value;
+    if (!focused.current && input.current) input.current.value = String(value);
+  }, [value]);
+  const save = () => {
+    focused.current = false;
+    const next = Number(input.current?.value);
+    if (!Number.isInteger(next) || next < 1) {
+      if (input.current) input.current.value = String(savedValue.current);
+      return;
+    }
+    if (next === savedValue.current) {
+      if (input.current) input.current.value = String(next);
+      return;
+    }
+    void onSave(next).then(result => {
+      if (result === null && input.current) input.current.value = String(savedValue.current);
+    });
+  };
+  return <label className="block text-muted-foreground">{label}<input ref={input} type="number" min={1} step={1} className={`${inputClass} mt-1`} defaultValue={value}
+    onFocus={() => { focused.current = true; }} onBlur={save} /></label>;
+}
+
 function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
   const settings = state.settings;
   const connected = new Set(state.providers.filter((provider) => provider.authenticated).map((provider) => provider.provider));
@@ -199,7 +229,7 @@ function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
       <legend className="text-[15px] text-foreground">Agent</legend>
       <label className="block text-muted-foreground">Fournisseur<select className={`${inputClass} mt-1`} value={settings.orchestratorProvider} onChange={(event) => save({ orchestratorProvider: event.target.value as AgentSettings['orchestratorProvider'], orchestratorModel: '' })}>{providerOptions}</select></label>
       <label className="block text-muted-foreground">Modèle<ModelSelect className={`${inputClass} mt-1`} providers={effectiveProvider ? [effectiveProvider] : []} value={settings.orchestratorModel} onChange={(model) => save({ orchestratorModel: model })} /></label>
-      <label className="block text-muted-foreground">Recycler la conversation après (tours)<input type="number" min={1} className={`${inputClass} mt-1`} defaultValue={settings.recycleAfter} onBlur={(event) => Number(event.target.value) > 0 && save({ recycleAfter: Number(event.target.value) })} /></label>
+      <PositiveIntegerSetting label="Recycler la conversation après (tours)" value={settings.recycleAfter} onSave={value => act('settings', { recycleAfter: value }, 'PUT')} />
       <button type="button" className={buttonClass} onClick={() => void act('recycle')}>Recycler l’orchestrateur maintenant</button>
     </fieldset>
     <fieldset className="space-y-2">
@@ -210,8 +240,8 @@ function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
       {PROVIDERS.map((provider) => <div key={provider} className="grid grid-cols-[1fr_6rem] gap-2">
         <label className="block text-muted-foreground">Modèle {PROVIDER_LABELS[provider]}<ModelSelect className={`${inputClass} mt-1`} providers={[provider]} disabled={!connected.has(provider)} value={settings.defaultModels[provider] ?? ''}
           onChange={(model) => save({ defaultModels: { [provider]: model } })} /></label>
-        <label className="block text-muted-foreground">Simultanés<input type="number" min={1} className={`${inputClass} mt-1`} defaultValue={settings.concurrency[provider]}
-          onBlur={(event) => Number(event.target.value) > 0 && save({ concurrency: { ...settings.concurrency, [provider]: Number(event.target.value) } })} /></label>
+        <PositiveIntegerSetting label={`Simultanés ${PROVIDER_LABELS[provider]}`} value={settings.concurrency[provider]}
+          onSave={value => act('settings', { concurrency: { [provider]: value } }, 'PUT')} />
       </div>)}
     </fieldset>
     {!state.central && <fieldset className="space-y-2">
