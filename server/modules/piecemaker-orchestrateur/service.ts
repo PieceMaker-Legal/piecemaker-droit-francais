@@ -504,6 +504,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function applySettings(input: unknown, principal: boolean) {
     const patch = parse(settingsInput, input);
+    const previousFolders = state.settings.folders;
     if (patch.folders) {
       patch.folders = [...new Set(patch.folders.map(folder => central ? dossier(folder) : canonical(path.resolve(root, folder))))];
       if (!principal && patch.folders.some(folder => !allowed(folder))) refuse(403, "L'accès aux dossiers exige l'accord de l'avocat.");
@@ -515,6 +516,12 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     if (patch.dream) patch.dream = { ...DREAM_DEFAULTS, ...settings.dream, ...patch.dream };
     const providerChanged = patch.orchestratorProvider && settings.orchestratorProvider !== patch.orchestratorProvider;
     Object.assign(settings, { ...patch, concurrency: { ...settings.concurrency, ...patch.concurrency }, defaultModels: { ...settings.defaultModels, ...patch.defaultModels } });
+    if (principal && patch.folders) {
+      const added = new Set(patch.folders.filter(folder => !previousFolders.includes(folder)));
+      for (const row of state.messages) {
+        if (row.folderRequest?.status === 'pending' && added.has(row.folderRequest.folder)) row.folderRequest.status = 'allowed';
+      }
+    }
     if (providerChanged && orch.chatSessionId && !orch.running) {
       waitingForQuota = false;
       holdInFlight = false;
@@ -595,7 +602,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     save();
     try {
       const since = state.messages.filter(m => m.author === 'orchestrator' && m.text.startsWith('Dream du ')).at(-1)?.at ?? null;
-      const folders = dossiers().filter(folder => state.threads.some(t => t.projectPath === folder && (!since || t.updatedAt > since)));
+      const canDream = (folder: string) => allowed(folder) && dossiers().includes(folder);
+      const folders = dossiers().filter(folder => canDream(folder) && state.threads.some(t => t.projectPath === folder && (!since || t.updatedAt > since)));
       let report = 'rien à rêver : aucune activité de dossier depuis le dernier dream.';
       if (folders.length) {
         const p = await provider(settings.provider);
@@ -611,10 +619,13 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         for (const folder of folders) {
           const name = path.basename(folder);
           try {
+            if (!canDream(folder)) continue;
             const sessionId = deps.openSession(p, folder, 'Dream', true);
+            if (!canDream(folder)) continue;
             const analyze = await deps.runTurn(sessionId, orch.userId, formatDreamAnalyzer({ state, folder, since, now: deps.now() }), options);
             if (!analyze.started || analyze.error) throw new Error(analyze.error || 'Tour non démarré.');
             const analysis = (await deps.lastAnswer(sessionId)).trim();
+            if (!canDream(folder)) throw new Error('Accès au dossier retiré avant l’organisation.');
             const organize = await deps.runTurn(sessionId, orch.userId, formatDreamOrganizer(), options);
             if (!organize.started || organize.error) throw new Error(organize.error || 'Tour non démarré.');
             const organization = (await deps.lastAnswer(sessionId)).trim();

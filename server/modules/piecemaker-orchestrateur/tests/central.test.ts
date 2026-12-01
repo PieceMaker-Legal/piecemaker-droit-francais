@@ -107,6 +107,24 @@ test('Un dossier non choisi exige l’accord de l’avocat avant que le fil part
   assert.equal(f.opened.at(-1)!.root, f.autre);
 });
 
+test('Un ajout explicite de dossier ne solde que ses demandes d’accès correspondantes', async ctx => {
+  const f = fixture(ctx);
+  f.service.postUserMessage(f.central, 'Organise les fils fictifs', 1);
+  await flush();
+  const autre = { title: 'Lire autre', instructions: 'Lire', ack_project: 'Je lance', ack_thread: 'Je lis', folder: 'Dossier Martin' };
+  const exemple = { ...autre, title: 'Lire exemple', folder: 'Societe Exemple' };
+  await f.call('start_thread', autre);
+  await f.call('start_thread', exemple);
+  let state = await f.state();
+  assert.deepEqual(state.messages.filter(message => message.folderRequest?.status === 'pending').map(message => message.folderRequest?.folder), [f.autre, f.exemple]);
+  f.service.updateSettings(f.central, { folders: [f.autre] });
+  state = await f.state();
+  assert.equal(state.messages.find(message => message.folderRequest?.folder === f.autre)?.folderRequest?.status, 'allowed');
+  assert.equal(state.messages.find(message => message.folderRequest?.folder === f.exemple)?.folderRequest?.status, 'pending');
+  assert.equal(state.threads.find(thread => thread.projectPath === f.autre)?.state, 'working');
+  assert.equal(state.threads.find(thread => thread.projectPath === f.exemple)?.state, 'queued');
+});
+
 test('Le dream sans activité de dossier ne rêve rien et reste réservé à l’agent central', async ctx => {
   const f = fixture(ctx);
   await f.state();
@@ -145,6 +163,7 @@ test('Le dream rêve chaque dossier actif par un tour analyze puis un tour organ
   assert.ok(analyze.content.startsWith('# Dream — analyze'));
   assert.ok(analyze.content.includes(`Case folder: ${f.dupont}`));
   assert.ok(analyze.content.includes('Suivi Dupont'));
+  assert.ok(analyze.content.includes('(no message)'));
   assert.equal(analyze.options.permissionMode, 'acceptEdits');
   assert.ok(analyze.options.allowedTools.includes('Skill'));
   assert.ok(analyze.options.disallowedTools.includes('Bash'));
@@ -163,6 +182,56 @@ test('Le dream rêve chaque dossier actif par un tour analyze puis un tour organ
   ctx.mock.timers.tick(3000);
   for (let i = 0; i < 5; i++) await flush();
   assert.equal(f.turns.length, count);
+});
+
+test('Le dream ne démarre que pour les dossiers encore autorisés', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.autre, f.exemple] });
+  f.service.postUserMessage(f.central, 'Organise les dossiers fictifs', 1);
+  await flush();
+  await f.call('start_thread', { title: 'Suivi Alpha', instructions: 'Suivi', ack_project: 'Je lance', ack_thread: 'Je m’en occupe', folder: 'Dossier Martin' });
+  await f.call('start_thread', { title: 'Suivi Beta', instructions: 'Suivi', ack_project: 'Je lance', ack_thread: 'Je m’en occupe', folder: 'Societe Exemple' });
+  await flush();
+  for (const turn of f.turns.slice(1)) turn.end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.turns[0].end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.service.updateSettings(f.central, { folders: [f.autre] });
+  f.service.updateSettings(f.central, { dream: { enabled: true, cron: '0 12 * * *' } });
+  ctx.mock.timers.tick(3000);
+  for (let i = 0; i < 5; i++) await flush();
+  const dream = f.opened.filter(session => session.title === 'Dream');
+  assert.deepEqual(dream.map(session => session.root), [f.autre]);
+  const analyze = f.turns.at(-1)!;
+  assert.ok(analyze.content.includes('Suivi Alpha'));
+  assert.ok(!analyze.content.includes('Suivi Beta'));
+  analyze.end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.turns.at(-1)!.end();
+  for (let i = 0; i < 5; i++) await flush();
+});
+
+test('Le dream arrête son étape suivante si le dossier est retiré pendant l’analyse', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.autre] });
+  f.service.postUserMessage(f.central, 'Mets à jour le suivi fictif', 1);
+  await flush();
+  await f.call('start_thread', { title: 'Suivi fictif', instructions: 'Suivi', ack_project: 'Je lance', ack_thread: 'Je m’en occupe', folder: 'Dossier Martin' });
+  await flush();
+  f.turns.at(-1)!.end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.turns[0].end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.service.updateSettings(f.central, { dream: { enabled: true, cron: '0 12 * * *' } });
+  ctx.mock.timers.tick(3000);
+  for (let i = 0; i < 5; i++) await flush();
+  const analyze = f.turns.at(-1)!;
+  assert.ok(analyze.content.startsWith('# Dream — analyze'));
+  f.service.updateSettings(f.central, { folders: [] });
+  analyze.end();
+  for (let i = 0; i < 5; i++) await flush();
+  assert.equal(f.turns.some(turn => turn.content.startsWith('# Dream — organize')), false);
+  assert.match((await f.state()).dream?.lastError ?? '', /Accès au dossier retiré/);
 });
 
 test('Un réglage dream à heure fixe devient un cron à l’ouverture du dossier', () => {

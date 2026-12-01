@@ -233,7 +233,9 @@ const clip = (text: string, size = 600) => text.length > size ? `${text.slice(0,
 
 export function formatDreamAnalyzer(input: { state: ProjectState; folder: string; since: string | null; now: Date }): string {
   const fresh = (at: string) => !input.since || at > input.since;
-  const threads = input.state.threads.filter(t => t.projectPath === input.folder && fresh(t.updatedAt)).slice(-30).map(t => {
+  const folderThreads = input.state.threads.filter(t => t.projectPath === input.folder);
+  const threadIds = new Set(folderThreads.map(t => t.id));
+  const threads = folderThreads.filter(t => fresh(t.updatedAt)).slice(-30).map(t => {
     const deliverables = input.state.deliverables.filter(d => d.threadId === t.id).map(d => `${d.title} (${d.ref ?? d.kind})`);
     return [
       `## ${t.title}`,
@@ -242,7 +244,7 @@ export function formatDreamAnalyzer(input: { state: ProjectState; folder: string
       ...(deliverables.length ? [`Deliverables: ${deliverables.join('; ')}`] : []),
     ].join('\n');
   });
-  const messages = input.state.messages.filter(m => m.author === 'user' && fresh(m.at)).slice(-20)
+  const messages = input.state.messages.filter(m => m.author === 'user' && m.threadId && threadIds.has(m.threadId) && fresh(m.at)).slice(-20)
     .map(m => `- User (${m.at}): ${clip(m.text, 400)}`);
   return [
     DREAM_ANALYZER_RULES,
