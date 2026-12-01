@@ -15,6 +15,7 @@ import { providerTokenUsageService, providerModelsService, providerRuntimeServic
 import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { findApplicationRoot, getApplicationDataRoot, getModuleDirectory, readObjectRecord } from '@/shared/utils.js';
+
 import { detectQuotaLimit } from '../../shared/piecemaker/quota-limit.js';
 
 
@@ -216,8 +217,9 @@ const orchestrator = createOrchestratorService({
     }, { runtime: providerRuntimeService });
     const events = result.started ? chatRunRegistry.getRun(sessionId)?.events ?? [] : [];
     const complete = events.find(event => event.kind === 'complete');
-    const error = events.filter(event => event.kind === 'error').at(-1)?.content ?? result.error ?? (complete?.success === false ? 'Tour interrompu.' : null);
-    const reason = detectQuotaLimit(error)
+    const success = complete?.success === true;
+    const error = success ? null : events.filter(event => event.kind === 'error').at(-1)?.content ?? result.error ?? (complete?.success === false ? 'Tour interrompu.' : null);
+    const reason = success ? undefined : detectQuotaLimit(error)
       ? 'quota'
       : complete?.aborted
         ? 'aborted'

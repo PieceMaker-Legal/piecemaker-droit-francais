@@ -203,6 +203,31 @@ test('Un quota sans date reste suspendu jusqu’au recyclage explicite', async c
   assert.equal((await f.state()).orchestrator.providerSuspensions?.claude, undefined);
 });
 
+test('Un changement vers Codex pendant un quota Claude laisse Codex démarrer', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.service.updateSettings(f.root, { orchestratorProvider: 'codex' });
+  f.turns[0].end({ started: true, error: 'API rate limit exceeded', reason: 'quota' });
+  await flush();
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude?.resetAt, null);
+  assert.equal(f.turns.length, 2);
+  assert.equal(f.turns[1].options.provider, 'codex');
+  f.turns[1].end();
+  await flush();
+});
+
+test('Un arrêt demandé ne suspend pas le fournisseur et ne publie pas une alerte d’échec', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.turns[0].end({ started: true, error: 'Tour interrompu.', reason: 'aborted' });
+  await flush();
+  const state = await f.state();
+  assert.equal(state.orchestrator.providerSuspensions?.claude, undefined);
+  assert.equal(state.messages.some(message => message.text.startsWith('Échec du coordinateur : Tour interrompu.')), false);
+});
+
 test('Les places sont propres au fournisseur. Un échec relance une fois et un arrêt libère la place.', async ctx => {
   const f = fixture(ctx);
   f.service.updateSettings(f.root, { concurrency: { claude: 1 } });

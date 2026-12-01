@@ -5,6 +5,7 @@ import path from 'node:path';
 import { z } from 'zod/v4';
 
 import { isImageAttachmentDescriptor } from '@/shared/image-attachments.js';
+
 import { detectQuotaLimit } from '../../../shared/piecemaker/quota-limit.js';
 
 import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage } from './prompt.js';
@@ -174,8 +175,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   async function orchestratorProvider(choice: ProviderChoice) {
     const available = await deps.providers(orch.userId);
-    const connected = RUNNABLE_PROVIDERS.filter(p => (choice === 'auto' || choice === p) && available.some(s => s.provider === p && s.authenticated));
-    const selected = connected[0];
+    const selected = RUNNABLE_PROVIDERS.find(p => (choice === 'auto' || choice === p) && available.some(s => s.provider === p && s.authenticated));
     return selected ? providerSuspensions[selected] ? null : selected : provider(choice);
   }
   async function knownModel(p: (typeof RUNNABLE_PROVIDERS)[number], model: string) {
@@ -288,11 +288,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (quota && orch.provider) {
         const resetAt = quota.resetAt && Number.isFinite(quota.resetAt.getTime()) ? quota.resetAt.toISOString() : null;
         providerSuspensions[orch.provider] = { resetAt };
-        waitingForQuota = true;
+        waitingForQuota = initialProvider === state.settings.orchestratorProvider;
         const resume = resetAt ? `Reprise prévue le ${new Date(resetAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Utilisez « Recycler l’orchestrateur maintenant » pour reprendre explicitement.';
         add('orchestrator', `Quota atteint chez ${orch.provider}. ${resume}`, { posted: true });
         if (orch.chatSessionId) deps.chatChanged(orch.chatSessionId);
-      } else {
+      } else if (turnResult?.reason !== 'aborted') {
         const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
         if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
       }
