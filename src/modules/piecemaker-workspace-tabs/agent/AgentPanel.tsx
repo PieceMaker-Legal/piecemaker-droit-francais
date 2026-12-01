@@ -188,6 +188,9 @@ function Brain({ projectPath }: { projectPath: string }) {
 function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
   const settings = state.settings;
   const connected = new Set(state.providers.filter((provider) => provider.authenticated).map((provider) => provider.provider));
+  const effectiveProvider = settings.orchestratorProvider === 'auto'
+    ? state.orchestrator.provider ?? PROVIDERS.find((provider) => connected.has(provider))
+    : settings.orchestratorProvider;
   const [folder, setFolder] = useState('');
   const save = (patch: Partial<AgentSettings>) => void act('settings', patch, 'PUT');
   const providerOptions = ['auto', ...PROVIDERS].map((value) => <option key={value} value={value} disabled={value !== 'auto' && !connected.has(value as AgentProvider)}>
@@ -196,7 +199,7 @@ function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
     <fieldset className="space-y-2">
       <legend className="text-[15px] text-foreground">Agent</legend>
       <label className="block text-muted-foreground">Fournisseur<select className={`${inputClass} mt-1`} value={settings.orchestratorProvider} onChange={(event) => save({ orchestratorProvider: event.target.value as AgentSettings['orchestratorProvider'], orchestratorModel: '' })}>{providerOptions}</select></label>
-      <label className="block text-muted-foreground">Modèle<ModelSelect className={`${inputClass} mt-1`} providers={settings.orchestratorProvider === 'auto' ? PROVIDERS.filter((provider) => connected.has(provider)) : [settings.orchestratorProvider]} value={settings.orchestratorModel} onChange={(model) => save({ orchestratorModel: model })} /></label>
+      <label className="block text-muted-foreground">Modèle<ModelSelect className={`${inputClass} mt-1`} providers={effectiveProvider ? [effectiveProvider] : []} value={settings.orchestratorModel} onChange={(model) => save({ orchestratorModel: model })} /></label>
       <label className="block text-muted-foreground">Recycler la conversation après (tours)<input type="number" min={1} className={`${inputClass} mt-1`} defaultValue={settings.recycleAfter} onBlur={(event) => Number(event.target.value) > 0 && save({ recycleAfter: Number(event.target.value) })} /></label>
       <button type="button" className={buttonClass} onClick={() => void act('recycle')}>Recycler l’orchestrateur maintenant</button>
     </fieldset>

@@ -641,14 +641,19 @@ test('Sans fournisseur connecté, l’orchestrateur prévient une fois, réessai
   assert.equal(state.orchestrator.pending.length, 0);
 });
 
-test('Le chat conserve les posts et les sorties, et fournit le modèle du tour privé', async ctx => {
+test('Le modèle du projet prime, le défaut préserve le choix compatible du chat', async ctx => {
   const f = fixture(ctx);
   const chat = await f.service.session(f.root, 1);
   f.deps.sessionModel = id => id === chat.sessionId ? 'modele-fictif' : null;
+  f.deps.models = async () => [
+    { value: 'modele-fictif', label: 'Modèle du chat' },
+    { value: 'modele-projet', label: 'Modèle du projet' },
+  ];
+  f.service.updateSettings(f.root, { orchestratorModel: 'modele-projet' });
   f.user('Prépare le document');
   await flush();
   assert.notEqual(f.turns[0].session, chat.sessionId);
-  assert.equal(f.turns[0].options.model, 'modele-fictif');
+  assert.equal(f.turns[0].options.model, 'modele-projet');
   await f.call('post_message', { text: 'Document prêt', attached_outputs: [{ kind: 'file', ref: 'exemple.docx' }] });
   await f.call('no_reply_needed', { reason: 'nothing_to_add' });
   f.turns[0].end();
@@ -659,6 +664,17 @@ test('Le chat conserve les posts et les sorties, et fournit le modèle du tour p
   ]);
   assert.deepEqual(history?.[1].agentCard?.outputs, [{ kind: 'file', ref: 'exemple.docx' }]);
   assert.equal(await f.service.chatHistory(f.root, f.turns[0].session), null);
+  f.service.updateSettings(f.root, { orchestratorModel: '' });
+  f.user('Continue le document');
+  await flush();
+  assert.equal(f.turns.at(-1)!.options.model, 'modele-fictif');
+  f.turns.at(-1)!.end();
+  await flush();
+  f.service.updateSettings(f.root, { orchestratorModel: 'modele-inconnu' });
+  f.user('Relance avec le modèle inconnu');
+  await flush();
+  assert.equal(f.turns.length, 2);
+  assert.ok((await f.state()).messages.some(message => message.text.includes('Modèle « modele-inconnu » inconnu pour claude')));
 });
 
 test('Une session de chat disparue de la base locale se recrée au lieu d’être servie', async ctx => {

@@ -42,6 +42,13 @@ vi.mock(import('@/shared/api'), async (importOriginal) => {
     }) },
   };
 });
+vi.mock('@/modules/piecemaker-quota/hooks/useProviderCatalogs', () => ({
+  useProviderCatalogs: () => ({
+    claude: { OPTIONS: [{ value: 'claude-modele', label: 'Claude modèle' }] },
+    codex: { OPTIONS: [{ value: 'codex-modele', label: 'Codex modèle' }] },
+    mistral: { OPTIONS: [{ value: 'mistral-modele', label: 'Mistral modèle' }] },
+  }),
+}));
 vi.mock('@/shared/context/UiPreferencesContext', () => ({ useUiPreferences: () => ({}) }));
 vi.mock('@/modules/chat', () => ({
   ChatInterface: ({ selectedSession, selectedProject }: { selectedSession: ProjectSession; selectedProject: Project }) => (
@@ -116,6 +123,25 @@ it('liste les fils, les décisions à traiter et ouvre le chat du fil dans le vo
   fireEvent.click(screen.getByRole('button', { name: 'Retour aux fils de discussion' }));
   expect(screen.queryByText('Session s1 dans /dossiers/exemple-fil')).toBeNull();
   expect(screen.getByText('Fils de discussion')).toBeTruthy();
+});
+
+it('limite le catalogue Auto au fournisseur effectif et envoie le choix par défaut', async () => {
+  const data = state();
+  data.settings.orchestratorModel = 'codex-modele';
+  data.providers = [
+    { provider: 'claude', installed: true, authenticated: true },
+    { provider: 'codex', installed: true, authenticated: true },
+  ];
+  data.orchestrator.provider = 'codex';
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
+  const agentSettings = screen.getByRole('group', { name: 'Agent' });
+  const modelSelect = within(agentSettings).getAllByRole('combobox')[1] as HTMLSelectElement;
+  expect(Array.from(modelSelect.options, option => option.value)).toEqual(['', 'codex-modele']);
+  fireEvent.change(modelSelect, { target: { value: '' } });
+  await act(async () => undefined);
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: PROJECT, orchestratorModel: '' }, method: 'PUT' });
 });
 
 const Workspace = withWorkspacePanels((props) => <>

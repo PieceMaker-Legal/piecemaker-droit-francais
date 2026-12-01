@@ -257,7 +257,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         return;
       }
       const chatSessionId = ensureChat(p);
-      const model = deps.sessionModel(chatSessionId) || state.settings.orchestratorModel || await deps.defaultModel(p);
+      const projectModel = state.settings.orchestratorModel;
+      const chatModel = deps.sessionModel(chatSessionId);
+      const chatModels = !projectModel && chatModel ? await deps.models(p) : [];
+      const matchingChatModel = chatModel && (!chatModels.length ? chatModel : chatModels.find(model => model.value.toLowerCase() === chatModel.toLowerCase())?.value);
+      const model = projectModel ? await knownModel(p, projectModel) : matchingChatModel ?? await deps.defaultModel(p);
       const permissions = await deps.permissions(p, orch.userId);
       const fresh = !orch.sessionId;
       orch.provider = p;
