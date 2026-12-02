@@ -4,9 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { wakeDisplay } from '../prompt.js';
+import { formatRecap, wakeDisplay } from '../prompt.js';
 import { createOrchestratorService } from '../service.js';
-import { THREAD_STATES, type OrchestratorDependencies, type PermissionRequest, type TurnOptions, type TurnResult } from '../types.js';
+import { THREAD_STATES, type Deliverable, type OrchestratorDependencies, type PermissionRequest, type TurnOptions, type TurnResult, type WakeEvent } from '../types.js';
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 const success = { started: true, error: null };
@@ -541,9 +541,9 @@ for (const trigger of ['tours', 'usage', 'manuel', 'fournisseur']) {
       assert.deepEqual(metrics.turns[0].tokens.input, { known: null, unknownTurns: 1 });
     }
     assert.notEqual(f.turns[1].session, first.sessionId);
-    assert.match(f.turns[1].content, /Do not repost anything[\s\S]*Mémoire fictive/);
-    assert.ok(f.turns[1].content.includes(original));
-    assert.ok(f.turns[1].content.includes('Consigne du projet'));
+    assert.match(f.turns[1].content, /Do not repost anything[\s\S]*"memory":\{"revision":1,"characters":15,"read":"read_memory"\}/);
+    assert.ok(f.turns[1].content.includes('Premier message'));
+    assert.match(f.turns[1].content, /"settings":\{"read":"get_project_settings"\}/);
     assert.match(f.turns[1].content, /<wake reason=[\s\S]*En attente/);
     await f.call('no_reply_needed', { reason: 'nothing_to_add' });
     f.service.updateSettings(f.root, { recycleAfter: 60 });
@@ -717,7 +717,7 @@ test('La reprise conserve les travaux, les attentes et les livrables du dossier'
   for (const value of [thread.title, 'working', 'classement.docx', 'Vérifier la réponse', 'Quel format ?', (await f.state()).threads[0].reminderAt!]) {
     assert.ok(recap.includes(value), value);
   }
-  assert.match(recap, /"heldUpdates": \[\s*\{[\s\S]*Classer les pièces/);
+  assert.match(recap, /"updates":\{"count":1,"items":\[\{[\s\S]*Classer les pièces/);
   assert.ok(!recap.includes(thread.key));
 });
 
@@ -1189,4 +1189,78 @@ test('L02-artifacts : vingt-cinq artifacts par défaut, les plus récents d’ab
   assert.equal(listed.length, 25);
   assert.equal(listed[0].title, 'Artefact 29');
   assert.equal((await f.call('list_project_artifacts', { limit: 100 }) as unknown[]).length, 30);
+});
+
+test('L03-volume : le récapitulatif reste sous 16 000 unités avec 200 fils et des textes longs', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  await f.start('Fil de base');
+  const state = structuredClone(await f.state());
+  const [base] = state.threads;
+  state.threads = Array.from({ length: 200 }, (_, i) => ({
+    ...base, id: 'fil-' + i, title: 'Titre ' + 'é'.repeat(400) + i, updatedAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+  }));
+  state.deliverables = Array.from({ length: 200 }, (_, i): Deliverable => ({
+    id: 'livrable-' + i, kind: 'document', ref: 'pièce ' + 'r'.repeat(3000) + i, title: 'Pièce ' + i, state: 'a_relire', threadId: 'fil-' + i, updatedAt: '2026-01-01T00:00:00.000Z',
+  }));
+  state.orchestrator.heldUpdates = Array.from({ length: 200 }, (_, i): WakeEvent => ({
+    type: 'thread_reply', trust: 'relay', at: '2026-01-05T11:00:00.000Z', text: 'Réponse ' + 'x'.repeat(5000) + i, threadId: 'fil-' + i,
+  }));
+  const text = formatRecap(state, { text: 'm'.repeat(200000), revision: 3, updatedAt: null });
+  assert.ok(text.length <= 16000, String(text.length));
+  assert.doesNotThrow(() => JSON.parse(text.slice(text.indexOf('\n') + 1)));
+  assert.match(text, /"threads":\{"count":200,/);
+  assert.match(text, /"id":"fil-199"/);
+  assert.match(text, /"deliverables":\{"count":200,/);
+  assert.match(text, /"updates":\{"count":200,/);
+  assert.match(text, /"memory":\{"revision":3,"characters":200000,"read":"read_memory"\}/);
+  assert.ok(!text.includes('m'.repeat(1000)));
+});
+
+test('L03-récursion : un message très long ne fait pas grossir le récapitulatif', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const state = structuredClone(await f.state());
+  const memory = { text: 'Mémoire fictive', revision: 1, updatedAt: null };
+  state.messages.push({ ...state.messages[0], id: 'long', author: 'orchestrator', text: 'Texte ' + 'x'.repeat(40000) });
+  const text = formatRecap(state, memory);
+  assert.ok(text.length <= 16000, String(text.length));
+  assert.equal(text.split('You replace a recycled coordinator').length - 1, 1);
+});
+
+test('L03-continuité : chaque attente du récapitulatif se relit par son point de lecture', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const decided = await f.call('ask_decision', {
+    question: 'Quelle option ?', options: [{ label: 'A', consequence: 'Rapide' }, { label: 'B', consequence: 'Lent' }], recommended: 0,
+  }) as { decision_id: string };
+  const scheduled = await f.call('send_later', { text: 'Relancer', at: '2026-01-06T09:00:00+01:00' }) as { schedule_id: string };
+  const blocked = await f.start('Analyser', { folder: path.join(os.tmpdir(), 'dossier-fictif-continuite') });
+  await f.call('set_thread_reminder', { thread_id: blocked.id, days: 2 });
+  await f.call('no_reply_needed', { reason: 'holding_updates' });
+  const card = (await f.state()).messages.find(m => m.folderRequest)!;
+  f.service.recycle(f.root);
+  f.turns[0].end();
+  await flush();
+  f.user('Suite');
+  await flush();
+  const recap = f.turns.at(-1)!.content;
+  assert.match(recap, new RegExp(`"decisions":\\{"count":1,"items":\\[\\{"id":"${decided.decision_id}"`));
+  assert.match(recap, new RegExp(`"schedules":\\{"count":1,"items":\\[\\{"id":"${scheduled.schedule_id}"`));
+  assert.match(recap, new RegExp(`"authorizations":\\{"count":1,"items":\\[\\{"id":"${card.id}"`));
+  assert.match(recap, new RegExp(`"reminders":\\{"count":1,"items":\\[\\{"thread_id":"${blocked.id}"`));
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  await f.tick(3000);
+  const key = (await restarted.state(f.root)).orchestrator.key;
+  const read = async (kind: string) => ((await restarted.call(f.root, key, 'read_pending', { kind })) as unknown as { items: Array<{ id: string }> }).items.map(item => item.id);
+  assert.deepEqual(await read('decisions'), [decided.decision_id]);
+  assert.deepEqual(await read('schedules'), [scheduled.schedule_id]);
+  assert.deepEqual(await read('authorizations'), [card.id]);
 });

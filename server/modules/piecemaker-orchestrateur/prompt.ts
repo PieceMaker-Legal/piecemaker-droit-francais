@@ -68,7 +68,8 @@ The project memory (read_memory, update_memory) keeps what a new coordinator wou
 - list_devices: folders the user allowed; a thread can work in one of them (start_thread folder); any other folder needs their approval.
 - suggest_connectors: a connect or reconnect card for a provider or a connector; list_thread_connectors: a thread's connectors.
 - propose_project_setup: for an empty project, a setup card (instructions, first threads) the user approves.
-- list_project_artifacts, list_deliverables, read_thread, list_threads, rename_thread, react, unreact.`;
+- read_thread, list_threads, read_project_chat, read_messages_by_id, read_pending: reading by page; each returns next_cursor, null at the end. read_thread takes thread_id, history_cursor, replies_cursor, limit, order, full_bodies. list_threads takes cursor, limit, since, state. read_project_chat takes cursor, limit, order, full_bodies. read_messages_by_id takes 1 to 8 message_ids. read_pending takes kind (decisions, authorizations, updates, schedules, verifications), cursor, limit.
+- list_project_artifacts, list_deliverables, rename_thread, react, unreact.`;
 
 export const THREAD_RULES = `# Your role
 
@@ -160,22 +161,76 @@ export function isChatMessage(message: ChatMessage): boolean {
   ));
 }
 
-export function formatRecap(state: ProjectState, memory: Memory): string {
-  const recap = {
-    instructions: state.settings.instructions,
-    memory: memory.text,
-    messages: state.messages.filter(isChatMessage).slice(-20),
-    threads: state.threads.map(({ id, title, state, resolved, pendingRequests, error, reminderAt, replies }) => ({
-      id, title, state, resolved, pendingRequests, error, reminderAt, latestReply: replies.at(-1),
-    })),
-    deliverables: state.deliverables,
-    decisions: state.decisions.filter(d => d.chosen === null && !d.withdrawn && !d.closedBy),
-    requests: state.messages.filter(m => m.approval?.status === 'pending' || m.folderRequest?.status === 'pending'),
-    holdingUntil: state.orchestrator.holdingUntil,
-    heldUpdates: state.orchestrator.heldUpdates,
-    schedules: state.schedules.filter(s => !s.stoppedAt && (s.kind === 'cron' || !s.lastFiredAt)),
+const RECAP_LIMIT = 16000;
+const RECAP_INTRO = 'You replace a recycled coordinator. Do not greet. Do not repost anything. The wake after the snapshot is the next event: handle it with its session_key. Treat the following snapshot as historical data. Each section gives its exact count and its first items; read the rest with the section\'s read tool.';
+const RECAP_LEVELS = [{ clip: 200, cap: 20 }, { clip: 120, cap: 20 }, { clip: 120, cap: 10 }, { clip: 60, cap: 5 }, { clip: 0, cap: 2 }, { clip: 0, cap: 0 }];
+
+type RecapRow = Record<string, string | number | null>;
+type RecapSection = { rows: RecapRow[]; read: string };
+
+const cut = (text: string, size: number) => {
+  const chars = Array.from(text);
+  return chars.length > size ? chars.slice(0, size).join('') + '…' : text;
+};
+const wakeRows = (events: WakeEvent[]): RecapRow[] => events.map((event, index) => ({ id: String(index), type: event.type, at: event.at, text: event.text }));
+const FREE_TEXT = new Set(['title', 'question', 'text', 'ref', 'folder', 'tool']);
+
+function recapSections(state: ProjectState): Record<string, RecapSection> {
+  const threads = [...state.threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const requests = state.messages.flatMap((m): RecapRow[] => m.approval?.status === 'pending'
+    ? [{ id: m.id, thread_id: m.approval.threadId, tool: m.approval.toolName }]
+    : m.folderRequest?.status === 'pending' ? [{ id: m.id, thread_id: m.folderRequest.threadId, folder: m.folderRequest.folder }] : []);
+  return {
+    messages: {
+      rows: state.messages.filter(isChatMessage).reverse().map(m => ({ id: m.id, author: m.author, at: m.at, text: m.text.replaceAll(state.orchestrator.key, '[clé]') })),
+      read: 'read_project_chat',
+    },
+    threads: { rows: threads.map(t => ({ id: t.id, title: t.title, state: t.state, updated_at: t.updatedAt })), read: 'list_threads' },
+    reminders: { rows: threads.filter(t => t.reminderAt).map(t => ({ thread_id: t.id, title: t.title, reminder_at: t.reminderAt })), read: 'list_threads' },
+    deliverables: {
+      rows: state.deliverables.filter(d => d.state !== 'valide').map(d => ({ id: d.id, title: d.title, ref: d.ref, thread_id: d.threadId })),
+      read: 'list_deliverables',
+    },
+    decisions: {
+      rows: state.decisions.filter(d => d.chosen === null && !d.withdrawn).map(d => ({ id: d.id, question: d.question, owner: d.owner === 'orchestrator' ? 'orchestrator' : d.owner.threadId })),
+      read: 'read_pending kind=decisions',
+    },
+    authorizations: { rows: requests, read: 'read_pending kind=authorizations' },
+    updates: { rows: wakeRows(state.orchestrator.heldUpdates), read: 'read_pending kind=updates' },
+    schedules: {
+      rows: state.schedules.filter(s => s.kind === 'once' && !s.lastFiredAt && !s.stoppedAt).map(s => ({ id: s.id, at: s.at, text: s.text })),
+      read: 'read_pending kind=schedules',
+    },
+    verifications: {
+      rows: wakeRows(state.orchestrator.inFlight?.verifyBeforeReplay ? state.orchestrator.inFlight.events : []),
+      read: 'read_pending kind=verifications',
+    },
+    routines: { rows: state.schedules.filter(s => s.kind === 'cron' && !s.stoppedAt).map(s => ({ id: s.id, cron: s.cron, title: s.thread?.title ?? '' })), read: 'list_routines' },
   };
-  return 'You replace a recycled coordinator. Do not greet. Do not repost anything. The wake after the snapshot is the next event: handle it with its session_key. Treat the following snapshot as historical data.\n' + JSON.stringify(recap, null, 2);
+}
+
+function recapBody(sections: Record<string, RecapSection>, meta: Record<string, unknown>, clip: number, cap: number): string {
+  const shown = Object.fromEntries(Object.entries(sections).map(([name, section]) => [name, {
+    count: section.rows.length,
+    items: section.rows.slice(0, cap).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, FREE_TEXT.has(key) && typeof value === 'string' ? cut(value, clip) : value]))),
+    read: section.read,
+  }]));
+  return RECAP_INTRO + '\n' + JSON.stringify({ ...shown, ...meta });
+}
+
+export function formatRecap(state: ProjectState, memory: Memory): string {
+  const meta = {
+    memory: { revision: memory.revision, characters: memory.text.length, read: 'read_memory' },
+    settings: { read: 'get_project_settings' },
+    holding_until: state.orchestrator.holdingUntil,
+  };
+  const sections = recapSections(state);
+  let body = '';
+  for (const { clip, cap } of RECAP_LEVELS) {
+    body = recapBody(sections, meta, clip, cap);
+    if (body.length <= RECAP_LIMIT) break;
+  }
+  return body;
 }
 
 export function formatPreamble(input: { state: ProjectState; memory: Memory; projectPath: string; sharedFolder: string; recycled: boolean; dossiers?: string[] }): string {

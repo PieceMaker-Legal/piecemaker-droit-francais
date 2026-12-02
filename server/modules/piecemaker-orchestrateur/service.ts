@@ -847,7 +847,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function summary(t: Thread) {
     return { thread_id: t.id, title: t.title, folder: t.projectPath, state: t.state, provider: t.provider, model: t.model, effort: t.effort,
-      updated_at: t.updatedAt, resolved: t.resolved, deliverables: state.deliverables.filter(d => d.threadId === t.id) };
+      updated_at: t.updatedAt, reminder_at: t.reminderAt, resolved: t.resolved, deliverables: state.deliverables.filter(d => d.threadId === t.id) };
   }
   const scrub = (text: string) => text.replaceAll(orch.key, '[clé]');
   const bodies = <T extends { text: string }>(rows: T[], full: boolean, clean: (text: string) => string) =>
@@ -866,8 +866,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         id: d.id, question: d.question, options: d.options.map(option => option.label), recommended: d.recommended,
         owner: d.owner === 'orchestrator' ? 'orchestrator' : d.owner.threadId,
       }));
-      case 'authorizations': return state.messages.flatMap(m => m.approval?.status === 'pending'
-        ? [{ id: m.id, thread_id: m.approval.threadId, tool: m.approval.toolName }] : []);
+      case 'authorizations': return state.messages.flatMap((m): Array<{ id: string; thread_id: string | null; tool?: string; folder?: string }> => m.approval?.status === 'pending'
+        ? [{ id: m.id, thread_id: m.approval.threadId, tool: m.approval.toolName }]
+        : m.folderRequest?.status === 'pending' ? [{ id: m.id, thread_id: m.folderRequest.threadId, folder: m.folderRequest.folder }] : []);
       case 'updates': return orch.heldUpdates.map(waiting);
       case 'schedules': return state.schedules.filter(s => s.kind === 'once' && !s.lastFiredAt && !s.stoppedAt)
         .map(s => ({ id: s.id, text: scrub(s.text), at: s.at }));
