@@ -54,6 +54,10 @@ const settingsInput = z.strictObject({
 }).partial();
 const DREAM_DEFAULTS = { enabled: false, provider: 'auto' as const, model: '', cron: '0 3 * * *' };
 const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__fil', 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode'];
+const TRANSIENT_FAILURE = /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up/i;
+const MAX_TRANSIENT_RETRIES = 4;
+const RECYCLE_BURST_LIMIT = 3;
+const RECYCLE_BURST_WINDOW_MS = 600000;
 const deliverableInput = z.object({
   deliverable_id: string.optional(), thread_id: string.optional(), title: string.optional(),
   kind: z.enum(['document', 'piece', 'artifact']).optional(), ref: string.optional(),
@@ -139,6 +143,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   let retryAt = 0;
   let waitingForQuota = false;
   let holdInFlight = false;
+  let transientRetries = 0;
+  let recycleTimes: number[] = [];
+  let recycleBurstAlerted = false;
   const providerSuspensions = orch.providerSuspensions ??= {};
   const id = (prefix: string) => prefix + '_' + randomUUID();
   const dossiers = () => [...new Set(deps.approvedFolders().map(canonical))].filter(folder => folder !== root);
@@ -183,6 +190,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function wake(type: WakeEvent['type'], trust: WakeEvent['trust'], text: string, extra: Partial<WakeEvent> = {}) {
     orch.pending.push({ type, trust, text, at: now(), ...extra });
+    if (transientRetries >= MAX_TRANSIENT_RETRIES && holdInFlight) transientRetries = 0;
     holdInFlight = false;
     save();
     if (orch.chatSessionId && ['message', 'decision', 'widget_action'].includes(type)) deps.chatChanged(orch.chatSessionId);
@@ -232,10 +240,20 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       save();
     }
   }
+  function noteRecycle() {
+    const at = deps.now().getTime();
+    recycleTimes = [...recycleTimes.filter(time => at - time < RECYCLE_BURST_WINDOW_MS), at];
+    if (recycleTimes.length <= RECYCLE_BURST_LIMIT) recycleBurstAlerted = false;
+    else if (!recycleBurstAlerted) {
+      recycleBurstAlerted = true;
+      add('system', `Plusieurs recyclages en dix minutes (${recycleTimes.length}). Vérifiez le fournisseur avant de relancer.`);
+    }
+  }
   function resetSession(reason: RecycleReason) {
     store.recycle(orch.provider, reason);
     generation++;
     Object.assign(orch, { key: randomUUID(), sessionId: null, turns: 0, provider: null, running: false, needsRecap: true, recaps: orch.recaps + 1 });
+    noteRecycle();
   }
   function ensureChat(p: TurnOptions['provider']) {
     if (!validSession(orch.chatSessionId)) {
@@ -301,37 +319,42 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__orchestrateur'), ...ORCHESTRATOR_DENIED])],
       }, recap);
       turnResult = result;
-      if (!result.started) {
-        retryAt = deps.now().getTime() + 10000;
-      }
       if (result.error || !result.started) throw new Error(result.error ?? 'Tour non démarré.');
       orch.inFlight = undefined;
       holdInFlight = false;
+      transientRetries = 0;
       orch.needsRecap = false;
       orch.turns++;
       const ratio = await deps.contextRatio(orch.sessionId, p).catch(() => null);
       if (orch.turns >= state.settings.recycleAfter) rotate = 'turn_limit';
       else if (ratio !== null && ratio > 0.7) rotate = 'context_limit';
     } catch (error) {
-      if (launched) rotate = turnResult?.reason ?? (turnResult?.started === false ? 'refused' : 'error');
-      if (!launched || turnResult?.started === false) {
-        if (!launched) retryAt = deps.now().getTime() + 10000;
+      const failure = error instanceof Error ? error.message : String(error);
+      const refused = turnResult?.started === false;
+      const transient = launched && turnResult?.reason !== 'quota' && turnResult?.reason !== 'aborted' && TRANSIENT_FAILURE.test(failure);
+      const retry = transient && transientRetries < MAX_TRANSIENT_RETRIES;
+      if (!launched) retryAt = deps.now().getTime() + 10000;
+      if (!launched || refused) {
         if (!priorInFlight) {
           orch.pending.unshift(...batch);
           orch.inFlight = undefined;
         }
       }
-      if (turnResult?.reason === 'quota') {
-        if (turnResult.started && orch.inFlight) orch.inFlight.verifyBeforeReplay = true;
-      } else if (launched && turnResult?.started !== false) {
-        orch.inFlight!.verifyBeforeReplay = true;
-        holdInFlight = orch.pending.length === 0;
+      if (launched && !refused && orch.inFlight) orch.inFlight.verifyBeforeReplay = true;
+      if (retry) {
+        retryAt = deps.now().getTime() + 2000 * 2 ** transientRetries;
+        transientRetries++;
+        holdInFlight = false;
+      } else if (launched && turnResult?.reason !== 'quota') {
+        holdInFlight = refused || transient || orch.pending.length === 0;
       }
       if (turnResult?.reason === 'quota' && orch.provider) {
         suspendProvider(orch.provider, turnResult.error);
         waitingForQuota = initialProvider === state.settings.orchestratorProvider;
-      } else if (turnResult?.reason !== 'aborted') {
-        const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
+      } else if (turnResult?.reason !== 'aborted' && !retry) {
+        const notice = transient
+          ? `Échec du coordinateur après ${MAX_TRANSIENT_RETRIES + 1} essais : ${failure}. Il reprendra au prochain événement.`
+          : 'Échec du coordinateur : ' + failure;
         if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
       }
     } finally {
@@ -353,7 +376,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     if (orch.lastUserAt && deps.now().getTime() - Date.parse(orch.lastUserAt) > 1800000) orch.pending.push({ type: 'catch_up', trust: 'system', text: 'The user is back after more than 30 minutes. Post the results you are holding.', at: now() });
     orch.lastUserAt = row.at;
     orch.postsSinceUser = 0;
-    retryAt = 0;
+    if (!transientRetries) retryAt = 0;
     orch.quietAt = state.threads.some(active) ? later(60000) : null;
     return row;
   }

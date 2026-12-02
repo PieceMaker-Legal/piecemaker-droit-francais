@@ -123,7 +123,6 @@ test('Les variations Codex comptent les appels observés et persistent avec les 
   const { metrics } = await reopened.state(f.root);
   assert.deepEqual(metrics.recycles, [
     { provider: 'codex', reason: 'manual', count: 1 },
-    { provider: 'codex', reason: 'refused', count: 1 },
   ]);
   assert.deepEqual(metrics.turns, [{
     role: 'coordinator', provider: 'codex', outcome: 'success', attempts: 2, recapsSent: 0,
@@ -514,7 +513,7 @@ test('Une tâche ne se supprime qu’une fois arrêtée', async ctx => {
   assert.equal((await f.state()).schedules.length, 0);
 });
 
-for (const trigger of ['tours', 'usage', 'échec', 'manuel', 'fournisseur']) {
+for (const trigger of ['tours', 'usage', 'manuel', 'fournisseur']) {
   test('Le recyclage attend la fin du tour et conserve le chat : ' + trigger, async ctx => {
     const f = fixture(ctx);
     const chat = await f.service.session(f.root);
@@ -533,7 +532,7 @@ for (const trigger of ['tours', 'usage', 'échec', 'manuel', 'fournisseur']) {
     f.user('En attente');
     assert.equal(f.turns.length, 1);
     assert.equal(reads, 0);
-    f.turns[0].end(trigger === 'échec' ? { started: true, error: 'Erreur fictive' } : success);
+    f.turns[0].end(success);
     await flush();
     if (trigger === 'usage') {
       const { metrics } = await f.state();
@@ -560,6 +559,141 @@ for (const trigger of ['tours', 'usage', 'échec', 'manuel', 'fournisseur']) {
     assert.equal((await f.service.session(f.root)).sessionId, chat.sessionId);
   });
 }
+
+test('Une erreur hors réseau garde la session, ne recycle pas et attend le prochain événement', async ctx => {
+  const f = fixture(ctx);
+  f.user('Premier message');
+  await flush();
+  const sessions = f.sessions.length;
+  f.turns[0].end({ started: true, error: 'Erreur fictive' });
+  await flush();
+  await f.tick(60000);
+  assert.equal(f.turns.length, 1);
+  assert.equal(f.sessions.length, sessions);
+  const state = await f.state();
+  assert.equal(state.orchestrator.turns, 0);
+  assert.deepEqual(state.metrics.recycles, []);
+  f.user('Deuxième message');
+  await flush();
+  assert.equal(f.turns.length, 2);
+  assert.equal(f.turns[1].session, f.turns[0].session);
+  assert.match(f.turns[1].content, /Premier message/);
+  f.turns[1].end();
+  await flush();
+});
+
+test('Une défaillance réseau relance le tour à 2, 4, 8 et 16 s, puis publie une seule alerte', async ctx => {
+  const f = fixture(ctx);
+  f.user('Lance la demande');
+  await flush();
+  const session = f.turns[0].session;
+  for (const [attempt, delay] of [2000, 4000, 8000, 16000].entries()) {
+    f.turns.at(-1)!.end({ started: true, error: 'fetch failed' });
+    await flush();
+    if (attempt === 0) f.user('Pendant le délai');
+    await flush();
+    await f.tick(delay - 1);
+    assert.equal(f.turns.length, attempt + 1);
+    await f.tick(1);
+    assert.equal(f.turns.length, attempt + 2);
+  }
+  assert.match(f.turns[1].content, /Pendant le délai/);
+  f.turns.at(-1)!.end({ started: true, error: 'fetch failed' });
+  await flush();
+  await f.tick(60000);
+  assert.equal(f.turns.length, 5);
+  assert.ok(f.turns.every(turn => turn.session === session));
+  const state = await f.state();
+  assert.equal(state.orchestrator.turns, 0);
+  assert.deepEqual(state.metrics.recycles, []);
+  assert.equal(state.messages.filter(message => message.text.startsWith('Échec du coordinateur')).length, 1);
+  f.user('Nouvelle intervention');
+  await flush();
+  assert.equal(f.turns.length, 6);
+  f.turns[5].end();
+  await flush();
+});
+
+test('Un événement reçu pendant le dernier essai ne relance pas le tour après épuisement', async ctx => {
+  const f = fixture(ctx);
+  f.user('Lance la demande');
+  await flush();
+  for (const delay of [2000, 4000, 8000, 16000]) {
+    f.turns.at(-1)!.end({ started: true, error: 'fetch failed' });
+    await flush();
+    await f.tick(delay);
+  }
+  assert.equal(f.turns.length, 5);
+  f.user('Pendant le dernier essai');
+  await flush();
+  f.turns[4].end({ started: true, error: 'fetch failed' });
+  await flush();
+  await f.tick(60000);
+  assert.equal(f.turns.length, 5);
+  f.user('Nouvelle intervention');
+  await flush();
+  assert.equal(f.turns.length, 6);
+  f.turns[5].end();
+  await flush();
+});
+
+test('Un départ refusé par le service ne relance pas le tour et attend le prochain événement', async ctx => {
+  const f = fixture(ctx);
+  f.user('Lance');
+  await flush();
+  f.turns[0].end({ started: false, error: 'Provider "codex" is not available.' });
+  await flush();
+  await f.tick(60000);
+  assert.equal(f.turns.length, 1);
+  f.user('Nouvelle demande');
+  await flush();
+  assert.equal(f.turns.length, 2);
+  assert.match(f.turns[1].content, /Lance/);
+  f.turns[1].end();
+  await flush();
+});
+
+test('Un arrêt demandé ne relance pas le tour et ne recycle pas la session', async ctx => {
+  const f = fixture(ctx);
+  f.user('Lance');
+  await flush();
+  f.turns[0].end({ started: true, error: 'Tour interrompu.', reason: 'aborted' });
+  await flush();
+  await f.tick(60000);
+  assert.equal(f.turns.length, 1);
+  assert.deepEqual((await f.state()).metrics.recycles, []);
+});
+
+test('Trois recyclages en dix minutes restent silencieux et le quatrième publie un seul avis', async ctx => {
+  const f = fixture(ctx);
+  f.user('Lance');
+  await flush();
+  f.turns[0].end();
+  await flush();
+  const alerts = async () => (await f.state()).messages.filter(message => message.text.startsWith('Plusieurs recyclages')).length;
+  for (let i = 0; i < 3; i++) {
+    f.service.recycle(f.root);
+    await flush();
+    await f.tick(60000);
+  }
+  assert.equal(await alerts(), 0);
+  f.service.recycle(f.root);
+  await flush();
+  assert.equal(await alerts(), 1);
+  for (let i = 0; i < 2; i++) {
+    f.service.recycle(f.root);
+    await flush();
+    await f.tick(60000);
+  }
+  assert.equal(await alerts(), 1);
+  await f.tick(600000);
+  for (let i = 0; i < 4; i++) {
+    f.service.recycle(f.root);
+    await flush();
+    await f.tick(60000);
+  }
+  assert.equal(await alerts(), 2);
+});
 
 test('La reprise conserve les travaux, les attentes et les livrables du dossier', async ctx => {
   const f = fixture(ctx);
