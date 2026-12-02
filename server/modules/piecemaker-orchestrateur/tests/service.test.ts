@@ -419,6 +419,43 @@ test('L05-validation : un nouveau tour garde identifiant, état et fil ; une pi�
   assert.deepEqual(s.deliverables.map(d => [d.id, d.threadId, d.state, d.version]), [[row.id, a.id, 'a_relire', 'v2']]);
 });
 
+test('L05-normalisation : une même pièce écrite avec ./ ou // reste une seule ligne', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const a = await f.start('Normalisation fictive');
+  for (const ref of ['c.md', './c.md', './/c.md']) {
+    await f.service.call(f.root, a.key, 'reply', { text: 'Envoi', attached_outputs: [{ kind: 'file', ref }] });
+  }
+  await f.service.call(f.root, a.key, 'reply', { text: 'Sous-dossier', attached_outputs: [{ kind: 'file', ref: 'sous//c.md' }, { kind: 'file', ref: 'sous/./c.md' }] });
+  await f.call('update_deliverable', { thread_id: a.id, ref: './c.md', title: 'Titre fictif' });
+  const s = await f.state();
+  assert.deepEqual(s.deliverables.map(d => [d.threadId, d.ref, d.title]), [[a.id, 'c.md', 'Titre fictif'], [a.id, 'sous/c.md', 'c.md']]);
+});
+
+test('L05-mise-à-jour : refus 409 vers une référence prise sur le fil, sauf pour un ancien doublon', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const a = await f.start('Mise à jour fictive');
+  await f.service.call(f.root, a.key, 'reply', { text: 'Deux pièces', attached_outputs: [{ kind: 'file', ref: 'a-fictive.md' }, { kind: 'file', ref: 'b-fictive.md' }] });
+  const [first, second] = (await f.state()).deliverables;
+  await assert.rejects(f.call('update_deliverable', { deliverable_id: first.id, ref: 'b-fictive.md' }), { code: 409 });
+  assert.deepEqual((await f.state()).deliverables.map(d => [d.id, d.ref]), [[first.id, 'a-fictive.md'], [second.id, 'b-fictive.md']]);
+  f.service.stop();
+  const file = path.join(f.root, '.piecemaker/orchestrateur/etat.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  saved.deliverables.push({ ...first, id: 'liv-ancien' });
+  writeFileSync(file, JSON.stringify(saved));
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  restarted.postUserMessage(f.root, 'Reprendre', 1);
+  await flush();
+  await restarted.call(f.root, (await restarted.state(f.root)).orchestrator.key, 'update_deliverable', { deliverable_id: 'liv-ancien', ref: 'b-fictive.md' });
+  assert.deepEqual((await restarted.state(f.root)).deliverables.map(d => [d.id, d.ref]), [[first.id, 'a-fictive.md'], [second.id, 'b-fictive.md'], ['liv-ancien', 'b-fictive.md']]);
+});
+
 test('Un fil attend la fin de la suspension de son fournisseur avant sa relance', async ctx => {
   const f = fixture(ctx);
   f.user('Commence');

@@ -63,6 +63,10 @@ const deliverableInput = z.object({
   kind: z.enum(['document', 'piece', 'artifact']).optional(), ref: string.optional(), version: string.optional(),
   state: z.enum(['brouillon', 'a_relire']).optional(),
 });
+type DeliverableKey = Pick<Deliverable, 'threadId' | 'kind' | 'ref'>;
+function deliverableRef(kind: Deliverable['kind'], ref: string): string {
+  return kind === 'artifact' ? ref : path.posix.normalize(ref);
+}
 function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = schema.safeParse(input);
   return result.success ? result.data : refuse(400, 'Paramètres invalides : ' + result.error.message);
@@ -574,8 +578,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     save();
     drain();
   }
-  function sameDeliverable(row: Deliverable, args: z.output<typeof deliverableInput>) {
-    return row.threadId === (args.thread_id ?? null) && row.kind === (args.kind ?? 'document') && row.ref === args.ref;
+  function sameDeliverable(a: DeliverableKey, b: DeliverableKey) {
+    return a.threadId === b.threadId && a.kind === b.kind && a.ref === b.ref;
   }
   function upsertDeliverable(list: Deliverable[], row: Deliverable) {
     const index = list.findIndex(item => item.id === row.id);
@@ -583,10 +587,15 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     else list[index] = row;
   }
   function deliverableRow(list: Deliverable[], args: z.output<typeof deliverableInput>, fromReply = false): Deliverable {
-    const previous = args.deliverable_id ? find(list, args.deliverable_id, 'Livrable') : list.find(row => sameDeliverable(row, args));
-    const ref = args.ref ?? previous?.ref ?? refuse(400, 'Référence du livrable requise.');
-    const kind = args.kind ?? previous?.kind ?? 'document';
-    const owner = args.thread_id ?? previous?.threadId;
+    const byId = args.deliverable_id ? find(list, args.deliverable_id, 'Livrable') : undefined;
+    const kind = args.kind ?? byId?.kind ?? 'document';
+    const ref = deliverableRef(kind, args.ref ?? byId?.ref ?? refuse(400, 'Référence du livrable requise.'));
+    const owner = args.thread_id ?? byId?.threadId ?? null;
+    const target = { threadId: owner, kind, ref };
+    const previous = byId ?? list.find(row => sameDeliverable(row, target));
+    if (previous && list.some(row => row !== previous && sameDeliverable(row, target)) && !list.some(row => row !== previous && sameDeliverable(row, previous))) {
+      refuse(409, 'Cette référence est déjà portée par un autre livrable du fil.');
+    }
     const base = central && owner ? thread(owner).projectPath : root;
     if (kind !== 'artifact' && (path.isAbsolute(ref) || path.relative(base, canonical(path.resolve(base, ref))).split(path.sep)[0] === '..')) refuse(400, 'Chemin relatif au dossier requis.');
     const newVersion = previous !== undefined && args.version !== undefined && args.version !== previous.version;
