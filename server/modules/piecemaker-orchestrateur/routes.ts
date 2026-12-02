@@ -78,7 +78,7 @@ export function createOrchestratorRouter(service: Service, projects: Projects, b
   router.post('/react', route((root, { body }) => service.react(root, body.messageId, body.emoji, body.on)));
   router.post('/file', route((root, { body }) => service.addFile(root, body.name, body.content)));
   router.put('/settings', route((root, { body: { project, ...settings } }) => service.updateSettings(root, settings)));
-  router.put('/memory', route((root, { body }) => service.updateMemory(root, body.text, body.revision)));
+  router.put('/memory', route((root, { body }) => service.updateMemory(root, body.text, body.revision, body.subject)));
   router.put('/deliverable', route((root, { body }) => service.updateDeliverable(root, body.id, body.state)));
   router.post('/thread/resolve', route((root, { body }) => service.resolveThread(root, body.threadId, body.resolved)));
   router.post('/thread/stop', route((root, { body }) => service.stopThread(root, body.threadId)));

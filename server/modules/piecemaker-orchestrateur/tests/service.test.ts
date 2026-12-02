@@ -624,7 +624,7 @@ for (const trigger of ['tours', 'usage', 'manuel', 'fournisseur']) {
       assert.deepEqual(metrics.turns[0].tokens.input, { known: null, unknownTurns: 1 });
     }
     assert.notEqual(f.turns[1].session, first.sessionId);
-    assert.match(f.turns[1].content, /Do not repost anything[\s\S]*"memory":\{"revision":1,"characters":15,"read":"read_memory"\}/);
+    assert.match(f.turns[1].content, /Do not repost anything[\s\S]*"memory":\{"revision":1,"characters":15,"subjects":0,"read":"read_memory"\}/);
     assert.ok(f.turns[1].content.includes('Premier message'));
     assert.match(f.turns[1].content, /"settings":\{"read":"get_project_settings"\}/);
     assert.match(f.turns[1].content, /<wake reason=[\s\S]*En attente/);
@@ -1298,7 +1298,7 @@ test('L03-volume : le récapitulatif reste sous 16 000 unités avec 200 fils et 
   assert.match(text, /"id":"fil-199"/);
   assert.match(text, /"deliverables":\{"count":200,/);
   assert.match(text, /"updates":\{"count":200,/);
-  assert.match(text, /"memory":\{"revision":3,"characters":200000,"read":"read_memory"\}/);
+  assert.match(text, /"memory":\{"revision":3,"characters":200000,"subjects":0,"read":"read_memory"\}/);
   assert.ok(!text.includes('m'.repeat(1000)));
   assert.ok(!text.includes('i'.repeat(1000)));
 });
@@ -1541,4 +1541,24 @@ test('L06-présence : après 31 minutes d’absence, le modèle reçoit la prés
   await flush();
   assert.match(turnOf().content, /<presence>the user last wrote 31 min ago; 2 reply\(ies\) from this thread since then<\/presence>\n<note from="coordinator">Troisième<\/note>/);
   assert.equal((await f.state()).threads[0].replies.length, 2);
+});
+
+test('L07-parcours : la mémoire par sujet se lit et s’écrit depuis un fil, survit au recyclage et garde les autres sujets à l’édition du panneau', async ctx => {
+  const f = fixture(ctx);
+  f.user('Mémoire fictive');
+  await flush();
+  await f.call('update_memory', { subject: 'fiscal', revision: 0, text: 'Régime fictif' });
+  await f.call('update_memory', { revision: 0, text: 'Général fictif' });
+  const thread = await f.start('Fil contrat');
+  await f.service.call(f.root, thread.key, 'write_memory', { subject: 'contrat', text: 'Contrat fictif', revision: 0 });
+  await assert.rejects(f.service.call(f.root, thread.key, 'write_memory', { subject: 'contrat', text: 'Écrasement', revision: 0 }), { code: 400 });
+  assert.equal((await f.service.call(f.root, thread.key, 'read_memory', { subject: 'contrat' }) as { text: string }).text, 'Contrat fictif');
+  f.service.recycle(f.root);
+  const fiscal = await f.call('read_memory', { subject: 'fiscal' }) as unknown as { text: string; subjects: { total: number; names: string[] } };
+  assert.equal(fiscal.text, 'Régime fictif');
+  assert.deepEqual(fiscal.subjects, { total: 2, names: ['contrat', 'fiscal'] });
+  f.service.updateMemory(f.root, 'Général modifié', 1);
+  assert.equal((await f.call('read_memory') as { text: string }).text, 'Général modifié');
+  assert.equal((await f.call('read_memory', { subject: 'fiscal' }) as { text: string }).text, 'Régime fictif');
+  assert.equal((await f.call('read_memory', { subject: 'contrat' }) as { text: string }).text, 'Contrat fictif');
 });

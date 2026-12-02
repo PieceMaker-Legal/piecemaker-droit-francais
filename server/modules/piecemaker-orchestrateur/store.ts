@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { openMemory } from './memory.js';
 import { TOKEN_FIELDS } from './types.js';
-import type { Memory, ProjectState, RecycleReason, RunnableProvider, TurnMetrics, TurnOutcome, TurnUsage } from './types.js';
+import type { ProjectState, RecycleReason, RunnableProvider, TurnMetrics, TurnOutcome, TurnUsage } from './types.js';
 
 function initialState(): ProjectState {
   return {
@@ -121,19 +122,8 @@ export function openProjectStore(root: string) {
   }
   if (legacy || interrupted || interruptedTurns.length || !state.revision) save();
 
-  function finishMemory({ text, revision, updatedAt }: Memory) {
-    write('memoire.md', text);
-    write('memoire.json', JSON.stringify({ revision, updatedAt }));
-    unlinkSync(file('memoire.pending'));
-  }
-  if (existsSync(file('memoire.pending'))) finishMemory(JSON.parse(read('memoire.pending')));
-  if (!existsSync(file('memoire.md'))) write('memoire.md', '');
-  if (!existsSync(file('memoire.json'))) write('memoire.json', JSON.stringify({ revision: 0, updatedAt: null }));
-  function memory(): Memory {
-    return { ...JSON.parse(read('memoire.json')), text: read('memoire.md') };
-  }
   return {
-    state, sharedFolder, save, memory, recycle, finishTurn,
+    state, sharedFolder, save, memory: openMemory(root), recycle, finishTurn,
     files: () => readdirSync(sharedFolder).sort().flatMap(name => {
       const info = statSync(path.join(sharedFolder, name));
       return info.isFile() ? [{ name, size: info.size, updatedAt: info.mtime.toISOString() }] : [];
@@ -148,13 +138,6 @@ export function openProjectStore(root: string) {
       if (!base || base.startsWith('.') || base !== name) throw Object.assign(new Error('Nom de fichier invalide.'), { code: 400 });
       writeFileSync(path.join(sharedFolder, base), content, { mode: 0o600 });
       return path.join(sharedFolder, base);
-    },
-    updateMemory(text: string, revision: number, updatedAt: string) {
-      if (memory().revision !== revision) throw Object.assign(new Error('Révision de mémoire périmée.'), { code: 400 });
-      const next = { text, revision: revision + 1, updatedAt };
-      write('memoire.pending', JSON.stringify(next));
-      finishMemory(next);
-      return next;
     },
   };
 }

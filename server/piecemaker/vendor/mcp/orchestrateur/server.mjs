@@ -113,10 +113,13 @@ export function createServer() {
     delete_routine: ['Supprime une routine.', { routine_id: text }],
     list_routines: ['Liste les routines du projet.', {}],
     lookup: ['Lance une recherche rapide en lecture seule.', { question: text }],
-    read_memory: ['Lit la mémoire du projet et sa révision.', {}],
-    update_memory: ['Remplace le texte complet de la mémoire si la révision est à jour.', {
+    read_memory: ['Lit la mémoire du projet, sujet par sujet, avec sa révision et le nombre des autres sujets.', {
+      subject: optionalText.describe('Sujet de mémoire. Omettre pour la mémoire générale.'),
+    }],
+    update_memory: ['Remplace le texte complet d’un sujet de mémoire si la révision est à jour. Sans sujet, seule la mémoire générale change.', {
+      subject: optionalText.describe('Sujet de mémoire. Omettre pour la mémoire générale.'),
       text: z.string(),
-      revision: z.number().int().nonnegative().describe('Révision de la mémoire renvoyée par read_memory.'),
+      revision: z.number().int().nonnegative().describe('Révision du sujet renvoyée par read_memory.'),
     }],
     get_project_settings: ['Lit les réglages du projet.', {}],
     update_project_settings: ['Modifie les réglages fournis pour le projet.', {

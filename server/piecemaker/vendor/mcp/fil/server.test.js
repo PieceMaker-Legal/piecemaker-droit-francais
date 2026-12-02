@@ -25,7 +25,7 @@ test('le serveur stdio du fil expose trois outils et exige une clé de session',
   assert.match(refused.content[0].text, /session_key/);
 });
 
-test('le serveur stdio du fil expose les huit outils du fil', async t => {
+test('le serveur stdio du fil expose les dix outils du fil', async t => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'test', version: '0' });
@@ -36,8 +36,8 @@ test('le serveur stdio du fil expose les huit outils du fil', async t => {
   t.after(() => client.close());
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
-    'ask_decision', 'message_orchestrator', 'no_reply_needed', 'rename_thread', 'reply',
-    'set_thread_reminder', 'set_thread_resolved', 'update_progress_checklist',
+    'ask_decision', 'message_orchestrator', 'no_reply_needed', 'read_memory', 'rename_thread', 'reply',
+    'set_thread_reminder', 'set_thread_resolved', 'update_progress_checklist', 'write_memory',
   ]);
   const reminder = tools.find(tool => tool.name === 'set_thread_reminder');
   assert.equal(reminder.inputSchema.properties.days.maximum, 30);

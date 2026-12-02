@@ -77,7 +77,7 @@ Réservé à l’agent central. Un clic sur un fil ouvre sa session dans un vole
 
 Par dossier, dans `<dossier>/.piecemaker/orchestrateur/` :
 - `etat.json` : `ProjectState` (réglages, messages du chat, décisions, fils, livrables, minuteries, recherches rapides, état de l'orchestrateur). Écriture atomique (`.tmp` puis `rename`), `revision` incrémentée à chaque écriture.
-- `memoire.md` : mémoire du projet ; sa révision est dans `memoire.json` (`{ revision, updatedAt }`). `update_memory` remplace tout le texte et refuse une révision périmée.
+- `memoire/` : mémoire du projet, un fichier Markdown par sujet (`general.md` pour le sujet général). `memoire/index.json` garde la révision et la date de chaque sujet. `update_memory` et `write_memory` remplacent le texte d'un seul sujet et refusent une révision périmée ; sans sujet, ils touchent le sujet `general`. Les anciens `memoire.md` et `memoire.json` deviennent le sujet `general` à l'ouverture et restent en place. Un lien symbolique dans l'arborescence de la mémoire est refusé.
 - `fichiers/` : dossier des fichiers partagés entre les fils, indiqué à l'orchestrateur et à chaque fil.
 
 Au redémarrage du serveur : un fil `working` ou `blocked` repasse `failed` avec l'erreur « Interrompu : serveur redémarré » (puis relance automatique, voir plus bas) ; `orchestrator.running` repasse à faux et les événements en attente sont conservés.

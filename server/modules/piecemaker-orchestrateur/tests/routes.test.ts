@@ -32,9 +32,9 @@ test('La route locale refuse un appel distant avant de transmettre la clé', asy
 });
 
 test('La route locale transmet les paramètres et renvoie le résultat du service', async () => {
-  const call = mock.fn(async (..._args: unknown[]) => ({ text: 'Mémoire fictive', revision: 1, updatedAt: null }));
+  const call = mock.fn(async (..._args: unknown[]) => ({ subject: 'general', text: 'Mémoire fictive', revision: 1, updatedAt: null }));
   const router = createOrchestratorLocalRouter({ call }, () => true);
-  assert.deepEqual(await request(router, 'POST', callPath, payload), { status: 200, value: { text: 'Mémoire fictive', revision: 1, updatedAt: null } });
+  assert.deepEqual(await request(router, 'POST', callPath, payload), { status: 200, value: { subject: 'general', text: 'Mémoire fictive', revision: 1, updatedAt: null } });
   assert.deepEqual(call.mock.calls[0].arguments, [root, payload.session_key, payload.tool, payload.args]);
 });
 

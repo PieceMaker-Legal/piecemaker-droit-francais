@@ -222,7 +222,7 @@ export type ProjectState = {
   orchestrator: OrchestratorState;
 };
 
-export type Memory = { text: string; revision: number; updatedAt: string | null };
+export type Memory = { text: string; revision: number; updatedAt: string | null; subjects?: number };
 
 export type ProviderStatus = { provider: RunnableProvider; installed: boolean; authenticated: boolean };
 

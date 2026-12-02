@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
+import { openMemory } from '../memory.js';
 import { openProjectStore } from '../store.js';
 import { createOrchestratorService } from '../service.js';
 import type { OrchestratorDependencies, TurnOptions, TurnResult } from '../types.js';
@@ -306,4 +307,20 @@ test('La réponse d’un fil revient à l’agent central avec le rapport du Hé
   for (let i = 0; i < 5; i++) await flush();
   const wake = f.turns.find(turn => turn.content.includes('<system-report>'));
   assert.ok(wake, 'le réveil de l’agent central porte le rapport');
+});
+
+test('L07-isolation : un fil central lit et écrit seulement la mémoire de son dossier', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.autre, f.exemple] });
+  f.service.postUserMessage(f.central, 'Prépare le dossier fictif', 1);
+  await flush();
+  await f.call('start_thread', { title: 'Fil fictif', instructions: 'Lire', ack_project: 'Je lance', ack_thread: 'Je lis', folder: f.autre });
+  await flush();
+  const thread = (await f.state()).threads[0];
+  await f.service.call(f.central, thread.key, 'write_memory', { subject: 'fiscal', text: 'Dossier fictif', revision: 0 });
+  assert.equal(openMemory(f.autre).read('fiscal').text, 'Dossier fictif');
+  assert.equal(openMemory(f.exemple).read('fiscal').text, '');
+  await assert.rejects(f.service.call(f.central, thread.key, 'write_memory', { subject: 'fiscal', text: 'Autre', revision: 1, folder: f.exemple }));
+  await assert.rejects(f.service.call(f.central, thread.key, 'read_memory', { folder: f.exemple }));
+  assert.equal((await f.service.call(f.central, thread.key, 'read_memory', { subject: 'fiscal' }) as { text: string }).text, 'Dossier fictif');
 });

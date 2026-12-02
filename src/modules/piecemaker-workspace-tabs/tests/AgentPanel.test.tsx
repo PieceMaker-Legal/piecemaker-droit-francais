@@ -92,6 +92,7 @@ function state(): AgentState {
     orchestrator: { running: false, provider: 'claude', sessionId: 'agent-1' },
     providers: [{ provider: 'claude', installed: true, authenticated: true }],
     memory: { text: '', revision: 0, updatedAt: null },
+    memorySubjects: { total: 0, names: [] },
     artifacts: [],
     files: [],
     storage: { used: 0, total: 0 },
@@ -295,6 +296,14 @@ it('réunit les instructions et les réglages et permet d’arrêter chaque type
   }
 });
 
+it('dit que l’enregistrement de la mémoire générale garde les autres sujets', async () => {
+  const data = state();
+  data.memorySubjects = { total: 2, names: ['contrat', 'fiscal'] };
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
+  expect(await screen.findByText('2 autre(s) sujet(s) de mémoire gardé(s) : cet enregistrement ne touche que la mémoire générale.')).toBeTruthy();
+});
 
 it('ouvre un fil de l’agent central dans un volet imbriqué, avec son dossier, puis revient au chat principal', async () => {
   const data = state();

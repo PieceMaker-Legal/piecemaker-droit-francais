@@ -4247,7 +4247,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
       "guillemet": "'",
-      "ancre": "Lit la mémoire du projet et sa révision."
+      "ancre": "Lit la mémoire du projet, sujet par sujet"
     },
     {
       "id": "mcp-orchestrateur--outil-update-memory-remplacement-de-la-memoire",
@@ -4257,7 +4257,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
       "guillemet": "'",
-      "ancre": "Remplace le texte complet de la mémoire si la révision est à jour."
+      "ancre": "Remplace le texte complet d’un sujet de mémoire si la révision est à jour."
     },
     {
       "id": "mcp-orchestrateur--outil-get-project-settings-lecture-des-reglages",
@@ -4529,7 +4529,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
       "guillemet": "'",
-      "ancre": "Révision de la mémoire renvoyée par read_memory."
+      "ancre": "Révision du sujet renvoyée par read_memory."
     },
     {
       "id": "mcp-orchestrateur--parametre-default-provider-de-update-project-set",
@@ -4780,6 +4780,26 @@
       "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
       "guillemet": "'",
       "ancre": "Remplace la liste de progression visible du fil. Ses mises à jour ne publient aucun message."
+    },
+    {
+      "id": "mcp-fil--outil-read-memory-lecture-de-la-memoire-du-dossier",
+      "titre": "Outil read_memory : lecture de la mémoire du dossier",
+      "quand": "Quand un fil lit la mémoire de son dossier.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "guillemet": "'",
+      "ancre": "Lit la mémoire du dossier du fil, sujet par sujet"
+    },
+    {
+      "id": "mcp-fil--outil-write-memory-remplacement-d-un-sujet-du-dossier",
+      "titre": "Outil write_memory : remplacement d’un sujet de mémoire",
+      "quand": "Quand un fil met à jour un sujet de la mémoire de son dossier.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "guillemet": "'",
+      "ancre": "Remplace le texte d’un sujet de mémoire du dossier du fil si la révision est à jour."
     },
     {
       "id": "mcp-fil--outil-rename-thread",

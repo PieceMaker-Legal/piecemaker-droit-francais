@@ -87,6 +87,7 @@ export type AgentState = {
   orchestrator: { running: boolean; provider: AgentProvider | null; sessionId: string | null };
   providers: Array<{ provider: AgentProvider; installed: boolean; authenticated: boolean }>;
   memory: { text: string; revision: number; updatedAt: string | null };
+  memorySubjects: { total: number; names: string[] };
   artifacts: Array<{ url: string; title: string; updated_at?: string }>;
   files: Array<{ name: string; size: number; updatedAt: string }>;
   storage: { used: number; total: number };

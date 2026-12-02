@@ -167,6 +167,7 @@ function Instructions({ state, act }: { state: AgentState; act: AgentActions }) 
     <label className="block">
       <span className="text-sm text-foreground">Mémoire du projet</span>
       <span className="mt-1 block text-xs text-muted-foreground">Ce que l’agent garde d’une conversation à l’autre. Révision {state.memory.revision}.</span>
+      {state.memorySubjects.total > 0 && <span className="mt-1 block text-xs text-muted-foreground">{state.memorySubjects.total} autre(s) sujet(s) de mémoire gardé(s) : cet enregistrement ne touche que la mémoire générale.</span>}
       <textarea rows={10} value={memory} onChange={(event) => setMemory(event.target.value)} className={`${inputClass} mt-2`} />
     </label>
     <button type="button" className={buttonClass} disabled={memory === state.memory.text} onClick={() => void act('memory', { text: memory, revision: state.memory.revision }, 'PUT')}>Enregistrer la mémoire</button>

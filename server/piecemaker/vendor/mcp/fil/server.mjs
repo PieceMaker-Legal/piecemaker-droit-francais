@@ -15,6 +15,14 @@ export function createServer() {
       text: text.max(4000).describe('Un en-tête, puis une étape par ligne préfixée par ✓ (faite), ✱ (en cours) ou ○ (à faire).'),
       start_new: z.boolean().optional().describe('Vrai pour repartir d’une liste neuve.'),
     }],
+    read_memory: ['Lit la mémoire du dossier du fil, sujet par sujet, avec sa révision.', {
+      subject: text.optional().describe('Sujet de mémoire. Omettre pour la mémoire générale.'),
+    }],
+    write_memory: ['Remplace le texte d’un sujet de mémoire du dossier du fil si la révision est à jour. Les autres sujets ne changent pas.', {
+      subject: text.optional().describe('Sujet de mémoire. Omettre pour la mémoire générale.'),
+      text: z.string().describe('Texte complet du sujet.'),
+      revision: z.number().int().nonnegative().describe('Révision renvoyée par read_memory.'),
+    }],
     rename_thread: ['Renomme le fil.', { title: text.describe('Titre court du fil.') }],
     set_thread_resolved: ['Marque le fil comme terminé, ou le remet en relecture.', {
       resolved: z.boolean().describe('Vrai pour terminer le fil, faux pour le rouvrir.'),

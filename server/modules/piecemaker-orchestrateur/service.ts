@@ -9,6 +9,7 @@ import { isImageAttachmentDescriptor } from '@/shared/image-attachments.js';
 import { detectQuotaLimit } from '../../../shared/piecemaker/quota-limit.js';
 
 import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage, threadPresence } from './prompt.js';
+import { openMemory } from './memory.js';
 import { openProjectStore } from './store.js';
 import { RUNNABLE_PROVIDERS, THREAD_STATES } from './types.js';
 import type {
@@ -344,7 +345,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (orch.sessionId && !liveSession) store.recycle(p, 'session_missing');
       orch.sessionId = liveSession ?? deps.openSession(p, root, 'Coordination interne', true);
       save();
-      const preamble = fresh || recap ? formatPreamble({ state, projectPath: root, memory: store.memory(), sharedFolder: store.sharedFolder, recycled: recap, dossiers: central ? state.settings.folders : undefined }) : '';
+      const preamble = fresh || recap ? formatPreamble({ state, projectPath: root, memory: { ...store.memory.read(), subjects: store.memory.subjects().total }, sharedFolder: store.sharedFolder, recycled: recap, dossiers: central ? state.settings.folders : undefined }) : '';
       const events = verifyBeforeReplay ? batch.map(event => ({ ...event, attrs: { ...event.attrs, verify_before_replay: 'true' } })) : batch;
       const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
@@ -846,6 +847,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     void search();
     return { lookup_id: lookupId };
   }
+  function memoryOf(t: Thread) {
+    if (!central) return store.memory;
+    if (!allowed(t.projectPath)) refuse(403, 'Dossier non autorisé.');
+    return openMemory(t.projectPath);
+  }
   function threadCall(t: Thread, tool: string, args: Record<string, unknown>) {
     switch (tool) {
       case 'reply': {
@@ -899,6 +905,14 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         run.silent = true;
         if (t.inFlight) t.inFlight.silent = true;
         return { thread_id: t.id };
+      }
+      case 'read_memory': {
+        const input = parse(z.strictObject({ subject: string.optional() }), args);
+        return { ...memoryOf(t).read(input.subject), subjects: memoryOf(t).subjects() };
+      }
+      case 'write_memory': {
+        const input = parse(z.strictObject({ subject: string.optional(), text: z.string(), revision: index }), args);
+        return memoryOf(t).write(input.subject, input.text, input.revision, now());
       }
       default: return refuse(403, 'Outil interdit pour un fil.');
     }
@@ -1058,8 +1072,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       }
       case 'list_routines': return state.schedules.filter(s => s.kind === 'cron' && !s.stoppedAt);
       case 'lookup': return lookup(parse(string, args.question), check);
-      case 'read_memory': return store.memory();
-      case 'update_memory': return store.updateMemory(parse(z.string(), args.text), parse(index, args.revision), now());
+      case 'read_memory': return { ...store.memory.read(args.subject), subjects: store.memory.subjects() };
+      case 'update_memory': return store.memory.write(args.subject, parse(z.string(), args.text), parse(index, args.revision), now());
       case 'get_project_settings': return state.settings;
       case 'update_project_settings': {
         const names: Record<string, keyof Settings> = { orchestrator_provider: 'orchestratorProvider', orchestrator_model: 'orchestratorModel', default_provider: 'defaultProvider', default_models: 'defaultModels', recycle_after: 'recycleAfter' };
@@ -1129,7 +1143,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         ...schedule,
         nextRunAt: schedule.stoppedAt ? null : schedule.cron ? parseCron(schedule.cron).next(date, schedule.lastFiredAt) : schedule.lastFiredAt ? null : schedule.at,
       }));
-      return structuredClone({ ...state, schedules, providers, memory: store.memory(), artifacts: deps.artifacts(root), files: store.files(), storage: store.storage(),
+      return structuredClone({ ...state, schedules, providers, memory: store.memory.read(), memorySubjects: store.memory.subjects(), artifacts: deps.artifacts(root), files: store.files(), storage: store.storage(),
         central, dossiers: central ? dossiers().map(folder => ({ path: folder, selected: allowed(folder) })) : [] });
     },
     postUserMessage(text: string, userId: number | null, uploads?: ChatMessage['uploads']) {
@@ -1235,7 +1249,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       return { path: store.addFile(data.name, Buffer.from(data.content, 'base64')) };
     },
     updateSettings: (patch: unknown) => applySettings(patch, true),
-    updateMemory: (text: string, revision: number) => store.updateMemory(parse(z.string(), text), parse(index, revision), now()),
+    updateMemory: (text: string, revision: number, subject?: unknown) => store.memory.write(subject, parse(z.string(), text), parse(index, revision), now()),
     updateDeliverable(deliverableId: string, status: Deliverable['state']) {
       const row = find(state.deliverables, deliverableId, 'Livrable');
       row.state = parse(z.enum(['brouillon', 'a_relire', 'valide']), status);
@@ -1353,7 +1367,7 @@ export function createOrchestratorService(deps: OrchestratorDependencies) {
     react: (root: string, messageId: string, emoji: string, on: boolean) => project(root).react(messageId, emoji, on),
     addFile: (root: string, name: unknown, content: unknown) => project(root).addFile(name, content),
     updateSettings: (root: string, patch: unknown) => project(root).updateSettings(patch),
-    updateMemory: (root: string, text: string, revision: number) => project(root).updateMemory(text, revision),
+    updateMemory: (root: string, text: string, revision: number, subject?: unknown) => project(root).updateMemory(text, revision, subject),
     updateDeliverable: (root: string, id: string, state: Deliverable['state']) => project(root).updateDeliverable(id, state),
     resolveThread: (root: string, threadId: string, resolved: boolean) => project(root).resolveThread(threadId, resolved),
     cancelScheduled: (root: string, kind: unknown, id: unknown) => project(root).cancelScheduled(kind, id),
