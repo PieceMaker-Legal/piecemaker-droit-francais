@@ -1207,6 +1207,7 @@ test('L03-volume : le récapitulatif reste sous 16 000 unités avec 200 fils et 
   state.orchestrator.heldUpdates = Array.from({ length: 200 }, (_, i): WakeEvent => ({
     type: 'thread_reply', trust: 'relay', at: '2026-01-05T11:00:00.000Z', text: 'Réponse ' + 'x'.repeat(5000) + i, threadId: 'fil-' + i,
   }));
+  state.settings.instructions = 'i'.repeat(50000);
   const text = formatRecap(state, { text: 'm'.repeat(200000), revision: 3, updatedAt: null });
   assert.ok(text.length <= 16000, String(text.length));
   assert.doesNotThrow(() => JSON.parse(text.slice(text.indexOf('\n') + 1)));
@@ -1216,6 +1217,33 @@ test('L03-volume : le récapitulatif reste sous 16 000 unités avec 200 fils et 
   assert.match(text, /"updates":\{"count":200,/);
   assert.match(text, /"memory":\{"revision":3,"characters":200000,"read":"read_memory"\}/);
   assert.ok(!text.includes('m'.repeat(1000)));
+  assert.ok(!text.includes('i'.repeat(1000)));
+});
+
+test('L03-volume : un état vide tient sous 16 000 unités et reste du JSON valide', async ctx => {
+  const f = fixture(ctx);
+  const state = structuredClone(await f.state());
+  assert.deepEqual([state.messages, state.threads, state.deliverables, state.decisions, state.schedules, state.orchestrator.heldUpdates].map(list => list.length), [0, 0, 0, 0, 0, 0]);
+  const text = formatRecap(state, { text: '', revision: 0, updatedAt: null });
+  assert.ok(text.length <= 16000, String(text.length));
+  assert.doesNotThrow(() => JSON.parse(text.slice(text.indexOf('\n') + 1)));
+  assert.match(text, /"threads":\{"count":0,"items":\[\]/);
+});
+
+test('L03-volume : vingt-cinq fils donnent le compte exact et vingt fils listés, le plus récent d’abord', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  await f.start('Fil de base');
+  const state = structuredClone(await f.state());
+  const [base] = state.threads;
+  state.threads = Array.from({ length: 25 }, (_, i) => ({
+    ...base, id: 'fil-' + i, title: 'Titre ' + i, updatedAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+  }));
+  const text = formatRecap(state, { text: '', revision: 0, updatedAt: null });
+  const { threads } = JSON.parse(text.slice(text.indexOf('\n') + 1)) as { threads: { count: number; items: Array<{ id: string }> } };
+  assert.equal(threads.count, 25);
+  assert.deepEqual(threads.items.map(item => item.id), Array.from({ length: 20 }, (_, i) => 'fil-' + (24 - i)));
 });
 
 test('L03-récursion : un message très long ne fait pas grossir le récapitulatif', async ctx => {
@@ -1223,11 +1251,39 @@ test('L03-récursion : un message très long ne fait pas grossir le récapitulat
   f.user('Commence');
   await flush();
   const state = structuredClone(await f.state());
+  const key = state.orchestrator.key;
+  const prefix = `Texte ${key} `;
+  state.messages.push({
+    ...state.messages[0], id: 'long', text: prefix + 'x'.repeat(105041 - prefix.length),
+    attachments: [{ kind: 'file', ref: '/dossier-fictif/piece-fictive.pdf', title: 'Pièce fictive jointe' }],
+  });
+  assert.equal(state.messages.at(-1)!.text.length, 105041);
+  state.orchestrator.heldUpdates = [{ type: 'thread_reply', trust: 'relay', at: '2026-01-05T11:00:00.000Z', text: 'Mise à jour ' + key }];
+  state.schedules = [{ id: 'programme-fictif', kind: 'once', text: 'Relance ' + key, at: '2026-01-06T09:00:00.000Z', cron: null, thread: null, lastFiredAt: null, nextRunAt: '2026-01-06T09:00:00.000Z', createdAt: '2026-01-05T11:00:00.000Z' }];
   const memory = { text: 'Mémoire fictive', revision: 1, updatedAt: null };
-  state.messages.push({ ...state.messages[0], id: 'long', author: 'orchestrator', text: 'Texte ' + 'x'.repeat(40000) });
   const text = formatRecap(state, memory);
   assert.ok(text.length <= 16000, String(text.length));
+  assert.ok(!text.includes(key));
+  assert.ok(!text.includes('Pièce fictive jointe'));
+  assert.ok(!text.includes('latestReply'));
+  assert.match(text, /Mise à jour \[clé\]/);
+  assert.match(text, /Relance \[clé\]/);
   assert.equal(text.split('You replace a recycled coordinator').length - 1, 1);
+});
+
+test('L03-récursion : un message de 105 041 unités se relit en entier par identifiant', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const key = (await f.state()).orchestrator.key;
+  const prefix = `Texte ${key} `;
+  const text = prefix + 'x'.repeat(105041 - prefix.length);
+  assert.equal(text.length, 105041);
+  const row = f.user(text);
+  const { messages } = await f.call('read_messages_by_id', { message_ids: [row.id], full_bodies: true }) as { messages: Array<{ text: string; truncated: boolean }> };
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].truncated, false);
+  assert.equal(messages[0].text, text.replaceAll(key, '[clé]'));
 });
 
 test('L03-continuité : chaque attente du récapitulatif se relit par son point de lecture', async ctx => {
@@ -1263,4 +1319,7 @@ test('L03-continuité : chaque attente du récapitulatif se relit par son point 
   assert.deepEqual(await read('decisions'), [decided.decision_id]);
   assert.deepEqual(await read('schedules'), [scheduled.schedule_id]);
   assert.deepEqual(await read('authorizations'), [card.id]);
+  assert.ok((await read('updates')).length >= 1);
+  const threads = (await restarted.call(f.root, key, 'list_threads') as { threads: Array<{ thread_id: string; state: string; reminder_at: string | null }> }).threads;
+  assert.notEqual(threads.find(thread => thread.thread_id === blocked.id)!.reminder_at, null);
 });

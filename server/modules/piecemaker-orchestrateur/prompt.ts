@@ -172,7 +172,7 @@ const cut = (text: string, size: number) => {
   const chars = Array.from(text);
   return chars.length > size ? chars.slice(0, size).join('') + '…' : text;
 };
-const wakeRows = (events: WakeEvent[]): RecapRow[] => events.map((event, index) => ({ id: String(index), type: event.type, at: event.at, text: event.text }));
+const wakeRows = (events: WakeEvent[], key: string): RecapRow[] => events.map((event, index) => ({ id: String(index), type: event.type, at: event.at, text: event.text.replaceAll(key, '[clé]') }));
 const FREE_TEXT = new Set(['title', 'question', 'text', 'ref', 'folder', 'tool']);
 
 function recapSections(state: ProjectState): Record<string, RecapSection> {
@@ -196,13 +196,13 @@ function recapSections(state: ProjectState): Record<string, RecapSection> {
       read: 'read_pending kind=decisions',
     },
     authorizations: { rows: requests, read: 'read_pending kind=authorizations' },
-    updates: { rows: wakeRows(state.orchestrator.heldUpdates), read: 'read_pending kind=updates' },
+    updates: { rows: wakeRows(state.orchestrator.heldUpdates, state.orchestrator.key), read: 'read_pending kind=updates' },
     schedules: {
-      rows: state.schedules.filter(s => s.kind === 'once' && !s.lastFiredAt && !s.stoppedAt).map(s => ({ id: s.id, at: s.at, text: s.text })),
+      rows: state.schedules.filter(s => s.kind === 'once' && !s.lastFiredAt && !s.stoppedAt).map(s => ({ id: s.id, at: s.at, text: s.text.replaceAll(state.orchestrator.key, '[clé]') })),
       read: 'read_pending kind=schedules',
     },
     verifications: {
-      rows: wakeRows(state.orchestrator.inFlight?.verifyBeforeReplay ? state.orchestrator.inFlight.events : []),
+      rows: wakeRows(state.orchestrator.inFlight?.verifyBeforeReplay ? state.orchestrator.inFlight.events : [], state.orchestrator.key),
       read: 'read_pending kind=verifications',
     },
     routines: { rows: state.schedules.filter(s => s.kind === 'cron' && !s.stoppedAt).map(s => ({ id: s.id, cron: s.cron, title: s.thread?.title ?? '' })), read: 'list_routines' },
