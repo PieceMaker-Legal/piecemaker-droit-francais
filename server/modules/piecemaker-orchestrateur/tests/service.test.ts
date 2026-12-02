@@ -6,11 +6,11 @@ import test, { type TestContext } from 'node:test';
 
 import { wakeDisplay } from '../prompt.js';
 import { createOrchestratorService } from '../service.js';
-import type { OrchestratorDependencies, PermissionRequest, TurnOptions, TurnResult } from '../types.js';
+import { THREAD_STATES, type OrchestratorDependencies, type PermissionRequest, type TurnOptions, type TurnResult } from '../types.js';
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 const success = { started: true, error: null };
-function fixture(ctx: TestContext) {
+function fixture(ctx: TestContext, overrides: Partial<OrchestratorDependencies> = {}) {
   ctx.mock.timers.enable({ apis: ['setInterval'] });
   const root = mkdtempSync(path.join(os.tmpdir(), 'pm-orchestrateur-'));
   let time = new Date(2026, 0, 5, 12, 0).getTime();
@@ -42,6 +42,7 @@ function fixture(ctx: TestContext) {
     wasAborted: session => aborted.has(session), isProcessing: session => processing.has(session),
     abort: async (_p, session) => { aborted.add(session); turns.slice().reverse().find(t => t.session === session)?.end(); return true; },
     notify: (_u, _s, _title, text) => { notices.push(text); }, artifacts: () => [], connectors: () => [], approvedFolders: () => [root],
+    ...overrides,
   };
   const service = createOrchestratorService(deps);
   service.start();
@@ -1019,4 +1020,173 @@ test('Effacer le modèle d’un fournisseur rétablit son modèle de catalogue p
   f.service.updateSettings(f.root, { defaultModels: { claude: '' } });
   assert.deepEqual((await f.state()).settings.defaultModels, {});
   assert.equal((await f.start('Fil remis au défaut', { provider: 'claude' })).model, 'catalogue-claude');
+});
+
+async function collect(f: ReturnType<typeof fixture>, tool: string, args: Record<string, unknown>, field: string, idKey: string) {
+  const ids: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await f.call(tool, { ...args, cursor: cursor ?? undefined }) as Record<string, unknown> & { next_cursor: string | null };
+    ids.push(...(page[field] as Array<Record<string, string>>).map(item => item[idKey]));
+    cursor = page.next_cursor;
+  } while (cursor);
+  return ids;
+}
+
+test('L02-pages : le chat se parcourt dans les deux sens sans doublon, avec insertion en tête', async ctx => {
+  const f = fixture(ctx);
+  f.user('Ouvrir le chat');
+  await flush();
+  for (const n of [1, 2, 3, 4, 5]) await f.call('post_message', { text: `Message ${n}` });
+  const newest = await collect(f, 'read_project_chat', { limit: 2 }, 'messages', 'id');
+  const everything = (await f.call('read_project_chat', { limit: 100 }) as { messages: Array<{ id: string }> }).messages.map(m => m.id);
+  assert.deepEqual(newest, everything);
+  assert.equal(new Set(newest).size, everything.length);
+  assert.deepEqual(await collect(f, 'read_project_chat', { limit: 2, order: 'oldest_first' }, 'messages', 'id'), [...everything].reverse());
+  const first = await f.call('read_project_chat', { limit: 2 }) as { next_cursor: string };
+  await f.call('post_message', { text: 'Message 6' });
+  const after = await f.call('read_project_chat', { limit: 2, cursor: first.next_cursor }) as { messages: Array<{ id: string }> };
+  assert.deepEqual(after.messages.map(m => m.id), everything.slice(2, 4));
+});
+
+test('L02-pages : les fils se paginent, se filtrent par état et refusent un curseur invalide', async ctx => {
+  const f = fixture(ctx);
+  f.user('Lancer');
+  await flush();
+  const made = [await f.start('Fil un'), await f.start('Fil deux'), await f.start('Fil trois')];
+  assert.deepEqual((await collect(f, 'list_threads', { limit: 1 }, 'threads', 'thread_id')).sort(), made.map(t => t.id).sort());
+  let total = 0;
+  for (const state of THREAD_STATES) {
+    const filtered = await f.call('list_threads', { state, limit: 100 }) as { total: number; threads: Array<{ state: string }> };
+    assert.ok(filtered.threads.every(thread => thread.state === state));
+    total += filtered.total;
+  }
+  assert.equal(total, 3);
+  assert.equal((await f.call('list_threads', { since: new Date(2100, 0, 1).toISOString() }) as { total: number }).total, 0);
+  assert.equal((await f.call('list_threads', { since: new Date(2000, 0, 1).toISOString() }) as { total: number }).total, 3);
+  await assert.rejects(f.call('list_threads', { cursor: 'pas-un-curseur' }), { code: 400 });
+});
+
+test('L02-pages : l’historique d’un fil se lit dans les deux sens et refuse un curseur invalide', async ctx => {
+  const rows = ['h1', 'h2', 'h3', 'h4', 'h5'].map(id => ({ id, role: 'assistant', text: 'Texte ' + id, at: '2026-01-05T12:00:00.000Z' }));
+  const f = fixture(ctx, { history: async () => rows });
+  f.user('Lancer');
+  await flush();
+  const t = await f.start('Historique');
+  const readHistory = async (args: Record<string, unknown>) => {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await f.call('read_thread', { thread_id: t.id, limit: 2, ...args, history_cursor: cursor ?? undefined }) as unknown as
+        { history: { items: Array<{ id: string }>; next_cursor: string | null } };
+      ids.push(...page.history.items.map(item => item.id));
+      cursor = page.history.next_cursor;
+    } while (cursor);
+    return ids;
+  };
+  assert.deepEqual(await readHistory({ order: 'oldest_first' }), ['h1', 'h2', 'h3', 'h4', 'h5']);
+  assert.deepEqual(await readHistory({}), ['h5', 'h4', 'h3', 'h2', 'h1']);
+  await assert.rejects(f.call('read_thread', { thread_id: t.id, history_cursor: 'inconnu' }), { code: 400 });
+});
+
+test('L02-corps : la coupe reste exacte à 8 192 octets et le corps entier se demande', async ctx => {
+  const rows = [
+    { id: 'h1', role: 'assistant', text: 'a'.repeat(8192), at: '2026-01-05T12:00:00.000Z' },
+    { id: 'h2', role: 'assistant', text: 'a'.repeat(8191) + '😀', at: '2026-01-05T12:00:00.000Z' },
+    { id: 'h3', role: 'assistant', text: 'é'.repeat(5000), at: '2026-01-05T12:00:00.000Z' },
+  ];
+  const f = fixture(ctx, { history: async () => rows });
+  f.user('Lancer');
+  await flush();
+  const t = await f.start('Corps');
+  const items = async (args: Record<string, unknown> = {}) => (await f.call('read_thread', { thread_id: t.id, order: 'oldest_first', ...args }) as unknown as
+    { history: { items: Array<{ id: string; text: string; truncated: boolean }> } }).history.items;
+  assert.deepEqual((await items()).map(item => [item.id, item.truncated, item.text.length]), [['h1', false, 8192], ['h2', true, 8191], ['h3', true, 4096]]);
+  assert.ok((await items()).every(item => Buffer.byteLength(item.text) <= 8192));
+  assert.deepEqual((await items({ full_bodies: true })).map(item => [item.truncated, item.text.length]), [[false, 8192], [false, 8193], [false, 5000]]);
+});
+
+test('L02-corps : au plus vingt corps entiers par page', async ctx => {
+  const rows = Array.from({ length: 21 }, (_, i) => ({ id: 'l' + i, role: 'assistant', text: 'b'.repeat(9000), at: '2026-01-05T12:00:00.000Z' }));
+  const f = fixture(ctx, { history: async () => rows });
+  f.user('Lancer');
+  await flush();
+  const t = await f.start('Vingt');
+  const { history } = await f.call('read_thread', { thread_id: t.id, order: 'oldest_first', full_bodies: true }) as unknown as
+    { history: { items: Array<{ truncated: boolean; text: string }> } };
+  assert.equal(history.items.filter(item => !item.truncated).length, 20);
+  assert.equal(history.items[20].truncated, true);
+  assert.equal(history.items[20].text.length, 8192);
+});
+
+test('L02-accès : de un à huit identifiants, projet étranger omis, aucune clé exposée', async ctx => {
+  let secret = '';
+  const f = fixture(ctx, { history: async () => [{ id: 'h1', role: 'assistant', text: `Clé ${secret}`, at: '2026-01-05T12:00:00.000Z' }] });
+  f.user('Première demande');
+  await flush();
+  const first = (await f.state()).messages[0];
+  const ids = Array.from({ length: 8 }, (_, i) => 'msg_inconnu_' + i);
+  await assert.rejects(f.call('read_messages_by_id', { message_ids: [...ids, 'msg_neuf'] }), { code: 400 });
+  await assert.rejects(f.call('read_messages_by_id', { message_ids: [] }), { code: 400 });
+  assert.deepEqual(await f.call('read_messages_by_id', { message_ids: ids }), { messages: [] });
+  const found = await f.call('read_messages_by_id', { message_ids: [first.id, 'msg_autre_projet'] }) as { messages: Array<{ id: string }> };
+  assert.deepEqual(found.messages.map(m => m.id), [first.id]);
+  const t = await f.start('Accès');
+  secret = t.key;
+  const orchestratorKey = (await f.state()).orchestrator.key;
+  const read = await f.call('read_thread', { thread_id: t.id });
+  const dump = JSON.stringify([read, await f.call('read_project_chat'), await f.call('list_threads')]);
+  assert.ok(!dump.includes(t.key));
+  assert.ok(!dump.includes(orchestratorKey));
+  assert.match(JSON.stringify(read), /\[clé\]/);
+});
+
+test('L02-attentes : chaque catégorie d’attente se retrouve par lecture dédiée', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const decided = await f.call('ask_decision', {
+    question: 'Quelle option ?', options: [{ label: 'A', consequence: 'Rapide' }, { label: 'B', consequence: 'Lent' }], recommended: 0,
+  }) as { decision_id: string };
+  const scheduled = await f.call('send_later', { text: 'Relancer', at: '2026-01-06T09:00:00+01:00' }) as { schedule_id: string };
+  await f.call('no_reply_needed', { reason: 'holding_updates' });
+  const read = async (kind: string) => (await f.call('read_pending', { kind }) as { items: Array<Record<string, unknown>> }).items;
+  assert.deepEqual((await read('decisions')).map(item => item.id), [decided.decision_id]);
+  assert.deepEqual((await read('schedules')).map(item => item.id), [scheduled.schedule_id]);
+  assert.ok((await read('updates')).length >= 1);
+  const analysis = await f.start('Analyser');
+  f.requests.set(analysis.sessionId!, [{ requestId: 'accord', toolName: 'Lire', input: {} }]);
+  await f.tick(3000);
+  await f.tick(3000);
+  assert.deepEqual((await read('authorizations')).map(item => item.thread_id), [analysis.id]);
+});
+
+test('L02-attentes : une action à vérifier reste lisible après redémarrage', async ctx => {
+  const f = fixture(ctx);
+  f.user('Publier le résultat');
+  await flush();
+  await f.call('post_message', { text: 'Résultat à vérifier.' });
+  f.user('Nouvelle demande');
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  await f.tick(3000);
+  const key = (await restarted.state(f.root)).orchestrator.key;
+  const pending = await restarted.call(f.root, key, 'read_pending', { kind: 'verifications' }) as unknown as { items: Array<{ text: string }> };
+  assert.ok(pending.items.length >= 1);
+});
+
+test('L02-artifacts : vingt-cinq artifacts par défaut, les plus récents d’abord', async ctx => {
+  const artifacts = Array.from({ length: 30 }, (_, i) => ({
+    url: 'artefact:' + i, title: 'Artefact ' + i, updated_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+  }));
+  const f = fixture(ctx, { artifacts: () => artifacts });
+  f.user('Lister');
+  await flush();
+  const listed = await f.call('list_project_artifacts') as Array<{ title: string }>;
+  assert.equal(listed.length, 25);
+  assert.equal(listed[0].title, 'Artefact 29');
+  assert.equal((await f.call('list_project_artifacts', { limit: 100 }) as unknown[]).length, 30);
 });

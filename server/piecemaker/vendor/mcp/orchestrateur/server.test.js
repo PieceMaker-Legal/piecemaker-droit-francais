@@ -21,7 +21,7 @@ test('expose les outils du projet et exige la clé de session sur chacun', async
     'get_project_settings', 'list_deliverables', 'list_devices', 'list_project_artifacts',
     'list_providers', 'list_routines', 'list_thread_connectors', 'list_threads', 'lookup',
     'message_thread', 'no_reply_needed', 'post_message', 'post_thread_card', 'post_widget',
-    'propose_project_setup', 'react', 'read_memory', 'read_thread', 'rename_thread', 'send_later',
+    'propose_project_setup', 'react', 'read_memory', 'read_messages_by_id', 'read_pending', 'read_project_chat', 'read_thread', 'rename_thread', 'send_later',
     'set_thread_reminder', 'set_thread_resolved', 'start_thread', 'suggest_connectors', 'switch_model',
     'unreact', 'update_deliverable', 'update_memory', 'update_project_settings', 'update_widget',
   ]);
@@ -32,6 +32,18 @@ test('expose les outils du projet et exige la clé de session sur chacun', async
   }
   const decision = tools.find(tool => tool.name === 'ask_decision');
   assert.match(decision.inputSchema.properties.recommended.description, /zéro/);
+});
+
+test('borne les pages : 8 identifiants au plus, 100 éléments au plus, 25 artifacts par défaut', async t => {
+  const client = await connect(t);
+  const { tools } = await client.listTools();
+  const schema = name => tools.find(tool => tool.name === name).inputSchema.properties;
+  assert.equal(schema('read_messages_by_id').message_ids.maxItems, 8);
+  assert.equal(schema('read_messages_by_id').message_ids.minItems, 1);
+  assert.equal(schema('list_threads').limit.maximum, 100);
+  assert.equal(schema('read_thread').limit.maximum, 100);
+  assert.match(schema('list_project_artifacts').limit.description, /25/);
+  assert.deepEqual(schema('read_pending').kind.enum, ['decisions', 'authorizations', 'updates', 'schedules', 'verifications']);
 });
 
 test('transmet les paramètres au serveur local et restitue son résultat et ses erreurs', async t => {

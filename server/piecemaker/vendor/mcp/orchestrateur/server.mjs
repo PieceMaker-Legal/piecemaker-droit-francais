@@ -18,6 +18,11 @@ const steps = z.array(z.object({
   status: z.enum(['todo', 'doing', 'done']).describe('Étape à faire, en cours ou terminée.'),
 })).optional();
 const positiveInteger = z.number().int().positive();
+const limitOf = max => z.number().int().min(1).max(max);
+const pageOrder = z.enum(['recent_first', 'oldest_first']).optional().describe('recent_first (défaut) : du plus récent au plus ancien ; oldest_first : l’inverse.');
+const fullBodies = z.boolean().optional().describe('Corps entiers pour les 20 premiers éléments de la page. Au-delà, le texte est coupé à 8 192 octets et signalé.');
+const cursor = optionalText.describe('Curseur next_cursor de la page précédente. Absent pour la première page.');
+const pendingKinds = z.enum(['decisions', 'authorizations', 'updates', 'schedules', 'verifications']);
 const perProvider = schema => z.strictObject({ claude: schema, codex: schema, mistral: schema }).partial().optional();
 
 export function createServer() {
@@ -65,12 +70,28 @@ export function createServer() {
     message_thread: ['Envoie un message au fil. Un fil résolu se rouvre et un fil occupé reçoit le message au prochain tour.', {
       thread_id: text, text, context_message_ids: contextIds,
     }],
-    read_thread: ['Lit les réponses, les livrables et les derniers messages du fil.', {
+    read_thread: ['Lit les réponses, les livrables et les messages récents du fil, par pages.', {
       thread_id: text,
-      limit: positiveInteger.optional().describe('Nombre maximal de réponses et de messages récents, 20 par défaut.'),
+      limit: limitOf(100).optional().describe('Nombre maximal d’éléments par collection, 50 par défaut.'),
+      order: pageOrder,
+      history_cursor: cursor.describe('Curseur next_cursor de history.'),
+      replies_cursor: cursor.describe('Curseur next_cursor de replies.'),
+      full_bodies: fullBodies,
     }],
-    list_threads: ['Liste les fils par activité avec leur état et leurs livrables.', {
+    list_threads: ['Liste les fils par activité récente, par pages, avec leur état et leurs livrables.', {
+      cursor,
+      limit: limitOf(100).optional().describe('Nombre maximal de fils, 20 par défaut.'),
+      since: z.iso.datetime({ offset: true }).optional().describe('Ne garde que les fils mis à jour à cette date ou après, au format ISO 8601 avec fuseau.'),
       state: z.enum(['queued', 'working', 'blocked', 'review_ready', 'done', 'failed', 'stopped']).optional(),
+    }],
+    read_project_chat: ['Lit les messages du chat du projet, par pages.', {
+      cursor, limit: limitOf(100).optional().describe('Nombre maximal de messages, 50 par défaut.'), order: pageOrder, full_bodies: fullBodies,
+    }],
+    read_messages_by_id: ['Lit des messages du chat du projet par identifiant. Un identifiant hors du projet est omis.', {
+      message_ids: z.array(text).min(1).max(8).describe('De 1 à 8 identifiants de messages.'), full_bodies: fullBodies,
+    }],
+    read_pending: ['Lit une catégorie d’attentes, par pages : décisions ouvertes, autorisations, mises à jour retenues, rappels uniques ou vérifications.', {
+      kind: pendingKinds, cursor, limit: limitOf(100).optional().describe('Nombre maximal d’éléments, 50 par défaut.'),
     }],
     rename_thread: ['Renomme le fil.', { thread_id: text, title: text }],
     set_thread_resolved: ['Marque le fil comme terminé ou le remet en relecture.', {
@@ -118,7 +139,9 @@ export function createServer() {
       reason: optionalText,
     }],
     list_thread_connectors: ['Liste les serveurs MCP déclarés dans le dossier du fil.', { thread_id: text }],
-    list_project_artifacts: ['Liste les artifacts du projet.', {}],
+    list_project_artifacts: ['Liste les artifacts du projet, les plus récents d’abord.', {
+      limit: limitOf(100).optional().describe('Nombre maximal d’artifacts, 25 par défaut.'),
+    }],
     list_deliverables: ['Liste les livrables du projet.', {}],
     update_deliverable: ['Crée ou met à jour un livrable du projet.', {
       deliverable_id: optionalText.describe('Identifiant du livrable existant. Omettre pour en créer un.'),

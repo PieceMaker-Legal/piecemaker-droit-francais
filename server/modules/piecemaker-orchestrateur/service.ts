@@ -67,6 +67,38 @@ function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = schema.safeParse(input);
   return result.success ? result.data : refuse(400, 'Paramètres invalides : ' + result.error.message);
 }
+const BODY_BYTES = 8192;
+const FULL_BODIES = 20;
+const PENDING_KINDS = ['decisions', 'authorizations', 'updates', 'schedules', 'verifications'] as const;
+const pageLimit = z.number().int().min(1).max(100).default(50);
+const pageOrder = z.enum(['recent_first', 'oldest_first']).default('recent_first');
+const threadLimit = z.number().int().min(1).max(100).default(20);
+function cutBody(text: string, full: boolean) {
+  if (full || Buffer.byteLength(text) <= BODY_BYTES) return { text, truncated: false };
+  let bytes = 0;
+  let end = 0;
+  for (const char of text) {
+    bytes += Buffer.byteLength(char);
+    if (bytes > BODY_BYTES) break;
+    end += char.length;
+  }
+  return { text: text.slice(0, end), truncated: true };
+}
+function page<T extends { id: string }>(rows: T[], limit: number, order: 'recent_first' | 'oldest_first', cursor?: string) {
+  const sorted = order === 'recent_first' ? rows.slice().reverse() : rows;
+  const found = cursor === undefined ? -1 : sorted.findIndex(row => row.id === cursor);
+  if (cursor !== undefined && found < 0) refuse(400, 'Curseur invalide.');
+  const start = found + 1;
+  const items = sorted.slice(start, start + limit);
+  return { items, next_cursor: start + limit < sorted.length ? items.at(-1)?.id ?? null : null };
+}
+const threadKey = (t: Thread): [string, string] => [t.updatedAt, t.id];
+const keyBefore = (a: [string, string], b: [string, string]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+const threadCursor = (t: Thread) => Buffer.from(JSON.stringify(threadKey(t))).toString('base64url');
+function decodeThreadCursor(cursor: string): [string, string] {
+  const value: unknown = (() => { try { return JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { return null; } })();
+  return Array.isArray(value) && value.length === 2 && value.every(part => typeof part === 'string') ? [value[0], value[1]] : refuse(400, 'Curseur invalide.');
+}
 function canonical(folder: string): string {
   const absolute = path.resolve(folder);
   if (existsSync(absolute)) return realpathSync(absolute);
@@ -817,6 +849,31 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return { thread_id: t.id, title: t.title, folder: t.projectPath, state: t.state, provider: t.provider, model: t.model, effort: t.effort,
       updated_at: t.updatedAt, resolved: t.resolved, deliverables: state.deliverables.filter(d => d.threadId === t.id) };
   }
+  const scrub = (text: string) => text.replaceAll(orch.key, '[clé]');
+  const bodies = <T extends { text: string }>(rows: T[], full: boolean, clean: (text: string) => string) =>
+    rows.map((row, i) => ({ ...row, ...cutBody(clean(row.text), full && i < FULL_BODIES) }));
+  const messageView = (row: ChatMessage, full: boolean) => ({
+    id: row.id, author: row.author, author_name: row.authorName ?? null, at: row.at, edited_at: row.editedAt ?? null,
+    attachments: row.attachments, decision_ids: row.decisionIds, thread_id: row.threadId ?? null, ...cutBody(scrub(row.text), full),
+  });
+  const messageViews = (rows: ChatMessage[], full: boolean) => rows.map((row, i) => messageView(row, full && i < FULL_BODIES));
+  const waiting = (event: WakeEvent, index: number) => ({
+    id: String(index), type: event.type, trust: event.trust, at: event.at, thread_id: event.threadId ?? null, ...cutBody(scrub(event.text), false),
+  });
+  function pending(kind: typeof PENDING_KINDS[number]): Array<{ id: string }> {
+    switch (kind) {
+      case 'decisions': return state.decisions.filter(d => d.chosen === null && !d.withdrawn).map(d => ({
+        id: d.id, question: d.question, options: d.options.map(option => option.label), recommended: d.recommended,
+        owner: d.owner === 'orchestrator' ? 'orchestrator' : d.owner.threadId,
+      }));
+      case 'authorizations': return state.messages.flatMap(m => m.approval?.status === 'pending'
+        ? [{ id: m.id, thread_id: m.approval.threadId, tool: m.approval.toolName }] : []);
+      case 'updates': return orch.heldUpdates.map(waiting);
+      case 'schedules': return state.schedules.filter(s => s.kind === 'once' && !s.lastFiredAt && !s.stoppedAt)
+        .map(s => ({ id: s.id, text: scrub(s.text), at: s.at }));
+      case 'verifications': return (orch.inFlight?.verifyBeforeReplay ? orch.inFlight.events : []).map(waiting);
+    }
+  }
   async function orchestratorCall(tool: string, args: Record<string, unknown>, check: () => void) {
     const target = () => thread(args.thread_id);
     switch (tool) {
@@ -860,13 +917,46 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       }
       case 'read_thread': {
         const t = target();
-        const limit = parse(index.positive().default(20), args.limit);
-        const rows = t.sessionId ? await deps.history(t.sessionId, limit) : [];
-        return { ...summary(t), replies: t.replies.slice(-limit), history: rows.map(row => ({ ...row, text: row.text.replaceAll(t.key, '[clé]') })) };
+        const input = parse(z.object({
+          limit: pageLimit, order: pageOrder, history_cursor: string.optional(), replies_cursor: string.optional(), full_bodies: z.boolean().default(false),
+        }), args);
+        const rows = t.sessionId ? await deps.history(t.sessionId) : [];
+        const history = page(rows, input.limit, input.order, input.history_cursor);
+        const replies = page(t.replies.map((reply, i) => ({ ...reply, id: String(i) })), input.limit, input.order, input.replies_cursor);
+        const clean = (text: string) => scrub(text).replaceAll(t.key, '[clé]');
+        return {
+          ...summary(t),
+          history: { items: bodies(history.items, input.full_bodies, clean), next_cursor: history.next_cursor },
+          replies: { items: bodies(replies.items, input.full_bodies, clean), next_cursor: replies.next_cursor },
+        };
       }
       case 'list_threads': {
-        const filter = parse(z.enum(THREAD_STATES).optional(), args.state);
-        return state.threads.filter(t => !filter || t.state === filter).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(summary);
+        const input = parse(z.object({
+          cursor: string.optional(), limit: threadLimit, since: z.iso.datetime({ offset: true }).optional(), state: z.enum(THREAD_STATES).optional(),
+        }), args);
+        const after = input.cursor === undefined ? null : decodeThreadCursor(input.cursor);
+        const since = input.since === undefined ? -Infinity : Date.parse(input.since);
+        const rows = state.threads
+          .filter(t => (!input.state || t.state === input.state) && Date.parse(t.updatedAt) >= since)
+          .sort((a, b) => (keyBefore(threadKey(b), threadKey(a)) ? -1 : 1));
+        const ahead = after ? rows.filter(t => keyBefore(threadKey(t), after)) : rows;
+        const items = ahead.slice(0, input.limit);
+        return { threads: items.map(summary), total: rows.length, next_cursor: ahead.length > input.limit ? threadCursor(items.at(-1)!) : null };
+      }
+      case 'read_project_chat': {
+        const input = parse(z.object({ cursor: string.optional(), limit: pageLimit, order: pageOrder, full_bodies: z.boolean().default(false) }), args);
+        const result = page(state.messages, input.limit, input.order, input.cursor);
+        return { messages: messageViews(result.items, input.full_bodies), next_cursor: result.next_cursor };
+      }
+      case 'read_messages_by_id': {
+        const input = parse(z.object({ message_ids: z.array(string).min(1).max(8), full_bodies: z.boolean().default(false) }), args);
+        const wanted = new Set(input.message_ids);
+        return { messages: messageViews(state.messages.filter(row => wanted.has(row.id)), input.full_bodies) };
+      }
+      case 'read_pending': {
+        const input = parse(z.object({ kind: z.enum(PENDING_KINDS), cursor: string.optional(), limit: pageLimit }), args);
+        const result = page(pending(input.kind), input.limit, 'oldest_first', input.cursor);
+        return { items: result.items, next_cursor: result.next_cursor };
       }
       case 'rename_thread': {
         const t = target();
@@ -929,7 +1019,10 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         if (!allowed(t.projectPath)) refuse(403, 'Dossier non autorisé.');
         return deps.connectors(t.projectPath);
       }
-      case 'list_project_artifacts': return deps.artifacts(root);
+      case 'list_project_artifacts': {
+        const limit = parse(z.number().int().min(1).max(100).default(25), args.limit);
+        return deps.artifacts(root).slice().sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? '')).slice(0, limit);
+      }
       case 'list_deliverables': return state.deliverables;
       case 'update_deliverable': {
         const row = buildDeliverable(parse(deliverableInput, args));

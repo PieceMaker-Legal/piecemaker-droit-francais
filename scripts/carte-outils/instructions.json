@@ -4100,7 +4100,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
       "guillemet": "'",
-      "ancre": "Lit les réponses, les livrables et les derniers messages du fil."
+      "ancre": "Lit les réponses, les livrables et les messages récents du fil, par pages."
     },
     {
       "id": "mcp-orchestrateur--outil-list-threads-liste-des-fils",
@@ -4110,7 +4110,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
       "guillemet": "'",
-      "ancre": "Liste les fils par activité avec leur état et leurs livrables."
+      "ancre": "Liste les fils par activité récente, par pages, avec leur état et leurs livrables."
     },
     {
       "id": "mcp-orchestrateur--outil-rename-thread-renommage-d-un-fil",
@@ -4290,7 +4290,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
       "guillemet": "'",
-      "ancre": "Liste les artifacts du projet."
+      "ancre": "Liste les artifacts du projet, les plus récents d’abord."
     },
     {
       "id": "mcp-orchestrateur--outil-list-deliverables-liste-des-livrables",
@@ -4442,7 +4442,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
       "guillemet": "'",
-      "ancre": "Nombre maximal de réponses et de messages récents, 20 par défaut."
+      "ancre": "Nombre maximal d’éléments par collection, 50 par défaut."
     },
     {
       "id": "mcp-orchestrateur--parametre-resolved-de-set-thread-resolved",

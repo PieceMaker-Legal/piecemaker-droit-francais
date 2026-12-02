@@ -156,8 +156,11 @@ Paramètres en snake_case. Chaque outil renvoie du JSON. Un refus est une erreur
 | `post_thread_card` | `decision_id`, `text?` | Remonte la carte de décision d'un fil dans le chat du projet ; le choix est envoyé au fil et signalé à l'orchestrateur. |
 | `start_thread` | `title`, `instructions`, `ack_project`, `ack_thread`, `context_message_ids?`, `provider?: auto|claude|codex|mistral`, `model?`, `effort?`, `folder?` | Crée le fil, poste `ack_project` avec la carte du fil, lance (ou met en file). Refus si le provider n'est pas connecté (le message dit d'utiliser `suggest_connectors`). |
 | `message_thread` | `thread_id`, `text`, `context_message_ids?` | Envoie au fil (rouvre un fil résolu) ; pendant un tour, va dans `inbox`. |
-| `read_thread` | `thread_id`, `limit?` | Réponses du fil, livrables, derniers messages de sa session. |
-| `list_threads` | `state?` | Fils triés par activité, avec état et livrables. |
+| `read_thread` | `thread_id`, `limit?` (1 à 100, 50 par défaut), `order?` (`recent_first` par défaut, ou `oldest_first`), `history_cursor?`, `replies_cursor?`, `full_bodies?` | Réponses du fil (`replies`) et messages de sa session (`history`), chacun en pages `{items, next_cursor}`. Un corps dépasse 8 192 octets : il est coupé et `truncated` vaut vrai. `full_bodies` rend les 20 premiers éléments entiers. |
+| `list_threads` | `cursor?`, `limit?` (1 à 100, 20 par défaut), `since?` (ISO 8601 avec fuseau), `state?` | Renvoie `{threads, total, next_cursor}`, triés par activité récente. `total` compte les fils filtrés. Un `cursor` invalide renvoie 400. |
+| `read_project_chat` | `cursor?`, `limit?` (50 par défaut), `order?`, `full_bodies?` | Messages publics du chat du projet en pages `{messages, next_cursor}`. |
+| `read_messages_by_id` | `message_ids` (de 1 à 8), `full_bodies?` | Messages publics désignés. Un identifiant hors du projet est omis. |
+| `read_pending` | `kind` (`decisions`, `authorizations`, `updates`, `schedules`, `verifications`), `cursor?`, `limit?` | Attentes d'une catégorie, de la plus ancienne à la plus récente, en pages `{items, next_cursor}`. |
 | `rename_thread` | `thread_id`, `title` | |
 | `set_thread_resolved` | `thread_id`, `resolved` | `done` / retour à `review_ready`. |
 | `set_thread_reminder` | `thread_id`, `days` (0 annule, 30 max) | |
@@ -171,7 +174,7 @@ Paramètres en snake_case. Chaque outil renvoie du JSON. Un refus est une erreur
 | `list_devices` | — | Dossiers autorisés : dossier du projet, `settings.folders`, autres dossiers PieceMaker connus (non autorisés). |
 | `suggest_connectors` | `target`, `reconnect?`, `reason?` | Carte de connexion (`connect`) : provider (`claude`, `codex`, `mistral`) ou connecteur de la Bibliothèque. |
 | `list_thread_connectors` | `thread_id` | Serveurs MCP déclarés dans le dossier du fil. |
-| `list_project_artifacts` | — | Artifacts du dossier (`.piecemaker/artifacts`). |
+| `list_project_artifacts` | `limit?` (1 à 100, 25 par défaut) | Artifacts du dossier (`.piecemaker/artifacts`), les plus récents d'abord. |
 | `list_deliverables` / `update_deliverable` | — / `deliverable_id?`, `kind?`, `ref?`, `title?`, `state?` (sauf `valide`), `thread_id?` | |
 | `propose_project_setup` | `instructions?`, `threads: [{title, instructions, provider?}]` | Carte de mise en route ; l'accord applique les instructions, lance les fils, ajoute un événement `setup`. |
 | `no_reply_needed` | `reason: nothing_to_add|not_for_me|holding_updates` | |

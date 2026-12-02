@@ -308,11 +308,11 @@ const orchestrator = createOrchestratorService({
   },
   lastAnswer: lastSessionAnswer,
   herissonReport,
-  history: async (sessionId, limit) => {
+  history: async sessionId => {
     const history = await sessionsService.fetchHistory(sessionId, { limit: null, offset: 0 });
-    return history.messages.flatMap(({ kind, role, content, parentToolUseId }) =>
-      kind === 'text' && role && typeof content === 'string' && !parentToolUseId ? [{ role, text: content }] : []
-    ).slice(-limit);
+    return history.messages.flatMap(({ id, timestamp, kind, role, content, parentToolUseId }) =>
+      kind === 'text' && role && typeof content === 'string' && !parentToolUseId ? [{ id, role, text: content, at: timestamp }] : []
+    );
   },
   wasAborted: sessionId => chatRunRegistry.getRun(sessionId)?.events.some(event => event.kind === 'complete' && event.aborted === true) ?? false,
   isProcessing: sessionId => chatRunRegistry.isProcessing(sessionId),
