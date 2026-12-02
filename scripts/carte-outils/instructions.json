@@ -4113,6 +4113,36 @@
       "ancre": "Liste les fils par activité récente, par pages, avec leur état et leurs livrables."
     },
     {
+      "id": "mcp-orchestrateur--outil-read-project-chat-lecture-du-chat-du-proje",
+      "titre": "Outil read_project_chat : lecture du chat du projet",
+      "quand": "Quand l'orchestrateur lit les messages du chat du projet.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "guillemet": "'",
+      "ancre": "Lit les messages du chat du projet, par pages."
+    },
+    {
+      "id": "mcp-orchestrateur--outil-read-messages-by-id-lecture-de-messages-pa",
+      "titre": "Outil read_messages_by_id : lecture de messages par identifiant",
+      "quand": "Quand l'orchestrateur relit des messages du chat par identifiant.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "guillemet": "'",
+      "ancre": "Lit des messages du chat du projet par identifiant. Un identifiant hors du projet est omis."
+    },
+    {
+      "id": "mcp-orchestrateur--outil-read-pending-lecture-des-attentes",
+      "titre": "Outil read_pending : lecture des attentes",
+      "quand": "Quand l'orchestrateur consulte une catégorie d'attentes du projet.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "guillemet": "'",
+      "ancre": "Lit une catégorie d’attentes, par pages : décisions ouvertes, autorisations, mises à jour retenues, rappels uniques ou vérifications."
+    },
+    {
       "id": "mcp-orchestrateur--outil-rename-thread-renommage-d-un-fil",
       "titre": "Outil rename_thread : renommage d'un fil",
       "quand": "Quand l'orchestrateur renomme un fil.",
