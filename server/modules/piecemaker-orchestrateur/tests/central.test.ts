@@ -45,6 +45,47 @@ function fixture(ctx: TestContext) {
   return { central, dupont, exemple, autre, service, opened, turns, reports, state, call };
 }
 
+test('L’agent central distingue le récapitulatif lancé du fil interrompu au redémarrage', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.exemple], recycleAfter: 1 });
+  f.service.postUserMessage(f.central, 'Premier tour', 1);
+  await flush();
+  f.turns[0].end({ started: true, error: null, usage: {
+    samples: [{ input: 20, output: 3, cacheRead: 0, cacheWrite: 5 }],
+  } });
+  await flush();
+  assert.equal((await f.state()).metrics.turns[0].recapsSent, 0);
+
+  f.service.postUserMessage(f.central, 'Démarrer un fil', 1);
+  await flush();
+  await f.call('start_thread', {
+    title: 'Fil fictif', instructions: 'Lire', ack_project: 'Je lance', ack_thread: 'Je lis',
+    folder: f.exemple,
+  });
+  await flush();
+  f.turns[1].end({ started: true, error: null, usage: {
+    samples: [{ input: 30, output: 5, cacheRead: 10, cacheWrite: 0 }, { input: 50, output: 2, cacheRead: 30, cacheWrite: 0 }],
+  } });
+  await flush();
+  f.service.stop();
+
+  const { metrics } = openProjectStore(f.central).state;
+  assert.deepEqual(metrics.recycles, [{ provider: 'claude', reason: 'turn_limit', count: 2 }]);
+  assert.deepEqual(metrics.turns.map(({ role, provider, outcome, attempts, recapsSent, observedCalls }) =>
+    [role, provider, outcome, attempts, recapsSent, observedCalls]), [
+    ['coordinator', 'claude', 'success', 2, 1, 3],
+    ['thread', 'claude', 'interrupted', 1, 0, 0],
+  ]);
+  assert.deepEqual(metrics.turns[0].tokens, {
+    input: { known: 100, unknownTurns: 0 },
+    output: { known: 10, unknownTurns: 0 },
+    cacheRead: { known: 40, unknownTurns: 0 },
+    cacheWrite: { known: 5, unknownTurns: 0 },
+  });
+  assert.deepEqual(metrics.turns[1].tokens.input, { known: null, unknownTurns: 1 });
+  assert.deepEqual(openProjectStore(f.central).state.metrics, metrics);
+});
+
 test('L’agent central ouvre sa conversation dans son propre dossier et choisit ses dossiers parmi les dossiers connus', async ctx => {
   const f = fixture(ctx);
   assert.equal(f.service.isCentral(f.central), true);

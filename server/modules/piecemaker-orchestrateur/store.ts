@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Memory, ProjectState } from './types.js';
+import { TOKEN_FIELDS } from './types.js';
+import type { Memory, ProjectState, RecycleReason, RunnableProvider, TurnMetrics, TurnOutcome, TurnUsage } from './types.js';
 
 function initialState(): ProjectState {
   return {
@@ -12,6 +13,7 @@ function initialState(): ProjectState {
       defaultModels: {}, concurrency: { claude: 3, codex: 3, mistral: 3 }, folders: [], recycleAfter: 60,
     },
     threads: [], messages: [], decisions: [], schedules: [], deliverables: [], lookups: [],
+    metrics: { turns: [], recycles: [], inFlight: {} },
     orchestrator: {
       chatSessionId: null, chatProvider: null, needsRecap: false, heldUpdates: [],
       sessionId: null, key: randomUUID(), provider: null, turns: 0, running: false, pending: [],
@@ -44,6 +46,46 @@ export function openProjectStore(root: string) {
     delete (dream as { hour?: number }).hour;
     dream.cron = `0 ${hour} * * *`;
   }
+  state.metrics ??= { turns: [], recycles: [], inFlight: {} };
+  const metrics = state.metrics;
+  function recycle(provider: RunnableProvider | null, reason: RecycleReason) {
+    const row = metrics.recycles.find(row => row.provider === provider && row.reason === reason);
+    if (row) row.count++;
+    else metrics.recycles.push({ provider, reason, count: 1 });
+  }
+  function finishTurn(id: string, outcome: TurnOutcome, recapSent: boolean, usage?: TurnUsage) {
+    const { role, provider } = metrics.inFlight[id];
+    delete metrics.inFlight[id];
+    let row = metrics.turns.find(row => row.role === role && row.provider === provider && row.outcome === outcome);
+    if (!row) {
+      const tokens = Object.fromEntries(TOKEN_FIELDS.map(field => [field, { known: null, unknownTurns: 0 }])) as TurnMetrics['tokens'];
+      row = { role, provider, outcome, attempts: 0, recapsSent: 0, observedCalls: 0, turnsWithoutObservedCalls: 0, tokens };
+      metrics.turns.push(row);
+    }
+    row.attempts++;
+    if (recapSent) row.recapsSent++;
+    let previous = usage?.cumulativeFrom;
+    const calls = (usage?.samples ?? []).flatMap(sample => {
+      if (previous === undefined) return [sample];
+      const delta = previous ? Object.fromEntries(TOKEN_FIELDS.flatMap(field => {
+        const before = previous?.[field];
+        const after = sample[field];
+        return before !== undefined && after !== undefined && after >= before ? [[field, after - before]] : [];
+      })) : sample;
+      previous = sample;
+      return TOKEN_FIELDS.some(field => (delta[field] ?? 0) > 0) ? [delta] : [];
+    });
+    row.observedCalls += calls.length;
+    if (!calls.length) row.turnsWithoutObservedCalls++;
+    for (const field of TOKEN_FIELDS) {
+      const counter = row.tokens[field];
+      const known = calls.flatMap(call => call[field] === undefined ? [] : [call[field]]);
+      if (known.length) counter.known = known.reduce((sum, count) => sum + count, counter.known ?? 0);
+      if (!calls.length || known.length < calls.length) counter.unknownTurns++;
+    }
+  }
+  const interruptedTurns = Object.keys(metrics.inFlight);
+  for (const id of interruptedTurns) finishTurn(id, 'interrupted', false);
   const orch = state.orchestrator;
   const legacy = orch.chatSessionId === undefined;
   if (legacy) {
@@ -52,6 +94,7 @@ export function openProjectStore(root: string) {
     if (orch.sessionId) orch.recoverPostsFrom = orch.sessionId;
     orch.heldUpdates = [];
   }
+  if (orch.running && orch.sessionId) recycle(orch.provider, 'restart');
   if (legacy || orch.running) {
     orch.needsRecap = Boolean(orch.chatSessionId || orch.recaps);
     orch.sessionId = null;
@@ -76,7 +119,7 @@ export function openProjectStore(root: string) {
       if (message.approval?.status === 'pending') message.approval.status = 'resolved';
     }
   }
-  if (legacy || interrupted || !state.revision) save();
+  if (legacy || interrupted || interruptedTurns.length || !state.revision) save();
 
   function finishMemory({ text, revision, updatedAt }: Memory) {
     write('memoire.md', text);
@@ -90,7 +133,7 @@ export function openProjectStore(root: string) {
     return { ...JSON.parse(read('memoire.json')), text: read('memoire.md') };
   }
   return {
-    state, sharedFolder, save, memory,
+    state, sharedFolder, save, memory, recycle, finishTurn,
     files: () => readdirSync(sharedFolder).sort().flatMap(name => {
       const info = statSync(path.join(sharedFolder, name));
       return info.isFile() ? [{ name, size: info.size, updatedAt: info.mtime.toISOString() }] : [];

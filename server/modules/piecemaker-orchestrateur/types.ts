@@ -156,6 +156,30 @@ export type WakeEvent = {
   attrs?: Record<string, string>;
 };
 
+export type TurnRole = 'coordinator' | 'thread' | 'lookup' | 'dream';
+export type TurnOutcome = 'success' | 'quota' | 'aborted' | 'error' | 'refused' | 'interrupted';
+export type RecycleReason = 'turn_limit' | 'context_limit' | 'quota' | 'aborted' | 'error' | 'refused' | 'manual' | 'provider_change' | 'restart' | 'session_missing';
+export const TOKEN_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
+type TokenCounts = Partial<Record<typeof TOKEN_FIELDS[number], number>>;
+export type TurnUsage = { samples: TokenCounts[]; cumulativeFrom?: TokenCounts | null };
+
+export type TurnMetrics = {
+  role: TurnRole;
+  provider: RunnableProvider;
+  outcome: TurnOutcome;
+  attempts: number;
+  recapsSent: number;
+  observedCalls: number;
+  turnsWithoutObservedCalls: number;
+  tokens: Record<typeof TOKEN_FIELDS[number], { known: number | null; unknownTurns: number }>;
+};
+
+type ProjectMetrics = {
+  turns: TurnMetrics[];
+  inFlight: Record<string, Pick<TurnMetrics, 'role' | 'provider'>>;
+  recycles: Array<{ provider: RunnableProvider | null; reason: RecycleReason; count: number }>;
+};
+
 export type OrchestratorState = {
   chatSessionId: string | null;
   chatProvider: RunnableProvider | null;
@@ -191,6 +215,7 @@ export type ProjectState = {
   schedules: Schedule[];
   lookups: Lookup[];
   dream?: DreamRun;
+  metrics: ProjectMetrics;
   orchestrator: OrchestratorState;
 };
 
@@ -200,7 +225,7 @@ export type ProviderStatus = { provider: RunnableProvider; installed: boolean; a
 
 export type PermissionRequest = { requestId: string; toolName: string; input: unknown };
 
-export type TurnResult = { started: boolean; error: string | null; reason?: 'quota' | 'aborted' | 'error' };
+export type TurnResult = { started: boolean; error: string | null; reason?: 'quota' | 'aborted' | 'error'; usage?: TurnUsage };
 
 export type TurnOptions = {
   attachments?: ChatAttachmentDescriptor[];

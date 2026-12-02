@@ -92,6 +92,60 @@ test('Un tour regroupe les événements en attente, retire les yeux sans publier
   await assert.rejects(f.service.call(f.root, key, 'read_memory'), { code: 403 });
 });
 
+test('Les variations Codex comptent les appels observés et persistent avec les refus', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.root, { orchestratorProvider: 'codex' });
+  f.deps.contextRatio = async () => 0.6;
+  const first = { input: 100, output: 10, cacheRead: 60 };
+  const second = { input: 220, output: 30, cacheRead: 140 };
+  f.user('Premier tour');
+  await flush();
+  f.turns[0].end({ ...success, usage: { cumulativeFrom: null, samples: [first, second, second] } });
+  await flush();
+  f.user('Deuxième tour');
+  await flush();
+  assert.equal(f.turns[1].session, f.turns[0].session);
+  f.turns[1].end({ ...success, usage: {
+    cumulativeFrom: second,
+    samples: [second, { input: 350, output: 45, cacheRead: 230 }],
+  } });
+  await flush();
+
+  f.service.recycle(f.root);
+  f.user('Demande après recyclage');
+  await flush();
+  assert.match(f.turns[2].content, /You replace a recycled coordinator/);
+  f.turns[2].end({ started: false, error: 'Refus fictif' });
+  await flush();
+
+  f.service.stop();
+  const reopened = createOrchestratorService(f.deps);
+  const { metrics } = await reopened.state(f.root);
+  assert.deepEqual(metrics.recycles, [
+    { provider: 'codex', reason: 'manual', count: 1 },
+    { provider: 'codex', reason: 'refused', count: 1 },
+  ]);
+  assert.deepEqual(metrics.turns, [{
+    role: 'coordinator', provider: 'codex', outcome: 'success', attempts: 2, recapsSent: 0,
+    observedCalls: 3, turnsWithoutObservedCalls: 0,
+    tokens: {
+      input: { known: 350, unknownTurns: 0 },
+      output: { known: 45, unknownTurns: 0 },
+      cacheRead: { known: 230, unknownTurns: 0 },
+      cacheWrite: { known: null, unknownTurns: 2 },
+    },
+  }, {
+    role: 'coordinator', provider: 'codex', outcome: 'refused', attempts: 1, recapsSent: 0,
+    observedCalls: 0, turnsWithoutObservedCalls: 1,
+    tokens: {
+      input: { known: null, unknownTurns: 1 },
+      output: { known: null, unknownTurns: 1 },
+      cacheRead: { known: null, unknownTurns: 1 },
+      cacheWrite: { known: null, unknownTurns: 1 },
+    },
+  }]);
+});
+
 test('Le lot dépilé et les pièces jointes survivent à un redémarrage', async ctx => {
   const f = fixture(ctx);
   const upload = { path: '/tmp/piece-fictive.pdf', name: 'piece-fictive.pdf', mimeType: 'application/pdf', size: 12 };
@@ -479,6 +533,11 @@ for (const trigger of ['tours', 'usage', 'échec', 'manuel', 'fournisseur']) {
     assert.equal(reads, 0);
     f.turns[0].end(trigger === 'échec' ? { started: true, error: 'Erreur fictive' } : success);
     await flush();
+    if (trigger === 'usage') {
+      const { metrics } = await f.state();
+      assert.deepEqual(metrics.recycles, [{ provider: 'claude', reason: 'context_limit', count: 1 }]);
+      assert.deepEqual(metrics.turns[0].tokens.input, { known: null, unknownTurns: 1 });
+    }
     assert.notEqual(f.turns[1].session, first.sessionId);
     assert.match(f.turns[1].content, /Do not repost anything[\s\S]*Mémoire fictive/);
     assert.ok(f.turns[1].content.includes(original));

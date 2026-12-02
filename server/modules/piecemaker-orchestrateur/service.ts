@@ -13,7 +13,7 @@ import { openProjectStore } from './store.js';
 import { RUNNABLE_PROVIDERS, THREAD_STATES } from './types.js';
 import type {
   ChatMessage, Decision, Deliverable, OrchestratorDependencies, ProviderChoice, Reaction,
-  Settings, Thread, ThreadReply, TurnOptions, TurnResult, WakeEvent,
+  RecycleReason, Settings, Thread, ThreadReply, TurnOptions, TurnOutcome, TurnResult, TurnRole, WakeEvent,
 } from './types.js';
 
 const SESSION_TITLE = 'PieceMaker Agent';
@@ -218,7 +218,22 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     }).catch(() => {}).finally(() => { recovery = undefined; });
     return recovery;
   }
-  function resetSession() {
+  async function runTurn(role: TurnRole, sessionId: string, content: string, options: TurnOptions, recap = false) {
+    const attempt = id('turn');
+    state.metrics.inFlight[attempt] = { role, provider: options.provider };
+    save();
+    let result: TurnResult | undefined;
+    try {
+      result = await deps.runTurn(sessionId, orch.userId, content, options);
+      return result;
+    } finally {
+      const outcome: TurnOutcome = result?.reason ?? (!result ? 'error' : !result.started ? 'refused' : result.error ? 'error' : 'success');
+      store.finishTurn(attempt, outcome, recap && result?.started === true, result?.usage);
+      save();
+    }
+  }
+  function resetSession(reason: RecycleReason) {
+    store.recycle(orch.provider, reason);
     generation++;
     Object.assign(orch, { key: randomUUID(), sessionId: null, turns: 0, provider: null, running: false, needsRecap: true, recaps: orch.recaps + 1 });
   }
@@ -252,7 +267,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     for (const row of userMessages) reaction(row, 'system', '👀', true);
     save();
     let launched = false;
-    let rotate = false;
+    let rotate: RecycleReason | undefined;
     let turnResult: TurnResult | undefined;
     try {
       if (recap) await recoverPreviousPosts();
@@ -270,18 +285,20 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const permissions = await deps.permissions(p, orch.userId);
       const fresh = !orch.sessionId;
       orch.provider = p;
-      orch.sessionId = validSession(orch.sessionId) ?? deps.openSession(p, root, 'Coordination interne', true);
+      const liveSession = validSession(orch.sessionId);
+      if (orch.sessionId && !liveSession) store.recycle(p, 'session_missing');
+      orch.sessionId = liveSession ?? deps.openSession(p, root, 'Coordination interne', true);
       save();
       const preamble = fresh || recap ? formatPreamble({ state, projectPath: root, memory: store.memory(), sharedFolder: store.sharedFolder, recycled: recap, dossiers: central ? state.settings.folders : undefined }) : '';
       const events = verifyBeforeReplay ? batch.map(event => ({ ...event, attrs: { ...event.attrs, verify_before_replay: 'true' } })) : batch;
       const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
-      const result = await deps.runTurn(orch.sessionId, orch.userId, content, {
+      const result = await runTurn('coordinator', orch.sessionId, content, {
         attachments: userMessages.flatMap(row => row.uploads ?? []),
         provider: p, model, effort: null, permissionMode: 'default',
         allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__orchestrateur', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
         disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__orchestrateur'), ...ORCHESTRATOR_DENIED])],
-      });
+      }, recap);
       turnResult = result;
       if (!result.started) {
         retryAt = deps.now().getTime() + 10000;
@@ -292,9 +309,10 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       orch.needsRecap = false;
       orch.turns++;
       const ratio = await deps.contextRatio(orch.sessionId, p).catch(() => null);
-      rotate = orch.turns >= state.settings.recycleAfter || (ratio !== null && ratio > 0.7);
+      if (orch.turns >= state.settings.recycleAfter) rotate = 'turn_limit';
+      else if (ratio !== null && ratio > 0.7) rotate = 'context_limit';
     } catch (error) {
-      rotate = launched;
+      if (launched) rotate = turnResult?.reason ?? (turnResult?.started === false ? 'refused' : 'error');
       if (!launched || turnResult?.started === false) {
         if (!launched) retryAt = deps.now().getTime() + 10000;
         if (!priorInFlight) {
@@ -319,7 +337,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       for (const row of userMessages) reaction(row, 'system', '👀', false);
       orch.running = false;
       currentBatch = [];
-      if (rotate || manualRecycle || initialProvider !== state.settings.orchestratorProvider) resetSession();
+      if (initialProvider !== state.settings.orchestratorProvider) resetSession('provider_change');
+      else if (manualRecycle) resetSession('manual');
+      else if (rotate) resetSession(rotate);
       manualRecycle = false;
       save();
       pump();
@@ -428,7 +448,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__fil'), 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode',
           ...(central && t.provider === 'claude' ? fence(t.projectPath) : [])],
       };
-      const result = await deps.runTurn(t.sessionId, orch.userId, content, options);
+      const result = await runTurn('thread', t.sessionId, content, options);
       reason = result.reason;
       error = result.error || (!result.started ? 'Tour non démarré.' : null);
     } catch (cause) { error = String(cause); }
@@ -536,7 +556,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     if (providerChanged && orch.chatSessionId && !orch.running) {
       waitingForQuota = false;
       holdInFlight = false;
-      resetSession();
+      resetSession('provider_change');
       queueMicrotask(() => pump());
     }
     save();
@@ -633,11 +653,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
             if (!canDream(folder)) continue;
             const sessionId = deps.openSession(p, folder, 'Dream', true);
             if (!canDream(folder)) continue;
-            const analyze = await deps.runTurn(sessionId, orch.userId, formatDreamAnalyzer({ state, folder, since, now: deps.now() }), options);
+            const analyze = await runTurn('dream', sessionId, formatDreamAnalyzer({ state, folder, since, now: deps.now() }), options);
             if (!analyze.started || analyze.error) throw new Error(analyze.error || 'Tour non démarré.');
             const analysis = (await deps.lastAnswer(sessionId)).trim();
             if (!canDream(folder)) throw new Error('Accès au dossier retiré avant l’organisation.');
-            const organize = await deps.runTurn(sessionId, orch.userId, formatDreamOrganizer(), options);
+            const organize = await runTurn('dream', sessionId, formatDreamOrganizer(), options);
             if (!organize.started || organize.error) throw new Error(organize.error || 'Tour non démarré.');
             const organization = (await deps.lastAnswer(sessionId)).trim();
             parts.push([`${name} :`, analysis, organization].join('\n'));
@@ -736,7 +756,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     async function search() {
       let answer: string;
       try {
-        const result = await deps.runTurn(sessionId, orch.userId, question, options);
+        const result = await runTurn('lookup', sessionId, question, options);
         answer = result.error ?? (result.started ? await deps.lastAnswer(sessionId) : 'Recherche non démarrée.');
       } catch (error) { answer = String(error); }
       wake('lookup_result', 'relay', answer, { attrs: { lookup_id: lookupId, question } });
@@ -1066,7 +1086,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         waitingForQuota = false;
         holdInFlight = false;
         for (const thread of state.threads) retry(thread);
-        resetSession();
+        resetSession('manual');
         save();
         drain();
         pump();
