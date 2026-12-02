@@ -94,6 +94,7 @@ function ThreadRow({ thread, state, act, onOpen }: { thread: AgentThread; state:
       <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void act('thread/resolve', { threadId: thread.id, resolved: !thread.resolved })}>{thread.resolved ? 'Rouvrir' : 'Résoudre'}</button>
       {active && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void act('thread/stop', { threadId: thread.id })}>Arrêter</button>}
     </div>
+    {thread.checklist && <pre className="ml-5 mt-1 whitespace-pre-wrap rounded-lg border border-border px-3 py-2 font-sans text-sm text-foreground/80" data-checklist={thread.id}>{thread.checklist.text}</pre>}
     {deliverables.length > 0 && <ul className="ml-5 mt-1 space-y-1">{deliverables.map((deliverable) => <li key={deliverable.id} className="flex items-center gap-2 text-sm text-foreground/80">
       <File className="h-3.5 w-3.5 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{deliverable.title}</span><DeliverableState deliverable={deliverable} act={act} />
     </li>)}</ul>}

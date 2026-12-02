@@ -8,7 +8,7 @@ import { isImageAttachmentDescriptor } from '@/shared/image-attachments.js';
 
 import { detectQuotaLimit } from '../../../shared/piecemaker/quota-limit.js';
 
-import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage } from './prompt.js';
+import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage, threadPresence } from './prompt.js';
 import { openProjectStore } from './store.js';
 import { RUNNABLE_PROVIDERS, THREAD_STATES } from './types.js';
 import type {
@@ -165,6 +165,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   if (state.dream?.running) state.dream.running = false;
   const now = () => deps.now().toISOString();
   const later = (ms: number) => new Date(deps.now().getTime() + ms).toISOString();
+  const presenceOf = (t: Thread) => threadPresence(orch.lastUserAt, t.replies.filter(reply => !orch.lastUserAt || reply.at > orch.lastUserAt).length, deps.now());
   const find = <T extends { id: string }>(list: T[], value: unknown, name: string) =>
     list.find(row => row.id === value) ?? refuse(404, name + ' introuvable.');
   const message = (id: unknown) => find(state.messages, id, 'Message');
@@ -172,7 +173,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   const thread = (id: unknown) => find(state.threads, id, 'Fil');
   const decision = (id: unknown) => find(state.decisions, id, 'Décision');
   const active = (t: Thread) => t.state === 'working' || t.state === 'blocked';
-  const runs = new Map<string, { reply?: ThreadReply; startedAt?: string }>();
+  const runs = new Map<string, { reply?: ThreadReply; startedAt?: string; silent?: boolean }>();
   let manualRecycle = false;
   let currentBatch: WakeEvent[] = [];
   let generation = 0;
@@ -452,7 +453,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     Object.assign(t, { state: 'stopped', updatedAt: now(), external: false });
     threadWake(t, 'thread_stopped', 'system', 'Thread stopped.');
   }
-  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string }, error: string | null, reason?: TurnResult['reason']) {
+  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string; silent?: boolean }, error: string | null, reason?: TurnResult['reason']) {
     if (runs.get(t.id) !== run) return;
     if (reason === 'quota' && !error) error = 'Quota du fournisseur atteint.';
     let answer = '';
@@ -475,13 +476,15 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       t.state = 'failed';
       if (!retry(t)) threadWake(t, 'thread_failed', 'system', error);
     } else {
-      const base = run.reply ?? t.inFlight?.reply ?? { at: now(), text: answer, outputs: [] };
-      const reply = report ? { ...base, text: `${base.text}\n\n<system-report>\n${report}\n</system-report>` } : base;
-      t.replies.push(reply);
+      const explicit = run.reply ?? t.inFlight?.reply;
+      const silent = !explicit && Boolean(run.silent || t.inFlight?.silent);
+      const base = explicit ?? { at: now(), text: answer, outputs: [] };
+      const reply = report && !silent ? { ...base, text: `${base.text}\n\n<system-report>\n${report}\n</system-report>` } : base;
+      if (!silent) t.replies.push(reply);
       t.inFlight = undefined;
       t.error = null;
       t.state = t.resolved ? 'done' : 'review_ready';
-      threadWake(t, 'thread_reply', 'relay', reply.text);
+      if (!silent) threadWake(t, 'thread_reply', 'relay', reply.text);
       if (t.inbox.length) t.state = 'queued';
     }
     save();
@@ -547,7 +550,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       replies: [], pendingRequests: [], inbox: [], external: false,
     };
     if (central) deps.prepareDossier?.(root, t.projectPath);
-    t.inbox.push(formatThreadKickoff({ thread: t, key: t.key, cited: cited(args.context_message_ids), sharedFolder: store.sharedFolder, projectInstructions, dossier: central ? t.projectPath : undefined }));
+    t.inbox.push(formatThreadKickoff({ thread: t, key: t.key, cited: cited(args.context_message_ids), sharedFolder: store.sharedFolder, projectInstructions, dossier: central ? t.projectPath : undefined, presence: presenceOf(t) }));
     return t;
   }
   function addThread(t: Thread) {
@@ -662,7 +665,10 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const chosen = option === undefined && by === 'orchestrator' ? null : parse(index.max(d.options.length - 1), option);
     Object.assign(d, { chosen, closedBy: by, withdrawn: chosen === null });
     const label = chosen === null ? 'Décision retirée.' : d.options[chosen].label;
-    if (d.owner !== 'orchestrator') send(thread(d.owner.threadId), formatThreadMessage({ from: 'decision', text: label, cited: [] }));
+    if (d.owner !== 'orchestrator') {
+      const t = thread(d.owner.threadId);
+      send(t, formatThreadMessage({ from: 'decision', text: label, cited: [], presence: presenceOf(t) }));
+    }
     if (by === 'user') wake('decision', 'principal', label, { attrs: { decision_id: d.id }, threadId: d.owner === 'orchestrator' ? undefined : d.owner.threadId });
     save();
     return d;
@@ -865,6 +871,35 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       case 'message_orchestrator':
         threadWake(t, 'thread_message', 'relay', parse(string, args.text));
         return { thread_id: t.id };
+      case 'update_progress_checklist': {
+        const input = parse(z.strictObject({ text: string.max(4000), start_new: z.boolean().optional() }), args);
+        t.checklist = { text: input.text, at: now() };
+        return { thread_id: t.id };
+      }
+      case 'rename_thread': {
+        t.title = parse(z.strictObject({ title: string }), args).title;
+        t.updatedAt = now();
+        return summary(t);
+      }
+      case 'set_thread_resolved': return resolveThread(t.id, parse(z.strictObject({ resolved: z.boolean() }), args).resolved);
+      case 'set_thread_reminder': {
+        const input = parse(z.strictObject({ days: z.number().int().min(0).max(30), thread_id: string.optional() }), args);
+        if (input.thread_id !== undefined && input.thread_id !== t.id) refuse(403, 'Un fil ne programme que son propre rappel.');
+        t.reminderAt = input.days ? later(input.days * 86400000) : null;
+        return { thread_id: t.id, reminder_at: t.reminderAt };
+      }
+      case 'no_reply_needed': {
+        parse(z.strictObject({ reason: z.enum(['nothing_to_add', 'not_for_me', 'asked_to_be_quiet']).optional() }), args);
+        let run = runs.get(t.id);
+        if (!run && t.sessionId && deps.isProcessing(t.sessionId)) {
+          tick();
+          run = runs.get(t.id);
+        }
+        if (!run) refuse(400, 'Aucun tour en cours pour ce fil.');
+        run.silent = true;
+        if (t.inFlight) t.inFlight.silent = true;
+        return { thread_id: t.id };
+      }
       default: return refuse(403, 'Outil interdit pour un fil.');
     }
   }
@@ -936,7 +971,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       case 'start_thread': return startThread(parse(startInput, args), check);
       case 'message_thread': {
         const t = target();
-        send(t, formatThreadMessage({ from: 'orchestrator', text: parse(string, args.text), cited: cited(parse(contexts, args.context_message_ids)) }));
+        send(t, formatThreadMessage({ from: 'orchestrator', text: parse(string, args.text), cited: cited(parse(contexts, args.context_message_ids)), presence: presenceOf(t) }));
         return summary(t);
       }
       case 'read_thread': {

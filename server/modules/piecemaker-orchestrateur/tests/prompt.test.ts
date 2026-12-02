@@ -10,7 +10,7 @@ const memory = { text: '', revision: 0, updatedAt: null } satisfies Memory;
 const thread = { id: 'thr_test', title: 'Titre de test', ackThread: 'Accusé de test', instructions: 'Tâche de test' } as unknown as Thread;
 
 const preamble = () => formatPreamble({ state, memory, projectPath: '/dossier-test', sharedFolder: '/partage-test', recycled: false });
-const kickoff = () => formatThreadKickoff({ thread, key: 'cle-test', cited: [], sharedFolder: '/partage-test', projectInstructions: '' });
+const kickoff = () => formatThreadKickoff({ thread, key: 'cle-test', cited: [], sharedFolder: '/partage-test', projectInstructions: '', presence: 'présence de test' });
 
 test('L04-invite : les deux invites portent la règle de confidentialité et le résumé public', () => {
   for (const invite of [preamble(), kickoff()]) {

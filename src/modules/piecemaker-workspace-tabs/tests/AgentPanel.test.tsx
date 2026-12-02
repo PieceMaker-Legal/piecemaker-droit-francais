@@ -612,3 +612,17 @@ it('envoie l’état choisi d’un livrable et l’affiche après relecture', as
   await waitFor(() => expect((screen.getByRole('combobox', { name: 'État de Note fictive' }) as HTMLSelectElement).value).toBe('a_relire'));
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/deliverable', body: { project: PROJECT, id: 'livrable-fictif', state: 'a_relire' }, method: 'PUT' });
 });
+
+it('affiche la liste de progression d’un fil une seule fois, et un fil sans liste reste lisible', async () => {
+  calls.state = { ...state(), threads: [
+    { ...thread, id: 'f-liste', title: 'Préparer le bordereau', checklist: { text: 'Bordereau\n✓ Pièces classées\n✱ Pièce 2 à vérifier', at: '2026-01-01T11:00:00Z' } },
+    { ...thread, id: 'f-sans-liste', title: 'Relire le bail', state: 'review_ready' },
+  ] };
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  await screen.findByText('Préparer le bordereau');
+  const lists = document.querySelectorAll('[data-checklist]');
+  expect(lists).toHaveLength(1);
+  expect(lists[0].getAttribute('data-checklist')).toBe('f-liste');
+  expect(lists[0].textContent).toBe('Bordereau\n✓ Pièces classées\n✱ Pièce 2 à vérifier');
+  expect(screen.getByText('Relire le bail')).toBeTruthy();
+});

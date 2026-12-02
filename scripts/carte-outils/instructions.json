@@ -308,6 +308,13 @@
       "type": "herisson",
       "sub": "herisson.json",
       "col": 2
+    },
+    {
+      "id": "injection:fil-orchestrateur",
+      "label": "Consignes du fil",
+      "type": "injection",
+      "sub": "prompt.ts",
+      "col": 1
     }
   ],
   "liens": [
@@ -4765,6 +4772,56 @@
       "ancre": "Transmet un message du fil à l’orchestrateur par un événement"
     },
     {
+      "id": "mcp-fil--outil-update-progress-checklist",
+      "titre": "Outil update_progress_checklist : Mise à jour de la liste de progression",
+      "quand": "Quand un fil met à jour sa liste de progression visible.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "guillemet": "'",
+      "ancre": "Remplace la liste de progression visible du fil. Ses mises à jour ne publient aucun message."
+    },
+    {
+      "id": "mcp-fil--outil-rename-thread",
+      "titre": "Outil rename_thread : Renommage du fil",
+      "quand": "Quand un fil change son titre.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "guillemet": "'",
+      "ancre": "Renomme le fil."
+    },
+    {
+      "id": "mcp-fil--outil-set-thread-resolved",
+      "titre": "Outil set_thread_resolved : Résolution du fil par le fil",
+      "quand": "Quand un fil se marque terminé ou se remet en relecture.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "guillemet": "'",
+      "ancre": "Marque le fil comme terminé, ou le remet en relecture."
+    },
+    {
+      "id": "mcp-fil--outil-set-thread-reminder",
+      "titre": "Outil set_thread_reminder : Rappel programmé par le fil",
+      "quand": "Quand un fil programme ou annule son rappel.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "guillemet": "'",
+      "ancre": "Programme un rappel pour le fil, ou l’annule."
+    },
+    {
+      "id": "mcp-fil--outil-no-reply-needed",
+      "titre": "Outil no_reply_needed : Outil no_reply_needed : fin de tour silencieuse",
+      "quand": "Quand un fil termine son tour sans message au projet.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "guillemet": "'",
+      "ancre": "Termine le tour sans transmettre de réponse au projet. Une réponse ou un livrable déjà envoyé reste transmis."
+    },
+    {
       "id": "hook-mistral--refus-protection-piecemaker-par-defaut",
       "titre": "Refus : protection PieceMaker par défaut",
       "quand": "Quand un script de garde refuse un Read, Write, Edit ou Bash sans motif fourni.",
@@ -5113,6 +5170,96 @@
       "fichier": "server/piecemaker/vendor/piecemaker-plugin/scripts/verify-subagent.mjs",
       "guillemet": "'",
       "ancre": "Correct these errors or gaps before you give your report."
+    },
+    {
+      "id": "injection-fil--outils-checklist-fin",
+      "titre": "Consigne du fil : Outils de suivi, de nom, de résolution, de rappel et de silence",
+      "quand": "Au début de chaque tour de fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Also update_progress_checklist, rename_thread, set_thread_resolved, set_thread_reminder and no_reply_needed. They act on your own thread only."
+    },
+    {
+      "id": "injection-fil--checklist",
+      "titre": "Consigne du fil : Liste de progression",
+      "quand": "Au début de chaque tour de fil, pour un travail en plusieurs étapes.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Only the latest checklist stays. Its updates send no message."
+    },
+    {
+      "id": "injection-fil--checklist-propre",
+      "titre": "Consigne du fil : Étapes propres au fil",
+      "quand": "Au début de chaque tour de fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Your checklist holds only the steps you do yourself."
+    },
+    {
+      "id": "injection-fil--presence",
+      "titre": "Consigne du fil : Présence de l’avocat",
+      "quand": "À chaque relais du coordinateur et à chaque décision.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Presence: each coordinator relay and each decision states when the user last wrote"
+    },
+    {
+      "id": "injection-fil--80-mots",
+      "titre": "Consigne du fil : Réponses courtes après 30 minutes",
+      "quand": "Quand l’avocat n’a pas écrit depuis plus de 30 minutes.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "keep your replies under 80 words, unless the user asked a question."
+    },
+    {
+      "id": "injection-fil--deux-reponses",
+      "titre": "Consigne du fil : Deux réponses non demandées",
+      "quand": "Après deux réponses non demandées de suite.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "After two replies in a row that nobody asked for, report further progress only in the checklist."
+    },
+    {
+      "id": "injection-fil--rappel",
+      "titre": "Consigne du fil : Rappel de reprise",
+      "quand": "Quand un travail doit reprendre plus tard.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "For work to pick up later, set a reminder with set_thread_reminder (1 to 30 days)."
+    },
+    {
+      "id": "injection-fil--silence",
+      "titre": "Consigne du fil : Fin de tour silencieuse",
+      "quand": "Quand rien n’est dû au projet.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "When nothing is owed, end the turn with no_reply_needed"
+    },
+    {
+      "id": "injection-fil--resolution",
+      "titre": "Consigne du fil : Terminer ou rouvrir le fil",
+      "quand": "Quand le travail est achevé, ou quand un travail nouveau est demandé.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "When the work has ended and nothing is owed, set_thread_resolved with true."
     }
   ]
 }

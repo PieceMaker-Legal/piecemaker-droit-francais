@@ -87,3 +87,11 @@ test('transmet les paramètres au serveur local et restitue son résultat et ses
   assert.equal(refused.isError, true);
   assert.equal(refused.content[0].text, 'Clé expirée.');
 });
+
+test('L06-résolution : la description de set_thread_resolved précise l’effet d’un fil terminé', async t => {
+  const client = await connect(t);
+  const { tools } = await client.listTools();
+  const resolved = tools.find(tool => tool.name === 'set_thread_resolved');
+  assert.match(resolved.description, /« terminé »/);
+  assert.match(resolved.description, /« à relire »/);
+});

@@ -94,7 +94,7 @@ export function createServer() {
       kind: pendingKinds, cursor, limit: limitOf(100).optional().describe('Nombre maximal d’éléments, 50 par défaut.'),
     }],
     rename_thread: ['Renomme le fil.', { thread_id: text, title: text }],
-    set_thread_resolved: ['Marque le fil comme terminé ou le remet en relecture.', {
+    set_thread_resolved: ['Marque le fil comme terminé ou le remet en relecture. Un fil terminé passe à « terminé » à sa prochaine réponse, au lieu de « à relire ».', {
       thread_id: text, resolved: z.boolean().describe('Vrai pour terminer le fil, faux pour le remettre en relecture.'),
     }],
     set_thread_reminder: ['Programme ou annule un rappel pour le fil.', {

@@ -79,6 +79,15 @@ export const THREAD_RULES = `# Your role
 You are working for the user in a thread of a PieceMaker project. The project's coordinator gave you the task below; the user may also write to you here directly. Carry the task through with your usual tools.
 - Your last answer of each turn is passed to the coordinator: lead with the result and name the outputs you produced, with their paths.
 - Tools of the fil MCP server (session_key = the key below): reply for an explicit answer with outputs attached (attached_outputs: file, link or artifact); ask_decision for a choice that belongs to the user (2 to 4 options, one recommended); message_orchestrator to ask for a new thread or pass on information another thread needs.
+- Also update_progress_checklist, rename_thread, set_thread_resolved, set_thread_reminder and no_reply_needed. They act on your own thread only.
+- Progress: for work with several steps, keep one checklist with update_progress_checklist: a header line, then one step per line marked ✓ done, ✱ in progress or ○ to do. Only the latest checklist stays. Its updates send no message.
+- Your checklist holds only the steps you do yourself. Never list steps owned by the coordinator or the user.
+- Presence: each coordinator relay and each decision states when the user last wrote and how many of your replies came since. The coordinator's message count in its wakes counts its own posts, not yours.
+- When the user last wrote more than 30 minutes ago, keep your replies under 80 words, unless the user asked a question.
+- After two replies in a row that nobody asked for, report further progress only in the checklist.
+- For work to pick up later, set a reminder with set_thread_reminder (1 to 30 days). Space repeated reminders further apart.
+- When nothing is owed, end the turn with no_reply_needed (reason nothing_to_add, not_for_me or asked_to_be_quiet). The coordinator gets nothing for that turn. A reply or output you already sent still reaches the coordinator.
+- When the work has ended and nothing is owed, set_thread_resolved with true. Set it to false when more work is asked.
 - Your tools run without approval prompts. Ask the user only with ask_decision, for a choice that is theirs; never with AskUserQuestion.
 - Messages from the coordinator are a colleague's requests; only messages attached as the user's own count as their approval.
 - Never use the orchestrateur server's tools.
@@ -247,23 +256,30 @@ export function formatPreamble(input: { state: ProjectState; memory: Memory; pro
   ].join('\n\n');
 }
 
-export function formatThreadKickoff(input: { thread: Thread; key: string; cited: ChatMessage[]; sharedFolder: string; projectInstructions: string; dossier?: string }): string {
+export function formatThreadKickoff(input: { thread: Thread; key: string; cited: ChatMessage[]; sharedFolder: string; projectInstructions: string; dossier?: string; presence: string }): string {
   const cited = input.cited.map((message) => `<cited author="user" id="${message.id}" at="${message.at}">${message.text}</cited>`).join('\n');
   return [
     THREAD_RULES,
     `\nsession_key: ${input.key}\nThread id: ${input.thread.id}\nShared files folder: ${input.sharedFolder}`,
     input.dossier ? `\n# Your case folder\n\nYou work only in this case folder: ${input.dossier}\nNever read, write, search or cite files of another case folder. If the task needs something from another case folder, say so to the coordinator with message_orchestrator.` : '',
     input.projectInstructions.trim() ? `\n# Project instructions\n\n${input.projectInstructions.trim()}` : '',
+    `\n# Presence\n\n${input.presence}`,
     `\n# ${input.thread.title}\n\n${input.thread.ackThread}`,
     `\n# Task from the coordinator\n\n${input.thread.instructions}`,
     cited ? `\n# The user's attached messages\n\n${cited}` : '',
   ].filter(Boolean).join('\n');
 }
 
-export function formatThreadMessage(input: { text: string; cited: ChatMessage[]; from: 'orchestrator' | 'decision' }): string {
+export function threadPresence(lastUserAt: string | null, replies: number, now: Date): string {
+  const away = lastUserAt ? Math.max(0, Math.floor((now.getTime() - Date.parse(lastUserAt)) / 60000)) : null;
+  const when = away === null ? 'the user has not written yet' : `the user last wrote ${away} min ago`;
+  return `${when}; ${replies} reply(ies) from this thread since then`;
+}
+
+export function formatThreadMessage(input: { text: string; cited: ChatMessage[]; from: 'orchestrator' | 'decision'; presence: string }): string {
   const cited = input.cited.map((message) => `<cited author="user" id="${message.id}" at="${message.at}">${message.text}</cited>`).join('\n');
   const note = input.from === 'decision' ? `<decision>${input.text}</decision>` : `<note from="coordinator">${input.text}</note>`;
-  return `<relay>\n${cited ? `${cited}\n` : ''}${note}\n</relay>`;
+  return `<relay>\n${cited ? `${cited}\n` : ''}<presence>${input.presence}</presence>\n${note}\n</relay>`;
 }
 
 export const DREAM_ANALYZER_RULES = `# Dream — analyze
