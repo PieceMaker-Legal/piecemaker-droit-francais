@@ -40,13 +40,13 @@ test('déclare Légifrance, retire piecemaker, conserve les entrées tierces', (
   assert.equal(codex.mcp_servers.legifrance.default_tools_approval_mode, 'approve');
   assert.equal(codex.mcp_servers.exemple.default_tools_approval_mode, undefined);
   const vibe = TOML.parse(fs.readFileSync(path.join(folder, '.vibe', 'config.toml'), 'utf8'));
-  assert.deepEqual(vibe.mcp_servers.map((server: { name: string }) => server.name).sort(), ['artifacts', 'exemple', 'features', 'fil', 'legifrance', 'orchestrateur']);
+  assert.deepEqual(vibe.mcp_servers.map((server: { name: string }) => server.name).sort(), ['artifacts', 'exemple', 'features', 'fil', 'legifrance']);
   const mcpJson = JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8'));
   assert.equal(mcpJson.mcpServers.piecemaker, undefined);
   assert.match(mcpJson.mcpServers.legifrance.args[0], /vendor[\\/]mcp[\\/]legifrance[\\/]server\.mjs$/);
   assert.equal(fs.existsSync(mcpJson.mcpServers.features.args[0]), true);
   assert.equal(codex.mcp_servers.features.default_tools_approval_mode, 'approve');
-  for (const name of ['artifacts', 'orchestrateur', 'fil']) {
+  for (const name of ['artifacts', 'fil']) {
     const entry = mcpJson.mcpServers[name].args[0];
     assert.equal(path.basename(path.dirname(entry)), name);
     assert.equal(fs.existsSync(entry), true);
@@ -105,15 +105,40 @@ test('les serveurs MCP visent le port du serveur qui les déclare', () => {
     declarePieceMakerServer(folder);
     const mcpJson = JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8'));
     const codex = TOML.parse(fs.readFileSync(path.join(folder, '.codex', 'config.toml'), 'utf8'));
-    for (const name of ['orchestrateur', 'fil']) {
-      assert.equal(mcpJson.mcpServers[name].env.PIECEMAKER_APP_PORT, '3999');
-      assert.equal(codex.mcp_servers[name].env.PIECEMAKER_APP_PORT, '3999');
-    }
+    assert.equal(mcpJson.mcpServers.fil.env.PIECEMAKER_APP_PORT, '3999');
+    assert.equal(codex.mcp_servers.fil.env.PIECEMAKER_APP_PORT, '3999');
     process.env.SERVER_PORT = '3998';
     declarePieceMakerServer(folder);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')).mcpServers.orchestrateur.env.PIECEMAKER_APP_PORT, '3998');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')).mcpServers.fil.env.PIECEMAKER_APP_PORT, '3998');
   } finally {
     if (previous === undefined) delete process.env.SERVER_PORT;
     else process.env.SERVER_PORT = previous;
   }
+});
+
+test('retire les anciennes déclarations du MCP orchestrateur du dossier', (context) => {
+  const folder = temporaryFolder();
+  context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const files = {
+    '.mcp.json': JSON.stringify({ mcpServers: { orchestrateur: {}, exemple: { command: 'exemple-mcp' } } }),
+    '.cursor/mcp.json': JSON.stringify({ mcpServers: { orchestrateur: {} } }),
+    'opencode.json': JSON.stringify({ mcp: { orchestrateur: {} } }),
+    '.codex/config.toml': '[mcp_servers.orchestrateur]\ncommand = "node"\n',
+    '.grok/config.toml': '[mcp_servers.orchestrateur]\ncommand = "node"\n',
+    '.vibe/config.toml': '[[mcp_servers]]\nname = "orchestrateur"\ncommand = "node"\n',
+  };
+  for (const [file, content] of Object.entries(files)) {
+    const target = path.join(folder, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
+
+  declarePieceMakerServer(folder);
+
+  for (const file of Object.keys(files)) {
+    const content = fs.readFileSync(path.join(folder, file), 'utf8');
+    assert.doesNotMatch(content, /"orchestrateur"|\[mcp_servers\.orchestrateur\]/);
+    assert.match(content, /fil/);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')).mcpServers.exemple.command, 'exemple-mcp');
 });

@@ -112,3 +112,18 @@ test('an SDK write to a registered feature file returns its verifier report', { 
   assert.match(report, /pm suivi_dossiers verifier --suivi appel-suivi.json --dossier /);
   assert.equal(await toolbox.tools.get('Write')!.execute({ file_path: 'notes.md', content: 'Notes fictives.' }), 'Fichier enregistré.');
 });
+
+test('le SDK Mistral découvre le MCP orchestrateur uniquement pour le coordinateur', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'mistral-mcp-agent-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  t.mock.method(providerSkillsService, 'listProviderSkills', async () => []);
+
+  for (const coordinator of [true, false]) {
+    const toolbox = await createMistralTools(home, [], AbortSignal.timeout(20000), home, coordinator);
+    try {
+      assert.equal(toolbox.tools.has('mcp__orchestrateur__post_message'), coordinator);
+    } finally {
+      await toolbox.close();
+    }
+  }
+});

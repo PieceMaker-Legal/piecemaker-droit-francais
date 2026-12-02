@@ -13,10 +13,11 @@ import type { Tool } from '@mistralai/mistralai/models/components';
 import { providerSkillsService } from '@/modules/providers/index.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
+import { vendorMcpServer } from '../mcp-declaration.js';
 import { readJson, readToml } from '../library/provider-connectors.js';
 import { normalizeProviderConnector } from '../library/connector-installation.js';
 
-export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir()) {
+export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir(), coordinator = false) {
   const clients: Client[] = [];
   const tools = new Map<string, { name: string; definition: Tool; readOnly: boolean; execute(input: Record<string, unknown>): Promise<string> }>();
   const failures: string[] = [];
@@ -142,6 +143,7 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
   for (const [name, server] of Object.entries(readJson(path.join(cwd, '.mcp.json')).mcpServers ?? {})) {
     if (!configs.has(name) && server && typeof server === 'object') configs.set(name, server as Record<string, unknown>);
   }
+  if (coordinator) configs.set('orchestrateur', vendorMcpServer('orchestrateur'));
   const settings = { ...readJson(path.join(cwd, '.claude', 'settings.json')), ...readJson(path.join(cwd, '.claude', 'settings.local.json')) };
   const disabledServers = new Set(Array.isArray(settings.disabledMcpServers) ? settings.disabledMcpServers : []);
   try {

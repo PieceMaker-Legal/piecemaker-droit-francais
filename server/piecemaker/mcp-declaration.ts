@@ -4,13 +4,13 @@ import path from 'node:path';
 
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
-import { normalizeProviderConnector, opencodeConfigPath, prepareConnectorInstallation, type LibraryConnectorConfig } from './library/connector-installation.js';
+import { normalizeProviderConnector, opencodeConfigPath, prepareConnectorInstallation } from './library/connector-installation.js';
 import { readJson, readToml } from './library/provider-connectors.js';
 
-function vendorMcpServer(name: string): LibraryConnectorConfig {
+export function vendorMcpServer(name: string) {
   const applicationRoot = findApplicationRoot(getModuleDirectory(import.meta.url));
   return {
-    transport: 'stdio',
+    transport: 'stdio' as const,
     command: 'node',
     args: [path.join(applicationRoot, 'server', 'piecemaker', 'vendor', 'mcp', name, 'server.mjs')],
     ...(serverPort() ? { env: { PIECEMAKER_APP_PORT: serverPort() } } : {}),
@@ -29,17 +29,16 @@ const BUNDLED_SERVERS = [
   { name: 'legifrance', skipClaude: false },
   { name: 'features', skipClaude: false },
   { name: 'artifacts', skipClaude: false },
-  { name: 'orchestrateur', skipClaude: false },
   { name: 'fil', skipClaude: false },
 ] as const;
 
-const RETIRED_SERVERS = ['piecemaker'] as const;
+const RETIRED_SERVERS = ['piecemaker', 'orchestrateur'] as const;
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-function matches(raw: unknown, expected: LibraryConnectorConfig): boolean {
+function matches(raw: unknown, expected: ReturnType<typeof vendorMcpServer>): boolean {
   const found = normalizeProviderConnector(raw);
   return found?.transport === 'stdio'
     && found.command === expected.command
@@ -47,7 +46,7 @@ function matches(raw: unknown, expected: LibraryConnectorConfig): boolean {
     && JSON.stringify(found.env ?? {}) === JSON.stringify(expected.env ?? {});
 }
 
-function isDeclared(workspace: string, name: string, expected: LibraryConnectorConfig, skipClaude: boolean): boolean {
+function isDeclared(workspace: string, name: string, expected: ReturnType<typeof vendorMcpServer>, skipClaude: boolean): boolean {
   const vibeServers = readToml(path.join(workspace, '.vibe', 'config.toml')).mcp_servers;
   const found = [
     record(record(readToml(path.join(workspace, '.codex', 'config.toml'))).mcp_servers)[name],

@@ -19,7 +19,7 @@ L'interface est intégrée directement aux composants CloudCLI (choix explicite 
 | `server/piecemaker/vendor/mcp/orchestrateur/server.mjs` | MCP des outils de l'orchestrateur. |
 | `server/piecemaker/vendor/mcp/fil/server.mjs` | MCP des outils d'un fil. |
 | `server/piecemaker/vendor/mcp/orchestrateur/client.mjs` | Client commun : appelle `POST /api/piecemaker/local/orchestrateur/call` sur la boucle locale (découverte du port comme `vendor/installer/lib/conversion-client.mjs`). |
-| `server/piecemaker/mcp-declaration.ts` | `orchestrateur` et `fil` ajoutés à `BUNDLED_SERVERS`. |
+| `server/piecemaker/mcp-declaration.ts` | Déclare `fil` dans le projet et retire les anciennes déclarations partagées d’`orchestrateur`. |
 | `server/piecemaker/orchestrator-runtime.ts` | Enregistre les messages du compositeur et sert les pages d’historique du chat depuis l’état du dossier. |
 | `src/modules/sidebar/SidebarCentralAgentButton.tsx` | Bouton « PieceMaker Agent central » en tête de la liste des dossiers (`SidebarProjectList`, qui retire de la liste le dossier propre de l'agent central) : `POST /central/session` puis sélection de la session. |
 | `src/modules/piecemaker-workspace-tabs/agent/useCentralAgent.ts` | `GET /central` une fois par page : chemin, projet et session de l'agent central. |
@@ -83,6 +83,8 @@ Par dossier, dans `<dossier>/.piecemaker/orchestrateur/` :
 Au redémarrage du serveur : un fil `working` ou `blocked` repasse `failed` avec l'erreur « Interrompu : serveur redémarré » (puis relance automatique, voir plus bas) ; `orchestrator.running` repasse à faux et les événements en attente sont conservés.
 
 ## Sessions
+
+Le MCP `orchestrateur` est disponible pendant les tours privés du coordinateur PieceMaker Agent, dans les dossiers et dans l’agent central. Le compositeur du volet Agent transmet les messages à ce coordinateur. Le chat ordinaire, les fils, la recherche rapide et Dream ne reçoivent pas ce MCP.
 
 - **Chat du dossier.** Le bouton et les routes de session renvoient toujours `chatSessionId`. La migration conserve l’identifiant précédent. Le coordinateur utilise le modèle du compositeur dans une session privée distincte, désignée par `sessionId`.
 - **Recyclage.** Le serveur remplace la session privée après un échec, un changement de fournisseur, `settings.recycleAfter` tours ou un contexte supérieur à 70 %. Le premier tour privé reçoit les règles et un récapitulatif du dossier. Le tour suivant reçoit les événements en attente.

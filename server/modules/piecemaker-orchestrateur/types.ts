@@ -228,6 +228,7 @@ export type PermissionRequest = { requestId: string; toolName: string; input: un
 export type TurnResult = { started: boolean; error: string | null; reason?: 'quota' | 'aborted' | 'error'; usage?: TurnUsage };
 
 export type TurnOptions = {
+  orchestratorMcp?: true;
   attachments?: ChatAttachmentDescriptor[];
   provider: RunnableProvider;
   model: string;

@@ -39,6 +39,7 @@ import { installLegalCodeHarness } from './legal-code/legal-code-harness.js';
 import { openLibrary, installLibraryRuntime, installLibrarySkillVisibility } from './library/index.js';
 import { applyWorkspaceSkillVisibility } from './library/skill-visibility.js';
 import { createKnowledgeBackend } from './knowledge/index.js';
+import { installOrchestratorMcp, orchestratorMcp } from './orchestrator-mcp.js';
 import { declarePieceMakerServer } from './mcp-declaration.js';
 import { declareBundledSkills } from './skill-declaration.js';
 import { installPmCommand } from './pm-command.js';
@@ -287,7 +288,11 @@ const orchestrator = createOrchestratorService({
     const before = provider !== 'mistral' && nativeBefore ? await indexedTranscript(sessionId, provider).catch(() => null) : null;
     const result = await runDetachedChatTurn({
       sessionId, userId, content, displayContent: wakeDisplay(content) ?? undefined,
-      options: { ...orchestratorTurnOptions(userId, options), attachments: options.attachments, model: options.model, effort: options.effort, piecemakerOrchestrator: true },
+      options: {
+        ...orchestratorTurnOptions(userId, options),
+        attachments: options.attachments, model: options.model, effort: options.effort, piecemakerOrchestrator: true,
+        ...(options.orchestratorMcp ? { [orchestratorMcp]: true } : {}),
+      },
     }, { runtime: providerRuntimeService });
     const events = result.started ? chatRunRegistry.getRun(sessionId)?.events ?? [] : [];
     const turn = resolveOrchestratorTurnResult(result, events);
@@ -352,6 +357,8 @@ for (const { project_path: projectPath } of suivi.projects()) etapes.invalider(p
 installCodexPlanRuntime(providerRuntimeService);
 installCodexEventsRuntime(providerRuntimeService, sessionsService);
 const hermes = installHermesPieceMaker(providerRuntimeService, applicationRoot);
+installOrchestratorMcp(providerRegistry.resolveProvider('claude'));
+installOrchestratorMcp(providerRegistry.resolveProvider('codex'));
 installMistralSdk(providerRegistry.resolveProvider('mistral'), piecemakerHome());
 installMistralTokenUsage(providerTokenUsageService, sessionId => sessionsDb.getSessionById(sessionId), createMistralHistory(piecemakerHome()));
 installChatCitationHarness({ runtime: providerRuntimeService, sessions: sessionsService, store: citations, ensureProxy, folderHistory, pieceTitle: createPieceTitleResolver(getConnection) });

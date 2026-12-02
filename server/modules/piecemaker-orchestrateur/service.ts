@@ -294,6 +294,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
       const result = await runTurn('coordinator', orch.sessionId, content, {
+        orchestratorMcp: true,
         attachments: userMessages.flatMap(row => row.uploads ?? []),
         provider: p, model, effort: null, permissionMode: 'default',
         allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__orchestrateur', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
