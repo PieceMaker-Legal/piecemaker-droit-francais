@@ -16,8 +16,10 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 const pmGet = vi.fn();
 const pmPost = vi.fn();
 vi.mock('@/piecemaker/dossier/api', () => ({ pmGet: (...args: unknown[]) => pmGet(...args), pmPost: (...args: unknown[]) => pmPost(...args) }));
+const examplePlugins = [{ name: 'example', displayName: 'Exemple', icon: 'icon.svg', enabled: true }];
+let mockPlugins = examplePlugins;
 vi.mock('@/modules/plugins', () => ({
-  usePlugins: () => ({ plugins: [{ name: 'example', displayName: 'Exemple', icon: 'icon.svg', enabled: true }] }),
+  usePlugins: () => ({ plugins: mockPlugins }),
   PluginIcon: () => <svg />,
 }));
 
@@ -26,6 +28,7 @@ let resize: () => void;
 
 beforeEach(() => {
   width = 400;
+  mockPlugins = examplePlugins;
   refreshApplication.mockReset().mockResolvedValue(undefined);
   pmGet.mockResolvedValue({ active: false });
   pmPost.mockImplementation((_path: string, body: { enabled: boolean }) => Promise.resolve({ active: body.enabled }));
@@ -56,6 +59,16 @@ it('affiche uniquement les icônes et révèle leur nom au survol', async () => 
   expect(files.getAttribute('aria-selected')).toBe('true');
   fireEvent.mouseEnter(files.parentElement!);
   expect(await screen.findByText('tabs.files')).toBeTruthy();
+});
+
+it('ordonne Chat, Fichiers, Dossier et Analyse Tabulaire en tête, puis le reste dans son ordre', () => {
+  const plugin = (name: string) => ({ name, displayName: name, icon: 'icon.svg', enabled: true });
+  mockPlugins = ['piecemaker-library', 'piecemaker-artifacts', 'piecemaker-tabular-review', 'piecemaker-echeances', 'piecemaker-dossier'].map(plugin);
+  width = 1000;
+  render(<WorkspaceIconTabs activeTab="chat" setActiveTab={vi.fn()} shouldShowTasksTab shouldShowBrowserTab />);
+  expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual([
+    'tabs.chat', 'tabs.files', 'piecemaker-dossier', 'piecemaker-tabular-review', 'piecemaker-artifacts', 'piecemaker-echeances', 'piecemaker-library',
+  ]);
 });
 
 it('place le surplus dans le menu et conserve l’onglet actif visible après redimensionnement', () => {

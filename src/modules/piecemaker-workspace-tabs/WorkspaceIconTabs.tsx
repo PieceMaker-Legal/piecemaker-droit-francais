@@ -18,6 +18,8 @@ type WorkspaceIconTabsProps = {
   shouldShowBrowserTab: boolean;
 };
 
+const FIRST_PLUGINS = ['piecemaker-dossier', 'piecemaker-tabular-review'];
+
 function pluginMenuIcon(plugin: { name: string; icon: string }) {
   const PluginMenuIcon = ({ className }: { className?: string }) => (
     <PluginIcon pluginName={plugin.name} iconFile={plugin.icon} className={cn(className, 'flex items-center justify-center [&>svg]:h-full [&>svg]:w-full')} />
@@ -42,7 +44,8 @@ export function WorkspaceIconTabs({ activeTab, setActiveTab }: WorkspaceIconTabs
   const tabs = [
     { id: 'chat' as AppTab, label: t('tabs.chat'), icon: MessageSquare },
     { id: 'files' as AppTab, label: t('tabs.files'), icon: Folder },
-    ...plugins.filter((plugin) => plugin.enabled && plugin.name !== 'piecemaker-library').map(pluginTab),
+    ...FIRST_PLUGINS.flatMap((name) => plugins.filter((plugin) => plugin.enabled && plugin.name === name)).map(pluginTab),
+    ...plugins.filter((plugin) => plugin.enabled && ![...FIRST_PLUGINS, 'piecemaker-library'].includes(plugin.name)).map(pluginTab),
     ...plugins.filter((plugin) => plugin.enabled && plugin.name === 'piecemaker-library').map(pluginTab),
   ];
 
