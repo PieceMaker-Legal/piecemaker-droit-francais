@@ -8,6 +8,7 @@ export const replyFields = {
   text,
   attached_outputs: z.array(z.object({
     kind: z.enum(['file', 'artifact', 'link']), ref: text.describe('Chemin du fichier, référence de l’artifact ou URL du lien.'), title: text.optional(),
+    version: text.optional().describe('Version ou empreinte du contenu. Une valeur différente de la version enregistrée renvoie le livrable à relire.'),
   })).optional().describe('Fichiers, artifacts ou liens joints au message.'),
 };
 

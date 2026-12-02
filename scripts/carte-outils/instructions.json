@@ -4632,6 +4632,16 @@
       "ancre": "État du livrable. Seul l’avocat peut le valider."
     },
     {
+      "id": "mcp-orchestrateur--parametre-version-de-update-deliverable",
+      "titre": "Paramètre version de update_deliverable",
+      "quand": "Quand l'orchestrateur crée ou met à jour un livrable.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "guillemet": "'",
+      "ancre": "Version ou empreinte du contenu. Une valeur différente de la version enregistrée renvoie le livrable à relire."
+    },
+    {
       "id": "mcp-orchestrateur--parametre-chose-de-close-decision",
       "titre": "Paramètre chose de close_decision",
       "quand": "Quand l'orchestrateur ferme une décision.",
@@ -4710,6 +4720,16 @@
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
       "guillemet": "'",
       "ancre": "Chemin du fichier, référence de l’artifact ou URL du lien."
+    },
+    {
+      "id": "mcp-orchestrateur--parametre-version-des-pieces-jointes-replyfields",
+      "titre": "Paramètre version des pièces jointes (replyFields)",
+      "quand": "Quand un message publié joint un fichier ou un artifact dont la version change.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
+      "guillemet": "'",
+      "ancre": "Version ou empreinte du contenu. Une valeur différente de la version enregistrée renvoie le livrable à relire."
     },
     {
       "id": "mcp-orchestrateur--parametre-options-decisionfields",

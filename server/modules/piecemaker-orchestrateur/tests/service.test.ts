@@ -419,6 +419,24 @@ test('L05-validation : un nouveau tour garde identifiant, état et fil ; une pi�
   assert.deepEqual(s.deliverables.map(d => [d.id, d.threadId, d.state, d.version]), [[row.id, a.id, 'a_relire', 'v2']]);
 });
 
+test('L05-version : une autre version renvoie à relire ; la même version ou une pièce identique garde la validation', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const a = await f.start('Version fictive');
+  await f.service.call(f.root, a.key, 'reply', { text: 'Note', attached_outputs: [{ kind: 'file', ref: 'note-fictive.md', version: 'v1' }] });
+  const [row] = (await f.state()).deliverables;
+  f.service.updateDeliverable(f.root, row.id, 'valide');
+  await f.call('update_deliverable', { deliverable_id: row.id, version: 'v1' });
+  await f.call('update_deliverable', { deliverable_id: row.id, title: 'Titre fictif' });
+  assert.deepEqual((await f.state()).deliverables.map(d => [d.state, d.version]), [['valide', 'v1']]);
+  await f.call('update_deliverable', { deliverable_id: row.id, version: 'v2' });
+  assert.deepEqual((await f.state()).deliverables.map(d => [d.id, d.state, d.version]), [[row.id, 'a_relire', 'v2']]);
+  f.service.updateDeliverable(f.root, row.id, 'valide');
+  await f.service.call(f.root, a.key, 'reply', { text: 'Même pièce', attached_outputs: [{ kind: 'file', ref: 'note-fictive.md', version: 'v2' }] });
+  assert.deepEqual((await f.state()).deliverables.map(d => [d.id, d.state, d.version]), [[row.id, 'valide', 'v2']]);
+});
+
 test('L05-normalisation : une même pièce écrite avec ./ ou // reste une seule ligne', async ctx => {
   const f = fixture(ctx);
   f.user('Commence');

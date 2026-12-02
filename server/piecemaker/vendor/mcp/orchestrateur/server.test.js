@@ -95,3 +95,45 @@ test('L06-résolution : la description de set_thread_resolved précise l’effet
   assert.match(resolved.description, /« terminé »/);
   assert.match(resolved.description, /« à relire »/);
 });
+
+test('L05-version : la version d’un livrable atteint le serveur local par update_deliverable et par une pièce jointe', async t => {
+  const client = await connect(t);
+  const { tools } = await client.listTools();
+  const properties = name => tools.find(tool => tool.name === name).inputSchema.properties;
+  assert.match(properties('update_deliverable').version.description, /à relire/);
+  assert.ok(properties('post_message').attached_outputs.items.properties.version);
+  const port = '32002';
+  const previous = process.env.PIECEMAKER_APP_PORT;
+  process.env.PIECEMAKER_APP_PORT = port;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PIECEMAKER_APP_PORT;
+    else process.env.PIECEMAKER_APP_PORT = previous;
+  });
+  const { MockAgent, getGlobalDispatcher, setGlobalDispatcher } = require('undici');
+  const previousDispatcher = getGlobalDispatcher();
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  t.after(async () => {
+    setGlobalDispatcher(previousDispatcher);
+    await agent.close();
+  });
+  const local = agent.get(`http://127.0.0.1:${port}`);
+  const forwarded = (tool, args) => ({
+    path: '/api/piecemaker/local/orchestrateur/call',
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: body => {
+      assert.deepEqual(JSON.parse(body), { root: process.cwd(), session_key: 'cle-exemple', tool, args });
+      return true;
+    },
+  });
+  const deliverable = { ref: 'exemple.md', version: 'v2' };
+  local.intercept(forwarded('update_deliverable', deliverable)).reply(200, { id: 'liv_exemple' });
+  const updated = await client.callTool({ name: 'update_deliverable', arguments: { session_key: 'cle-exemple', ...deliverable } });
+  assert.ok(!updated.isError, updated.content[0].text);
+  const attached = { kind: 'file', ref: 'exemple.md', version: 'v2' };
+  local.intercept(forwarded('post_message', { text: 'Exemple', attached_outputs: [attached] })).reply(200, { message_id: 'msg_exemple' });
+  const posted = await client.callTool({ name: 'post_message', arguments: { session_key: 'cle-exemple', text: 'Exemple', attached_outputs: [attached] } });
+  assert.ok(!posted.isError, posted.content[0].text);
+});

@@ -151,6 +151,7 @@ export function createServer() {
       kind: z.enum(['document', 'piece', 'artifact']).optional(),
       ref: optionalText.describe('Chemin relatif au dossier ou référence de l’artifact. Obligatoire à la création.'),
       title: optionalText,
+      version: optionalText.describe('Version ou empreinte du contenu. Une valeur différente de la version enregistrée renvoie le livrable à relire.'),
       state: z.enum(['brouillon', 'a_relire']).optional().describe('État du livrable. Seul l’avocat peut le valider.'),
       thread_id: optionalText,
     }],
