@@ -38,6 +38,15 @@ test('La route locale transmet les paramètres et renvoie le résultat du servic
   assert.deepEqual(call.mock.calls[0].arguments, [root, payload.session_key, payload.tool, payload.args]);
 });
 
+test('La route des réglages transmet le retour au modèle par défaut', async () => {
+  const updateSettings = mock.fn((_root: string, settings: unknown) => settings);
+  const service = { updateSettings, isCentral: () => false } as unknown as Parameters<typeof createOrchestratorRouter>[0];
+  const router = createOrchestratorRouter(service, { getProjectPaths: () => [{ project_id: 'p1', project_path: root }] });
+  const body = { project: root, orchestratorModel: '' };
+  assert.deepEqual(await request(router, 'PUT', '/settings', body), { status: 200, value: { orchestratorModel: '' } });
+  assert.deepEqual(updateSettings.mock.calls[0].arguments, [root, { orchestratorModel: '' }]);
+});
+
 test('Un projet inconnu est refusé et le service reçoit seulement le message du projet connu', async () => {
   const postUserMessage = mock.fn(() => { throw Object.assign(new Error('Message refusé'), { code: 400 }); });
   const service = { postUserMessage, isCentral: () => false } as unknown as Parameters<typeof createOrchestratorRouter>[0];

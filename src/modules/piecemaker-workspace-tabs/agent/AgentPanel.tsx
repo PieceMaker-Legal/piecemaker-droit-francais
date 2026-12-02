@@ -12,7 +12,7 @@ import { CaseFolders, CaseGoals } from '@/modules/piecemaker-workspace-tabs/agen
 import { Library } from '@/modules/piecemaker-workspace-tabs/agent/Library';
 import { Section } from '@/modules/piecemaker-workspace-tabs/agent/AgentSection';
 import { age, bytes, DELIVERABLE_LABELS, PROVIDER_LABELS, THREAD_STATE_COLORS, THREAD_STATE_LABELS } from '@/modules/piecemaker-workspace-tabs/agent/agentFormat';
-import { ProjectArtifactDialog } from '@/modules/piecemaker-artifacts';
+import { ProjectArtifactDialog, ProjectCustomView } from '@/modules/piecemaker-artifacts';
 import { useSubagent } from '@/modules/piecemaker-workspace-tabs/agent/subagent';
 import { useAgentState } from '@/modules/piecemaker-workspace-tabs/agent/useAgentState';
 import type { AgentActions } from '@/modules/piecemaker-workspace-tabs/agent/useAgentState';
@@ -20,15 +20,14 @@ import type { AgentActions } from '@/modules/piecemaker-workspace-tabs/agent/use
 const ThreadConversation = lazy(() => import('@/modules/piecemaker-workspace-tabs/agent/ThreadConversation'));
 const threadLoading = <p role="status" className="p-4 text-sm">Chargement de la session…</p>;
 
-type AgentPanelTab = 'threads' | 'context' | 'settings' | 'scheduled' | 'library';
+type AgentPanelTab = 'threads' | 'context' | 'settings' | 'scheduled' | 'library' | 'custom';
 type SettingsTab = 'general' | 'instructions' | 'dream' | 'brain' | 'folders';
 const SETTINGS_TABS: Array<[SettingsTab, string]> = [['general', 'Général'], ['instructions', 'Instructions'], ['dream', 'Dream'], ['brain', 'Brain'], ['folders', 'Dossiers actifs']];
 
-const TABS: Array<[AgentPanelTab, string, string]> = [['threads', 'Fils', 'Fils de discussion'], ['context', 'Contexte', 'Contexte'], ['scheduled', 'Planifiées', 'Tâches planifiées']];
+const TABS: Array<[AgentPanelTab, string, string]> = [['threads', 'Fils', 'Fils de discussion'], ['context', 'Contexte', 'Contexte'], ['scheduled', 'Planifiées', 'Tâches planifiées'], ['custom', 'Vue personnalisée', 'Vue personnalisée']];
 /** La Library (Legal-OKF, clients et projets des dossiers) n'existe qu'au niveau de l'agent central. */
 const CENTRAL_TABS: Array<[AgentPanelTab, string, string]> = [...TABS, ['library', 'Library', 'Library : templates, guidelines, projets et clients']];
 const PROVIDERS: AgentProvider[] = ['claude', 'codex', 'mistral'];
-const VIEW_KEY = 'pm-agent-view';
 const inputClass = 'w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-ring';
 const buttonClass = 'rounded-lg bg-muted px-3 py-1.5 text-sm text-foreground hover:bg-accent disabled:opacity-40';
 
@@ -145,13 +144,16 @@ function Context({ state, act, projectPath, onTab, onOpenArtifact }: { state: Ag
 function Instructions({ state, act }: { state: AgentState; act: AgentActions }) {
   const [instructions, setInstructions] = useState(state.settings.instructions);
   const [memory, setMemory] = useState(state.memory.text);
-  useEffect(() => setInstructions(state.settings.instructions), [state.settings.instructions]);
+  const editingInstructions = useRef(false);
+  useEffect(() => {
+    if (!editingInstructions.current) setInstructions(state.settings.instructions);
+  }, [state.settings.instructions]);
   useEffect(() => setMemory(state.memory.text), [state.memory.revision, state.memory.text]);
   return <div className="space-y-6 overflow-y-auto px-5 py-4">
     <label className="block">
       <span className="text-sm text-foreground">Instructions du projet</span>
-      <span className="mt-1 block text-xs text-muted-foreground">Consignes permanentes données à l’agent au début de chaque conversation.</span>
-      <textarea rows={10} value={instructions} onChange={(event) => setInstructions(event.target.value)} className={`${inputClass} mt-2`} placeholder="Aucune pour l’instant" />
+      <span className="mt-1 block text-xs text-muted-foreground">Les nouvelles consignes prennent effet dans les nouvelles sessions, au premier tour après recyclage et dans les nouveaux fils.</span>
+      <textarea rows={10} value={instructions} onFocus={() => { editingInstructions.current = true; }} onBlur={() => { editingInstructions.current = false; }} onChange={(event) => setInstructions(event.target.value)} className={`${inputClass} mt-2`} placeholder="Aucune pour l’instant" />
     </label>
     <button type="button" className={buttonClass} disabled={instructions === state.settings.instructions} onClick={() => void act('settings', { instructions }, 'PUT')}>Enregistrer les instructions</button>
     <label className="block">
@@ -185,9 +187,39 @@ function Brain({ projectPath }: { projectPath: string }) {
   </fieldset>;
 }
 
+function PositiveIntegerSetting({ label, value, onSave }: { label: string; value: number; onSave: (value: number) => Promise<unknown> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const focused = useRef(false);
+  const savedValue = useRef(value);
+  useEffect(() => {
+    savedValue.current = value;
+    if (!focused.current && input.current) input.current.value = String(value);
+  }, [value]);
+  const save = () => {
+    focused.current = false;
+    const next = Number(input.current?.value);
+    if (!Number.isInteger(next) || next < 1) {
+      if (input.current) input.current.value = String(savedValue.current);
+      return;
+    }
+    if (next === savedValue.current) {
+      if (input.current) input.current.value = String(next);
+      return;
+    }
+    void onSave(next).then(result => {
+      if (result === null && input.current) input.current.value = String(savedValue.current);
+    });
+  };
+  return <label className="block text-muted-foreground">{label}<input ref={input} type="number" min={1} step={1} className={`${inputClass} mt-1`} defaultValue={value}
+    onFocus={() => { focused.current = true; }} onBlur={save} /></label>;
+}
+
 function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
   const settings = state.settings;
   const connected = new Set(state.providers.filter((provider) => provider.authenticated).map((provider) => provider.provider));
+  const effectiveProvider = settings.orchestratorProvider === 'auto'
+    ? state.orchestrator.provider ?? PROVIDERS.find((provider) => connected.has(provider))
+    : settings.orchestratorProvider;
   const [folder, setFolder] = useState('');
   const save = (patch: Partial<AgentSettings>) => void act('settings', patch, 'PUT');
   const providerOptions = ['auto', ...PROVIDERS].map((value) => <option key={value} value={value} disabled={value !== 'auto' && !connected.has(value as AgentProvider)}>
@@ -196,8 +228,8 @@ function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
     <fieldset className="space-y-2">
       <legend className="text-[15px] text-foreground">Agent</legend>
       <label className="block text-muted-foreground">Fournisseur<select className={`${inputClass} mt-1`} value={settings.orchestratorProvider} onChange={(event) => save({ orchestratorProvider: event.target.value as AgentSettings['orchestratorProvider'], orchestratorModel: '' })}>{providerOptions}</select></label>
-      <label className="block text-muted-foreground">Modèle<ModelSelect className={`${inputClass} mt-1`} providers={settings.orchestratorProvider === 'auto' ? PROVIDERS.filter((provider) => connected.has(provider)) : [settings.orchestratorProvider]} value={settings.orchestratorModel} onChange={(model) => save({ orchestratorModel: model })} /></label>
-      <label className="block text-muted-foreground">Recycler la conversation après (tours)<input type="number" min={1} className={`${inputClass} mt-1`} defaultValue={settings.recycleAfter} onBlur={(event) => Number(event.target.value) > 0 && save({ recycleAfter: Number(event.target.value) })} /></label>
+      <label className="block text-muted-foreground">Modèle<ModelSelect className={`${inputClass} mt-1`} providers={effectiveProvider ? [effectiveProvider] : []} value={settings.orchestratorModel} onChange={(model) => save({ orchestratorModel: model })} /></label>
+      <PositiveIntegerSetting label="Recycler la conversation après (tours)" value={settings.recycleAfter} onSave={value => act('settings', { recycleAfter: value }, 'PUT')} />
       <button type="button" className={buttonClass} onClick={() => void act('recycle')}>Recycler l’orchestrateur maintenant</button>
     </fieldset>
     <fieldset className="space-y-2">
@@ -207,9 +239,9 @@ function Settings({ state, act }: { state: AgentState; act: AgentActions }) {
           {PROVIDER_LABELS[value]}{value !== 'chat' && !connected.has(value as AgentProvider) ? ' (non connecté)' : ''}</option>)}</select></label>
       {PROVIDERS.map((provider) => <div key={provider} className="grid grid-cols-[1fr_6rem] gap-2">
         <label className="block text-muted-foreground">Modèle {PROVIDER_LABELS[provider]}<ModelSelect className={`${inputClass} mt-1`} providers={[provider]} disabled={!connected.has(provider)} value={settings.defaultModels[provider] ?? ''}
-          onChange={(model) => model && save({ defaultModels: { [provider]: model } })} /></label>
-        <label className="block text-muted-foreground">Simultanés<input type="number" min={1} className={`${inputClass} mt-1`} defaultValue={settings.concurrency[provider]}
-          onBlur={(event) => Number(event.target.value) > 0 && save({ concurrency: { ...settings.concurrency, [provider]: Number(event.target.value) } })} /></label>
+          onChange={(model) => save({ defaultModels: { [provider]: model } })} /></label>
+        <PositiveIntegerSetting label={`Simultanés ${PROVIDER_LABELS[provider]}`} value={settings.concurrency[provider]}
+          onSave={value => act('settings', { concurrency: { [provider]: value } }, 'PUT')} />
       </div>)}
     </fieldset>
     {!state.central && <fieldset className="space-y-2">
@@ -238,7 +270,7 @@ function ActiveFolders({ state, act }: { state: AgentState; act: AgentActions })
   </fieldset>;
 }
 
-const DREAM_DEFAULTS: AgentDreamSettings = { enabled: false, provider: 'auto', model: '', hour: 3 };
+const DREAM_DEFAULTS: AgentDreamSettings = { enabled: false, provider: 'auto', model: '', cron: '0 3 * * *' };
 
 function Dream({ state, act }: { state: AgentState; act: AgentActions }) {
   const dream = { ...DREAM_DEFAULTS, ...state.settings.dream };
@@ -246,15 +278,13 @@ function Dream({ state, act }: { state: AgentState; act: AgentActions }) {
   const save = (patch: Partial<AgentDreamSettings>) => void act('settings', { dream: patch }, 'PUT');
   const run = state.dream;
   return <div className="space-y-5 overflow-y-auto px-5 py-4 text-sm">
-    <p className="text-muted-foreground">Chaque nuit, l’agent central relit l’activité des fils et met à jour l’About.md et la Roadmap.json de chaque dossier dans le brain, sous leurs limites de lignes. Il ne touche pas à votre AGENTS.md : il vous propose les ajouts dans le chat.</p>
+    <p className="text-muted-foreground">Selon le cron réglé, l’agent central relit l’activité des fils de chaque dossier suivi et entretient son bundle OKF : un passage analyze, un passage organize, rien d’autre. Le compte rendu arrive dans le chat.</p>
     <label className="flex items-center gap-2 text-foreground"><input type="checkbox" checked={dream.enabled} onChange={(event) => save({ enabled: event.target.checked })} />Activer le dream</label>
     <label className="block text-muted-foreground">Fournisseur<select className={`${inputClass} mt-1`} value={dream.provider} onChange={(event) => save({ provider: event.target.value as AgentDreamSettings['provider'] })}>
       {['auto', ...PROVIDERS].map((value) => <option key={value} value={value} disabled={value !== 'auto' && !connected.has(value as AgentProvider)}>{PROVIDER_LABELS[value]}</option>)}
     </select></label>
     <label className="block text-muted-foreground">Modèle (vide = modèle par défaut)<input className={`${inputClass} mt-1`} defaultValue={dream.model} onBlur={(event) => event.target.value.trim() !== dream.model && save({ model: event.target.value.trim() })} /></label>
-    <label className="block text-muted-foreground">Heure<select className={`${inputClass} mt-1`} value={dream.hour} onChange={(event) => save({ hour: Number(event.target.value) })}>
-      {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')} h</option>)}
-    </select></label>
+    <label className="block text-muted-foreground">Cron (minute, heure, jour du mois, mois, jour de la semaine)<input className={`${inputClass} mt-1`} defaultValue={dream.cron} onBlur={(event) => event.target.value.trim() !== dream.cron && save({ cron: event.target.value.trim() })} /></label>
     <button type="button" className={buttonClass} disabled={run?.running} onClick={() => void act('dream')}>{run?.running ? 'Dream en cours…' : 'Lancer maintenant'}</button>
     {run?.lastRunAt && <p className="text-muted-foreground">Dernier passage : <time dateTime={run.lastRunAt}>{new Date(run.lastRunAt).toLocaleString('fr-FR')}</time>{run.lastError ? ` · échec : ${run.lastError}` : ''}</p>}
     {run?.lastResult && !run.lastError && <p className="whitespace-pre-wrap text-foreground/80">{run.lastResult}</p>}
@@ -265,7 +295,7 @@ export function AgentPanel({ projectPath, projectId, panelActions, onShowSetting
   const { state, error, act } = useAgentState(projectPath);
   const [tab, setTab] = useState<AgentPanelTab>('threads');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
-  const [menu, setMenu] = useState<'plus' | 'filter' | null>(null);
+  const [menu, setMenu] = useState<'filter' | null>(null);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<AgentThreadState | 'all'>('all');
@@ -273,16 +303,6 @@ export function AgentPanel({ projectPath, projectId, panelActions, onShowSetting
   const [openThreadId, setOpenThreadId] = useState<string | null>(null);
   const openThread = state?.threads.find((thread) => thread.id === openThreadId);
   const onTab = setTab;
-
-  function customView() {
-    setMenu(null);
-    onTab('threads');
-    try {
-      const saved = window.localStorage.getItem(VIEW_KEY);
-      if (saved) { setFilter(saved as AgentThreadState | 'all'); return; }
-      window.localStorage.setItem(VIEW_KEY, filter);
-    } catch { return; }
-  }
 
   const active = state?.threads.filter((thread) => ACTIVE_THREAD_STATES.includes(thread.state)).length ?? 0;
   const onOpenArtifact = (url: string) => {
@@ -317,10 +337,6 @@ export function AgentPanel({ projectPath, projectId, panelActions, onShowSetting
           <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>{value === 'threads' && active > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-500 px-1.5 text-xs text-white" aria-label={`${active} fils actifs`}>{active}</span>}
         </button>)}
       </nav>
-      <button type="button" aria-label="Ajouter" aria-haspopup="menu" aria-expanded={menu === 'plus'} className="shrink-0 rounded-lg p-2 text-foreground/80 hover:bg-accent" onClick={() => setMenu(menu === 'plus' ? null : 'plus')}><Plus className="h-[18px] w-[18px]" /></button>
-      {menu === 'plus' && <div role="menu" className="absolute right-12 top-full z-20 w-56 rounded-xl border border-border bg-popover p-1 shadow-xl">
-        <button role="menuitem" type="button" className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-accent" onClick={customView}>Vue personnalisée</button>
-      </div>}
       <button type="button" aria-label="Paramètres" title="Paramètres" aria-pressed={tab === 'settings'} className="shrink-0 rounded-lg p-1.5 hover:bg-accent" onClick={() => { setMenu(null); onTab('settings'); }}><SettingsIcon className="h-4 w-4" /></button>
       <span className="flex-1" />
       <button type="button" aria-label="Rechercher" aria-pressed={searching} className="shrink-0 rounded-lg p-2 text-foreground/80 hover:bg-accent" onClick={() => { setSearching(!searching); onTab('threads'); }}><Search className="h-[18px] w-[18px]" /></button>
@@ -333,8 +349,9 @@ export function AgentPanel({ projectPath, projectId, panelActions, onShowSetting
     </header>
     {artifact && <ProjectArtifactDialog project={projectPath} projectId={projectId} artifact={artifact} associatedSessionId={artifact.sessionId} onClose={() => setArtifact(null)} />}
     {error && <p role="alert" className="px-4 py-2 text-sm">{error}</p>}
-    {!state && !error && <p className="px-4 py-8 text-center text-sm">Chargement de PieceMaker Agent…</p>}
-    {state && <>
+    {tab === 'custom' && <ProjectCustomView key={projectPath} project={projectPath} />}
+    {tab !== 'custom' && !state && !error && <p className="px-4 py-8 text-center text-sm">Chargement de PieceMaker Agent…</p>}
+    {tab !== 'custom' && state && <>
       {searching && tab === 'threads' && <div className="border-b border-border px-4 py-2"><input autoFocus aria-label="Rechercher un fil" className={inputClass} placeholder="Rechercher un fil" value={query} onChange={(event) => setQuery(event.target.value)} /></div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === 'threads' && <Threads state={state} act={act} query={query} filter={filter} onOpen={setOpenThreadId} />}

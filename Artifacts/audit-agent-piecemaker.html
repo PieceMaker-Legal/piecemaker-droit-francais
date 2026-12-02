@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit agent PieceMaker</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --fg: #f7f7f8;
+  --muted: #a4a4ac;
+  --line: #ffffff19;
+  --accent: #9ab6ff;
+  --card: #161618;
+  --chip: #252529;
+  --time: #f5b13d;
+  --wash: #352345;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7fa;
+  --fg: #19191d;
+  --muted: #5e5e6b;
+  --line: #20203023;
+  --accent: #244cb0;
+  --card: #ffffff;
+  --chip: #eeeeF4;
+  --time: #785005;
+  --wash: #e7ddf5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0a0a0b;
+    --fg: #f7f7f8;
+    --muted: #a4a4ac;
+    --line: #ffffff19;
+    --accent: #9ab6ff;
+    --card: #161618;
+    --chip: #252529;
+    --time: #f5b13d;
+    --wash: #352345;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --fg: #f7f7f8;
+  --muted: #a4a4ac;
+  --line: #ffffff19;
+  --accent: #9ab6ff;
+  --card: #161618;
+  --chip: #252529;
+  --time: #f5b13d;
+  --wash: #352345;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 Inter, system-ui, sans-serif;
+}
+header, main, footer { padding-inline: 16px; }
+header { background: linear-gradient(155deg, var(--wash), var(--bg) 75%); padding-block: 48px 20px; }
+.wrap, main, footer { max-width: 792px; margin-inline: auto; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -.025em; }
+h1 { margin: 8px 0 16px; font-size: clamp(2.4rem, 8vw, 4.25rem); }
+h2 { margin: 0 0 20px; font-size: clamp(1.5rem, 4vw, 2rem); }
+h3 { margin: 0 0 10px; font-size: 1.12rem; }
+p { margin: 0 0 12px; }
+time { color: var(--time); }
+a { color: var(--accent); }
+a:focus-visible, .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+nav a { background: var(--chip); border-radius: 999px; padding: 5px 12px; text-decoration: none; }
+section { margin-block: 26px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; margin-block: 12px; padding: clamp(16px, 4vw, 24px); }
+.card > :last-child { margin-bottom: 0; }
+.muted, footer { color: var(--muted); font-size: .94rem; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 8px; margin: 20px 0 0; }
+.metrics div { padding: 12px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; }
+.metrics dt { color: var(--muted); font-size: .92rem; }
+.metrics dd { margin: 0; font-size: 1.55rem; font-weight: 680; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+caption { text-align: left; font-weight: 650; padding-bottom: 8px; }
+th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { color: var(--muted); font-size: .9rem; }
+.num { text-align: right; white-space: nowrap; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+ul, ol { margin: 0 0 12px; padding-left: 1.4em; }
+li + li { margin-top: 8px; }
+footer { margin-block: 28px; }
+@media print {
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --fg: #15151a;
+    --muted: #4a4a52;
+    --line: #c6c6d0;
+    --accent: #244cb0;
+    --card: #ffffff;
+    --time: #563a09;
+    --wash: #ffffff;
+  }
+  header { padding-top: 0; }
+  nav { display: none; }
+  tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <time datetime="2026-11-30">30 novembre 2026</time>
+    <h1>Audit agent PieceMaker</h1>
+    <p>Le quota Codex a déclenché 4 671 échecs du coordinateur en environ 22 heures. Le correctif du 25 novembre coupe la boucle de reprise autonome.</p>
+    <p>La priorité reste de transmettre la cause au chat et de conserver les demandes en attente quand le quota bloque un tour.</p>
+    <dl class="metrics">
+      <div><dt>Alertes dans l’état</dt><dd>10</dd></div>
+      <div><dt>Fils du projet</dt><dd>18</dd></div>
+      <div><dt>Fils relancés</dt><dd>9</dd></div>
+      <div><dt>Tokens Codex du coordinateur</dt><dd>22,5 M</dd></div>
+    </dl>
+    <nav aria-label="Sommaire">
+      <a href="#deroule">Déroulé</a>
+      <a href="#bugs">Causes et correctifs</a>
+      <a href="#priorites">Priorités</a>
+      <a href="#lots">Lots de correction</a>
+      <a href="#tokens">Tokens</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section id="deroule">
+  <h2>Déroulé observé</h2>
+  <div class="card">
+    <p>L’état du projet, révision 15193, contient 129 messages du 20 au 30 novembre. Le coordinateur en a 75, l’avocat 44 et le système 10.</p>
+    <p>Les 10 alertes système ont le même texte, « Échec du coordinateur : Tour interrompu. ». Neuf datent du 20 novembre et une du lendemain.</p>
+    <p>L’état compte 7 tours réussis dans la session interne actuelle et 4 674 recyclages cumulés. Le compteur de recyclage augmente dès la réinitialisation.</p>
+    <p>Le dernier coordinateur utilise <code>mistral-large-latest</code> selon la base de l’application. Le réglage de modèle du projet est vide. Le modèle par défaut des fils Codex est <code>gpt-6.2-sol</code>.</p>
+    <p class="muted">Source de comptage : <code>.piecemaker/orchestrateur/etat.json</code> et bases locales des applications de bureau et de développement.</p>
+  </div>
+
+  <div class="card scroll" tabindex="0" role="region" aria-label="Fils par fournisseur">
+    <table>
+      <caption>Fils par fournisseur</caption>
+      <thead><tr><th scope="col">Fournisseur</th><th scope="col" class="num">Fils</th><th scope="col" class="num">Réponses</th><th scope="col" class="num">Relances</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Codex</th><td class="num">11</td><td class="num">14</td><td class="num">7</td></tr>
+        <tr><th scope="row">Mistral</th><td class="num">5</td><td class="num">8</td><td class="num">2</td></tr>
+        <tr><th scope="row">Claude</th><td class="num">2</td><td class="num">2</td><td class="num">0</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <p>Le projet compte 8 fils clos, 6 à relire, 2 en cours, 1 arrêté et 1 en échec. Il conserve 24 réponses de fils.</p>
+    <p>Cinq des six fils à relire ont été relancés. Deux fils marqués clos gardent une erreur et zéro réponse. La clôture manuelle peut produire cet état.</p>
+    <p>Les journaux des fils Codex comptent 10 fins de tour pour quota atteint. Un journal Claude montre une erreur de limite HTTP 429.</p>
+    <p>Une des trois recherches rapides Mistral a rencontré une limite de contexte. Le motif du fil arrêté reste indéterminé.</p>
+    <p class="muted">Le statut <code>review_ready</code> signale une réponse à relire. Le statut <code>stopped</code> peut suivre un arrêt explicite ou un événement <code>aborted</code>.</p>
+  </div>
+</section>
+
+<section id="bugs">
+  <h2>Causes et correctifs minimaux</h2>
+  <article class="card">
+    <h3>1. Interruptions, relances et demandes perdues</h3>
+    <p>Codex a journalisé 4 760 démarrages, 4 759 fins et 4 671 refus pour quota dans 4 673 sessions internes. Les heures vont du 20 novembre à 10 h 47 au 21 à 9 h 57, heure de Paris.</p>
+    <p><code>server/piecemaker/index.ts:211–217</code> transforme une fin <code>success: false</code> en « Tour interrompu. ». La fin regroupe les arrêts et les sorties en erreur. Le motif du fournisseur se perd à cette étape. Les alertes système restent dans le journal du projet. Le filtre du chat public les écarte.</p>
+    <p>Dans le code historique, chaque échec recycle la session. Le moteur relance ensuite le récapitulatif seul après dix secondes, même avec une file vide.</p>
+    <p>Le commit <code>012912799</code> supprime ce tour autonome. Désormais, le récapitulatif attend un nouvel événement et part avec sa clé de session.</p>
+    <p>Dans le code actuel, un échec après démarrage consomme le lot d’événements. Au redémarrage, le lot en cours existe seulement en mémoire. La demande peut ainsi rester visible dans le chat sans reprise automatique.</p>
+    <p><code>service.ts:286–354, 575</code> relance automatiquement un fil une fois, sauf modèle invalide. Le compteur est attaché au fil. Il reste consommé après succès. La relance ajoute une phrase générique à la boîte déjà dépilée.</p>
+    <p><code>store.ts:55–78</code> marque les fils actifs en échec au redémarrage. Cette voie produit un autre message que « Tour interrompu. ».</p>
+    <p><strong>Correctif.</strong> Dans <code>index.ts</code>, remonter l’erreur du fournisseur et le motif d’arrêt. Dans <code>service.ts</code>, détecter le quota avec <code>detectQuotaLimit</code> et suspendre la file jusqu’à sa réouverture.</p>
+    <p>Conserver le lot des tentatives refusées. Pour un tour déjà lancé, reprendre les événements encore sans suite et éviter les doubles actions. Enregistrer le lot en cours avec l’état pour couvrir un redémarrage.</p>
+    <p>Appliquer la même règle aux fils. Garder l’unique relance pour une erreur transitoire et lui redonner l’entrée du tour.</p>
+  </article>
+
+  <article class="card">
+    <h3>2. Bloc de citations vide dans le chat</h3>
+    <p><code>harness/citation-instructions.ts</code> exige le bloc <code>&lt;CITATIONS&gt;[]&lt;/CITATIONS&gt;</code> sans source. <code>harness/chat-harness.ts:73–78, 148–150</code> ajoute cette consigne au prompt interne du coordinateur et à celui des fils.</p>
+    <p><code>prompt.ts:16</code> rend le texte final interne privé. Le harnais filtre les blocs dans le flux de texte. Les arguments de <code>post_message</code> suivent un autre chemin.</p>
+    <p><code>service.ts:665–676</code> enregistre le texte de <code>post_message</code> et <code>edit_message</code> tel quel. <code>chatHistory</code> le renvoie au chat public via <code>orchestrator-runtime.ts:25–32</code>.</p>
+    <p>Les journaux privés Codex contiennent 87 fins de tour réduites au bloc vide. L’état public du projet conserve un post avec ce bloc. Ce relevé confirme les deux voies et mesure leur fréquence locale.</p>
+    <p><strong>Correctif.</strong> Dans <code>service.ts</code>, retirer le suffixe vide à la présentation d’un post du coordinateur, y compris dans l’historique existant. Préserver les blocs non vides et valider le texte restant.</p>
+    <p>Dans <code>citation-instructions.ts</code>, supprimer aussi l’obligation d’émettre le bloc vide. Si l’injection est désactivée pour la coordination, distinguer ce rôle des fils et des recherches rapides.</p>
+  </article>
+
+  <article class="card">
+    <h3>3. Modèle sélectionné ignoré</h3>
+    <p><code>AgentPanel.tsx:192–200</code> utilise <code>ModelSelect</code> pour envoyer le modèle avec <code>PUT /api/piecemaker/orchestrateur/settings</code>. <code>routes.ts:80</code> mène à <code>applySettings</code>.</p>
+    <p><code>update_project_settings</code> convertit <code>orchestrator_provider</code> et <code>orchestrator_model</code> vers les mêmes réglages. La modification du modèle est donc enregistrée.</p>
+    <p><code>service.ts:226</code> choisit d’abord le modèle de la session visible. Cette valeur masque le modèle du projet. Le compositeur peut remplir cette valeur à chaque envoi.</p>
+    <p>Le recyclage conserve la session visible et son modèle. <code>changeChatProvider</code> efface ce modèle au changement de fournisseur. Un changement de modèle seul ne déclenche aucune action équivalente.</p>
+    <p><strong>Correctif.</strong> Dans <code>service.ts</code>, faire primer le modèle explicite du projet au prochain tour. Si le choix « Modèle par défaut » est activé, effacer le modèle mémorisé par le chat via le raccord de <code>index.ts</code>.</p>
+    <p>Vérifier le couple fournisseur et modèle avant l’appel. En mode Auto, <code>ModelSelect</code> mélange les catalogues alors que le serveur choisit le premier fournisseur connecté. Limiter les choix au fournisseur effectif ou enregistrer le couple.</p>
+  </article>
+
+  <article class="card">
+    <h3>4. Vue personnalisée absente du volet Agent</h3>
+    <p>Le clic sur « Vue personnalisée » sélectionne « Fils ». <code>AgentPanel.tsx:275–283</code> lit ou mémorise le filtre d’état dans <code>localStorage</code>, sous la clé <code>pm-agent-view</code>.</p>
+    <p>La branche auditée ne déclare aucun onglet dédié. Le test du clic dans le DOM a restauré le filtre. Il n’a monté ni visionneuse ni iframe, même avec la vue épinglée fournie au volet.</p>
+    <p>Le fichier <code>artifact.json</code> contient le tag <code>agent-custom-view</code>. La vue <code>vue-personnalisee</code> est épinglée et possède une version 2. Le test HTTP isolé la retrouve dans la liste épinglée.</p>
+    <p><code>artifacts.mjs:158–165, 379–382</code> omet le tag dans les résumés. La liste filtre par épinglage et par type. <code>index.ts:244</code> réduit encore la liste du volet Agent à l’URL, au titre et à la date.</p>
+    <p>Le parcours HTML existant passe par <code>ProjectArtifact</code>, <code>ReviewedPage</code> puis <code>ArtifactFrame</code>. Ce dernier demande un jeton et attend le signal <code>ready</code> du script injecté.</p>
+    <p>Sur le serveur isolé, <code>POST /api/piecemaker/artifacts/:id/frame</code> renvoie 200 et un jeton valable une heure. <code>GET /api/piecemaker/local/artifact-frame/…</code> sert le HTML v2 et le script injecté avec HTTP 200.</p>
+    <p>Le serveur a répondu 404 avec un jeton inconnu. La politique de sécurité est construite à partir du domaine et du port reçus. Le test a vérifié l’en-tête avec <code>localhost:5173</code>.</p>
+    <p><strong>Correctif.</strong> Raccorder un onglet à <code>ProjectCustomView</code> et au détail de <code>vue-personnalisee</code>, puis réutiliser <code>ArtifactFrame</code>. Filtrer le tag ou l’identifiant historique côté serveur dans les galeries et les listes de session.</p>
+    <p>Les commits <code>69e33c82f</code>, <code>5f8af7cc2</code> et <code>9bcbd195b</code> portent déjà ces changements sur une autre branche. Reprendre leurs ajouts ciblés en gardant les évolutions du volet Agent courant.</p>
+    <p>Le commit <code>e4e91e341</code> traite séparément le domaine transmis par le proxy Vite. Le vérifier si le navigateur bloque le script de l’iframe après raccordement.</p>
+    <p class="muted">Contrôles effectués dans un DOM simulé et sur les routes Express isolées avec la vraie version 2. L’exécution de l’iframe dans l’application complète reste à vérifier.</p>
+  </article>
+
+  <article class="card">
+    <h3>5. Réglages enregistrés et moment d’application</h3>
+    <p>Le volet envoie <code>PUT /api/piecemaker/orchestrateur/settings</code>. <code>routes.ts:27–34, 80</code> sélectionne le projet, puis <code>applySettings</code> valide et fusionne les champs envoyés.</p>
+    <p><code>service.ts:428–447</code> appelle <code>save()</code>. <code>store.ts:29–37</code> remplace le fichier <code>etat.json</code> de ce projet et incrémente sa révision. L’agent central a son propre fichier.</p>
+    <p>Un essai PUT sur dossier fictif a vérifié les champs enregistrés et le refus du dream hors agent central. Les paramètres du projet réel ont été lus seuls.</p>
+  </article>
+
+  <div class="card scroll" tabindex="0" role="region" aria-label="Application des réglages">
+    <table>
+      <caption>Enregistrement et application des réglages</caption>
+      <thead><tr><th scope="col">Champ dans <code>settings</code></th><th scope="col">Application et limite</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Instructions<br><code>instructions</code></th><td>Enregistrées. Injectées au début d’une session, au premier tour après recyclage et au lancement d’un nouveau fil. Le tour suivant d’une session déjà ouverte garde ses anciennes consignes. Vérifié sur trois tours fictifs.</td></tr>
+        <tr><th scope="row">Fournisseur de l’agent<br><code>orchestratorProvider</code></th><td>Enregistré. Recycle immédiatement si le chat existe et que l’agent est au repos. Pendant un tour, le recyclage attend sa fin. Le prochain événement démarre avec le nouveau fournisseur. Voir <code>service.ts:194–205, 224, 260, 439–443</code>.</td></tr>
+        <tr><th scope="row">Modèle de l’agent<br><code>orchestratorModel</code></th><td>Enregistré. Appliqué seulement si la session visible n’a pas de modèle mémorisé. Le test confirme que l’ancien modèle l’emporte avant et après recyclage. Voir le bug 3.</td></tr>
+        <tr><th scope="row">Fournisseur des fils<br><code>defaultProvider</code></th><td>Enregistré. Relu par <code>prepareThread</code> à la création si le fournisseur est absent ou Auto. Le choix « chat » suit le fournisseur du chat visible. Un fournisseur explicite garde la priorité.</td></tr>
+        <tr><th scope="row">Modèles des fils<br><code>defaultModels</code></th><td>Enregistrés et fusionnés par fournisseur. <code>prepareThread</code> choisit le modèle explicite, puis le défaut du fournisseur, puis celui du catalogue. Le choix est fixé dans le fil à sa création. Il n’existe aucun champ global de modèle pour les fils.</td></tr>
+        <tr><th scope="row">Simultanés<br><code>concurrency</code></th><td>Entiers positifs, fusionnés par fournisseur. <code>drain</code> relit aussitôt la limite pour les fils en file. Les fils en cours et bloqués occupent une place. Une baisse laisse finir les tours déjà partis.</td></tr>
+        <tr><th scope="row">Dossiers autorisés<br><code>folders</code></th><td>Chemins normalisés et enregistrés. <code>allowed</code> et <code>drain</code> filtrent les fils en file. Une approbation déjà ouverte doit encore être traitée. Au central, le prompt relit la liste lors de la reprise. Le dream ignore cette liste.</td></tr>
+        <tr><th scope="row">Recyclage<br><code>recycleAfter</code></th><td>Entier positif, enregistré. <code>service.ts:245–249</code> compare le seuil après le prochain tour réussi. Le seuil de contexte de 70 % peut déclencher plus tôt. Le bouton de recyclage est une action séparée.</td></tr>
+        <tr><th scope="row">Dream<br><code>dream</code></th><td>Enregistré au central seulement. <code>dreamDue</code> relit <code>enabled</code> et <code>cron</code> au passage du minuteur. <code>dream</code> relit son fournisseur et son modèle avant les appels. Le lancement manuel peut partir même si le cron est désactivé.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>Corrections ciblées des réglages</h3>
+    <ul>
+      <li><strong>Instructions différées.</strong> Indiquer « au prochain recyclage » dans le volet. Si l’effet au tour suivant est attendu, planifier une reprise à la fin du tour en cours après enregistrement.</li>
+      <li><strong>Retour au modèle de fil par défaut.</strong> <code>AgentPanel.tsx:209–210</code> intercepte le choix vide avec <code>model &amp;&amp; save</code>. Envoyer le vide et retirer cette valeur du réglage par fournisseur côté serveur. Valider les modèles saisis contre le catalogue disponible.</li>
+      <li><strong>Dossiers et dream.</strong> Dans <code>service.ts:519</code>, filtrer aussi par <code>allowed(folder)</code>. Actuellement, un dossier retiré reste éligible s’il a de l’activité. Si un dossier est ajouté par Paramètres, réconcilier la demande d’accès en attente de ce dossier.</li>
+      <li><strong>Champs numériques.</strong> Dans <code>AgentPanel.tsx:200–212</code>, synchroniser les entrées avec les valeurs enregistrées. Vérifier les entiers positifs avant envoi. Les champs actuels utilisent <code>defaultValue</code> et peuvent garder un nombre périmé à l’écran.</li>
+    </ul>
+    <p>Chaque champ accepté par le serveur a un lecteur. Les défauts confirmés sont le modèle masqué, le retour au défaut bloqué et la liste des dossiers ignorée par le dream.</p>
+    <p class="muted">État réel, révision 15200 : modèle agent vide, fournisseur Mistral, fils Codex Sol, trois simultanés par fournisseur et recyclage à 60 tours. Aucune configuration de dream dans cet état de projet.</p>
+  </div>
+</section>
+
+<section id="priorites">
+  <h2>Corrections par priorité</h2>
+  <ol class="card">
+    <li><strong>Conserver le motif et suspendre les appels en cas de quota.</strong> Montrer l’erreur et l’heure de reprise dans le chat public. Vérifier qu’aucun nouveau tour ne repart pendant la suspension.</li>
+    <li><strong>Conserver les demandes interrompues.</strong> Vérifier un refus au démarrage, un échec après action et un redémarrage pendant un tour. Vérifier qu’un fil arrêté reste arrêté.</li>
+    <li><strong>Appliquer le modèle choisi.</strong> Vérifier le modèle du tour suivant avec une ancienne valeur en base. Vérifier aussi le retour au défaut et le fournisseur Auto.</li>
+    <li><strong>Respecter les dossiers actifs dans le dream.</strong> Vérifier qu’un dossier retiré cesse d’être éligible. Régler aussi les demandes d’accès en attente lors d’une autorisation explicite.</li>
+    <li><strong>Raccorder la vue personnalisée.</strong> Vérifier le clic, le jeton et le signal <code>ready</code>. Vérifier que la vue sort des listes générales.</li>
+    <li><strong>Retirer le bloc vide.</strong> Vérifier un ancien post, un nouveau post et une notification. Préserver un bloc contenant des citations.</li>
+    <li><strong>Afficher le moment d’application des réglages.</strong> Vérifier le retour au modèle de fil par défaut et la valeur affichée après un changement extérieur.</li>
+    <li><strong>Mesurer les prochains incidents.</strong> Compter les tours, appels et entrées/sorties par rôle, fournisseur et résultat. Enregistrer le motif du recyclage séparément du récapitulatif envoyé.</li>
+  </ol>
+</section>
+
+<section id="lots">
+  <h2>Plan de correction pour luna</h2>
+  <p>Traiter un lot à la fois sur un dossier fictif. P0 couvre les pertes de demandes et les accès aux dossiers. P1 couvre les fonctions utilisateur. P2 couvre l’affichage et la mesure.</p>
+  <p>Les chemins sont relatifs au dépôt. O désigne <code>server/modules/piecemaker-orchestrateur</code>, W désigne <code>src/modules/piecemaker-workspace-tabs</code> et A désigne <code>server/piecemaker/vendor/mcp/artifacts</code>.</p>
+  <p>Contrôle sur la révision Git <code>13216328f</code>. L’état du projet, révision 15218, compte 20 fils, 136 messages et 4 674 recyclages. Le fournisseur choisi est Mistral. Le modèle du coordinateur est vide.</p>
+  <p>Avant correction, 64 tests serveur réussissent. Dans AgentPanel, 13 tests passent et deux échouent. Le premier attend le texte « Fils de discussion » au retour du fil. Le second attend un événement à l’ouverture de l’artefact d’une routine. Ces deux résultats précèdent les travaux de luna.</p>
+  <article class="card"><h3>Lot 1 — Suspendre sur quota</h3><p><strong>P0 · indépendant</strong></p><p><code>server/piecemaker/index.ts, O/service.ts, O/types.ts, O/prompt.ts</code></p><p>Transmettre le motif du tour depuis les événements du fournisseur. Distinguer quota, arrêt demandé et erreur ordinaire. Réutiliser detectQuotaLimit. Persister la suspension par fournisseur avant de réveiller la file. Afficher une seule alerte publique avec la date connue. Sans date, attendre une reprise explicite. Un message entrant ne doit pas annuler la suspension.</p><p><strong>Réception.</strong> O/tests/service.test.ts et server/piecemaker/quota-limit.test.ts. Simuler un refus daté, un 429 sans date et un arrêt. Ajouter un message et avancer le minuteur. Vérifier zéro appel avant reprise, puis un seul départ. Garder les lots dont le démarrage a été refusé.</p></article>
+  <article class="card"><h3>Lot 2 — Conserver les demandes du coordinateur</h3><p><strong>P0 · après 1 pour la reprise sur quota</strong></p><p><code>O/service.ts, O/types.ts, O/store.ts</code></p><p>Déplacer les événements de la file vers un lot en cours dans une seule sauvegarde. Conserver leur ordre, leurs identifiants et les pièces jointes. Acquitter le lot terminé. Si une action a pu aboutir sans confirmation, conserver la demande pour vérification avant toute réexécution.</p><p><strong>Réception.</strong> O/tests/service.test.ts. Rouvrir un dossier temporaire après dépilage, après un post et après création d’un fil. Vérifier la reprise d’une demande intacte, l’absence de second effet et le maintien des nouveaux événements. Relire un état ancien sans lot en cours.</p></article>
+  <article class="card"><h3>Lot 3 — Reprendre les fils interrompus</h3><p><strong>P0 · utiliser le motif du lot 1</strong></p><p><code>O/service.ts, O/types.ts, O/store.ts</code></p><p>Conserver l’entrée exacte et la réponse explicite en cours. Unifier la décision de relance dans finish et tick. Donner une seule relance à chaque demande transitoire. Préserver le compteur historique du fil. Respecter les arrêts, les autorisations expirées et la suspension du fournisseur.</p><p><strong>Réception.</strong> O/tests/service.test.ts. Deux demandes successives échouent chacune une fois. Vérifier leurs contenus, puis le cas d’un redémarrage après reply avec livrable. Une réponse, un livrable. Tester aussi modèle invalide, arrêt explicite et boîte alimentée pendant le tour.</p></article>
+  <article class="card"><h3>Lot 4 — Limiter le dream aux dossiers autorisés</h3><p><strong>P0 · indépendant</strong></p><p><code>O/service.ts, O/prompt.ts</code></p><p>Filtrer les dossiers actifs et revérifier l’accès avant chaque étape du dream. Le prompt ajoute aussi jusqu’à vingt messages utilisateur centraux sans rattachement au dossier. Omettre ceux dont le rattachement ne peut être établi. Lors d’un ajout explicite par l’avocat, solder les seules demandes d’accès correspondantes avant drain.</p><p><strong>Réception.</strong> O/tests/central.test.ts et O/tests/service.test.ts. Utiliser deux dossiers fictifs. Retirer le second avant exécution puis entre analyse et organisation. Vérifier les sessions ouvertes et le contenu du prompt. Autoriser le premier et vérifier que seul son fil démarre.</p></article>
+  <article class="card"><h3>Lot 5 — Appliquer le modèle du coordinateur</h3><p><strong>P1 · indépendant</strong></p><p><code>O/service.ts, O/types.ts, server/piecemaker/index.ts, W/agent/AgentPanel.tsx</code></p><p>Faire primer le modèle explicite du projet au prochain tour privé. Au retour au défaut, effacer la valeur visible périmée. Préserver le choix du chat lorsqu’il est applicable. En Auto, présenter le catalogue du fournisseur effectif et vérifier le couple avant lancement.</p><p><strong>Réception.</strong> O/tests/service.test.ts, O/tests/routes.test.ts et W/tests/AgentPanel.test.tsx. Tester PUT et outil de réglage, modèle ancien en base, changement pendant un tour, retour au défaut, recyclage et fournisseur Auto. Contrôler les options réellement passées au moteur.</p></article>
+  <article class="card"><h3>Lot 6 — Raccorder la vue personnalisée</h3><p><strong>P1 · indépendant</strong></p><p><code>W/agent/AgentPanel.tsx, src/modules/piecemaker-artifacts/ArtifactsPanel.tsx, src/modules/piecemaker-artifacts/index.ts, src/shared/api.ts, server/piecemaker/artifacts.ts, A/artifacts.mjs, A/server.mjs</code></p><p>Reprendre les ajouts utiles de 69e33c82f, 5f8af7cc2 et 9bcbd195b. Ouvrir ProjectCustomView dans son onglet, charger la dernière version et réutiliser ArtifactFrame. Exclure la vue dédiée des galeries et listes de session. Conserver les onglets actuels.</p><p><strong>Réception.</strong> W/tests/AgentPanel.test.tsx, server/piecemaker/artifacts.test.ts et A/server.test.js. Tester vue absente, vue présente, version suivante, listes et jeton invalide. Sur Vite 5173, vérifier le signal ready par le DOM et le réseau. Examiner e4e91e341 uniquement si le domaine transmis bloque réellement la vue.</p></article>
+  <article class="card"><h3>Lot 7 — Retirer le bloc de citations vide</h3><p><strong>P1 · indépendant</strong></p><p><code>O/service.ts, server/piecemaker/harness/citation-instructions.ts</code></p><p>Nettoyer uniquement le suffixe vide des posts et éditions avant validation et notification. Appliquer le même traitement à la lecture des anciens posts. Préserver les cartes, sorties et citations non vides. Rendre le bloc facultatif en l’absence de source dans la consigne.</p><p><strong>Réception.</strong> O/tests/service.test.ts et server/piecemaker/harness/citation-instructions.test.ts. Tester ancien post, édition, notification, texte devenu vide, suffixe non vide et exemple de balise dans du code. Exécuter aussi les tests du harnais et carte-outils:check.</p></article>
+  <article class="card"><h3>Lot 8 — Rétablir le modèle par défaut des fils</h3><p><strong>P1 · indépendant du lot 5</strong></p><p><code>W/agent/AgentPanel.tsx, O/service.ts</code></p><p>Envoyer le choix vide. Le schéma actuel refuse la chaîne vide. Accepter le retrait et supprimer la clé du fournisseur pour que prepareThread consulte le catalogue. Valider les modèles non vides avec le catalogue disponible.</p><p><strong>Réception.</strong> W/tests/AgentPanel.test.tsx et O/tests/service.test.ts. Définir puis effacer un modèle. Créer un fil et vérifier son modèle effectif. Conserver les fils existants et le réglage de l’autre fournisseur. Refuser un couple inconnu si le catalogue est disponible.</p></article>
+  <article class="card"><h3>Lot 9 — Clarifier les réglages différés</h3><p><strong>P2 · indépendant</strong></p><p><code>W/agent/AgentPanel.tsx</code></p><p>Indiquer quand les instructions s’appliquent aux sessions et aux nouveaux fils. Synchroniser les nombres affichés avec le dernier état enregistré. Valider les entiers positifs avant envoi et modifier uniquement le fournisseur concerné. Préserver la saisie en cours lors du rafraîchissement.</p><p><strong>Réception.</strong> W/tests/AgentPanel.test.tsx. Simuler une modification extérieure et un refus, vérifier la valeur affichée. Tester zéro, décimale, chaîne vide et deux changements sur des fournisseurs distincts. Vérifier le libellé des instructions.</p></article>
+  <article class="card"><h3>Lot 10 — Mesurer les incidents et les tokens</h3><p><strong>P2 · après les lots 1 à 3 pour les résultats</strong></p><p><code>server/piecemaker/index.ts, O/service.ts, O/types.ts, O/store.ts</code></p><p>Séparer tentatives de tour, appels fournisseur observables, recyclages par motif et récapitulatifs effectivement envoyés. Ventiler par rôle, fournisseur et résultat. Additionner les variations des compteurs cumulés sur une même session. Signaler les données absentes et la part en cache.</p><p><strong>Réception.</strong> O/tests/service.test.ts et O/tests/central.test.ts. Simuler deux tours d’une session, deux appels dans un tour et un refus sans usage. Vérifier les totaux après réouverture, les valeurs inconnues et l’absence de double comptage. Le taux de remplissage du contexte ne mesure pas la consommation.</p></article>
+</section>
+
+<section id="tokens">
+  <h2>Tokens et fenêtres d’usage</h2>
+  <div class="card scroll" tabindex="0" role="region" aria-label="Tokens relevés">
+    <table>
+      <caption>Tokens relevés dans les journaux du projet</caption>
+      <thead><tr><th scope="col">Activité</th><th scope="col" class="num">Entrée</th><th scope="col" class="num">Sortie</th><th scope="col" class="num">Total</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Coordination Codex</th><td class="num">22 483 807</td><td class="num">32 907</td><td class="num">22 516 714</td></tr>
+        <tr><th scope="row">Fils Codex</th><td class="num">146 442 880</td><td class="num">210 170</td><td class="num">146 653 050</td></tr>
+        <tr><th scope="row">Fils Claude</th><td class="num">2 147 975</td><td class="num">9 500</td><td class="num">2 157 475</td></tr>
+        <tr><th scope="row">Coordination Mistral</th><td class="num">608 513</td><td class="num">506</td><td class="num">609 019</td></tr>
+        <tr><th scope="row">Fils Mistral</th><td class="num">111 742</td><td class="num">425</td><td class="num">112 167</td></tr>
+        <tr><th scope="row">Recherches rapides Mistral</th><td class="num">242 368</td><td class="num">740</td><td class="num">243 108</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <p><strong>Codex.</strong> Somme du dernier <code>total_token_usage</code> par journal. Des compteurs existent dans 5 des 4 673 sessions internes et 8 des 10 journaux de fils accessibles.</p>
+    <p>La coordination représente 13,3 % du volume Codex mesuré. Les entrées de coordination incluent 21 879 552 tokens lus en cache, soit 97,3 %.</p>
+    <p>La plupart des tentatives refusées n’ont aucun compteur. Le coût de la boucle reste inconnu. Le récapitulatif courant inclut jusqu’à 20 messages, la dernière réponse de chaque fil, les livrables et les décisions ouvertes.</p>
+    <p><strong>Claude.</strong> Dernier <code>cost-state.modelUsage</code> des deux journaux de fils. L’entrée inclut les lectures et créations de cache. La sortie inclut déjà la part de raisonnement.</p>
+    <p><strong>Mistral.</strong> Somme du dernier appel connu par session. Le compteur existe pour 3 sessions internes, 1 des 5 fils et 3 recherches rapides. Ces valeurs couvrent une partie de la consommation.</p>
+    <p>Le compteur du chat mesure la place occupée par le dernier appel dans la fenêtre du modèle. Après un tour réussi, le coordinateur recycle au-delà de 70 % ou au seuil de tours, ici 60.</p>
+    <p>Les historiques ne permettent pas de reconstituer la facture. Les fenêtres ci-dessous mesurent l’usage du compte entier. Les dates de remise à zéro proviennent directement de Codex.</p>
+  </div>
+  <div class="card scroll" tabindex="0" role="region" aria-label="Fenêtres d’usage des comptes">
+    <table>
+      <caption>Fenêtres d’usage au 30 novembre 2026, vers 11 h 01 (Paris)</caption>
+      <thead><tr><th scope="col">Fournisseur</th><th scope="col">5 heures</th><th scope="col">7 jours</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Codex</th><td>6 % utilisés<br>Remise à zéro le 1er déc. à 15 h 10</td><td>36 % utilisés<br>Remise à zéro le 4 déc. à 12 h 02</td></tr>
+        <tr><th scope="row">Claude</th><td colspan="2">Lecture SDK interrompue après 20 secondes. Valeurs indisponibles.</td></tr>
+        <tr><th scope="row">Mistral</th><td colspan="2">Fenêtres absentes de l’API utilisée par PieceMaker.</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">Relevé de compte Codex via <code>account/rateLimits/read</code>. La jauge appelle <code>GET /api/piecemaker/provider-limits</code>. La documentation est dans <code>docs/consommation-providers.md</code>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Audit du code à la révision Git <code>4879ee6a0</code> et des journaux disponibles. Les 42 tests ciblés existants passent. Les contrôles supplémentaires portent sur le clic, les routes de la visionneuse et la persistance des réglages. Aucun nouveau tour fournisseur lancé pour reproduire les incidents.</p>
+</footer>
+</body>
+</html>

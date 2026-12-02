@@ -67,6 +67,44 @@ test('publish creates an artifact titled by its <title>, then adds versions', as
   assert.equal(listed[0].description, 'Les dates du litige.');
 });
 
+test('save_view keeps one versioned project view outside artifact galleries', async () => {
+  const { call, write, calls, root } = await connect();
+  const viewUrl = 'piecemaker://artifact/vue-personnalisee';
+  write('view.html', PAGE);
+  assert.equal((await call('Artifact', { action: 'read', url: viewUrl })).error, true);
+  const first = await call('Artifact', { action: 'save_view', file_path: 'view.html' });
+  assert.equal(first.error, false, first.text);
+  assert.match(first.text, /Preview: Agent › Vue personnalisée/);
+  assert.match(first.text, new RegExp(viewUrl));
+  assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list' })).text), []);
+  assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list', scope: 'pinned' })).text), []);
+  assert.match((await call('Artifact', { action: 'open', url: viewUrl })).text, /Preview: Agent › Vue personnalisée/);
+  assert.equal(calls.length, 0);
+  const metadataPath = path.join(root, '.piecemaker', 'artifacts', 'items', 'vue-personnalisee', 'artifact.json');
+  const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+  delete metadata.tag;
+  fs.writeFileSync(metadataPath, JSON.stringify(metadata));
+  assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list' })).text), []);
+  assert.equal((await call('Artifact', { url: viewUrl, file_path: 'view.html' })).error, true);
+  assert.equal((await call('Artifact', { action: 'save_view', file_path: 'view.docx' })).error, true);
+
+  const { createServer } = await import('./server.mjs');
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await createServer({ root }).connect(serverSide);
+  const other = new Client({ name: 'other', version: '0' });
+  await other.connect(clientSide);
+  const read = await other.callTool({ name: 'Artifact', arguments: { action: 'read', url: viewUrl } });
+  assert.match(read.content[0].text, /<h1>v1<\/h1>/);
+  const second = await other.callTool({ name: 'Artifact', arguments: { action: 'save_view', file_path: 'view.html', edits: [{ old_str: '<h1>v1</h1>', new_str: '<h1>v2</h1>' }] } });
+  assert.notEqual(second.isError, true);
+  assert.match(second.content[0].text, /version 2 of 2/);
+  assert.match((await call('Artifact', { action: 'read', url: viewUrl, ver: 1 })).text, /<h1>v1<\/h1>/);
+  assert.match((await call('Artifact', { action: 'read', url: viewUrl })).text, /<h1>v2<\/h1>/);
+  assert.equal(JSON.parse(fs.readFileSync(metadataPath, 'utf8')).tag, 'agent-custom-view');
+});
+
 test('edits are all or nothing and saved to disk only when published', async () => {
   const { call, write, root } = await connect();
   write('page.html', PAGE);

@@ -8,15 +8,17 @@ import { withWorkspacePanels, WorkspaceIconTabs } from '@/modules/piecemaker-wor
 import { AgentChatCard } from '@/modules/piecemaker-workspace-tabs/agent/AgentCards';
 import { AgentPanel } from '@/modules/piecemaker-workspace-tabs/agent/AgentPanel';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
+import { ThemeProvider } from '@/shared/context/ThemeContext';
 import type { AgentState, AgentThread } from '@/modules/piecemaker-workspace-tabs/agent/agentApi';
 import type { AppTab, Project, ProjectSession } from '@/shared/types';
 
-const calls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body?: unknown; method?: string }>, state: null as unknown, agentSession: null as string | null, pair: null as unknown }));
+const calls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body?: unknown; method?: string }>, state: null as unknown, agentSession: null as string | null, pair: null as unknown, rejectSettings: false }));
 
 vi.mock('@/shared/authToken', () => ({
   authenticatedFetch: (url: string, options?: RequestInit) => fetch(url, options),
   requestJson: vi.fn(async (url: string, body?: unknown, method?: string) => {
     calls.list.push({ url, body, method });
+    if (url.endsWith('/settings') && calls.rejectSettings) throw new Error('Réglage refusé');
     if (url.includes('/state?')) return calls.state;
     if (url.includes('/session?')) return { sessionId: calls.agentSession };
     if (url.endsWith('/central')) return { project: CENTRAL, projectId: 'central', sessionId: 'agent-1' };
@@ -42,6 +44,13 @@ vi.mock(import('@/shared/api'), async (importOriginal) => {
     }) },
   };
 });
+vi.mock('@/modules/piecemaker-quota/hooks/useProviderCatalogs', () => ({
+  useProviderCatalogs: () => ({
+    claude: { OPTIONS: [{ value: 'claude-modele', label: 'Claude modèle' }] },
+    codex: { OPTIONS: [{ value: 'codex-modele', label: 'Codex modèle' }] },
+    mistral: { OPTIONS: [{ value: 'mistral-modele', label: 'Mistral modèle' }] },
+  }),
+}));
 vi.mock('@/shared/context/UiPreferencesContext', () => ({ useUiPreferences: () => ({}) }));
 vi.mock('@/modules/chat', () => ({
   ChatInterface: ({ selectedSession, selectedProject }: { selectedSession: ProjectSession; selectedProject: Project }) => (
@@ -98,6 +107,7 @@ beforeEach(() => {
 afterEach(() => {
   calls.list = [];
   calls.agentSession = null;
+  calls.rejectSettings = false;
   vi.unstubAllGlobals();
 });
 
@@ -116,6 +126,107 @@ it('liste les fils, les décisions à traiter et ouvre le chat du fil dans le vo
   fireEvent.click(screen.getByRole('button', { name: 'Retour aux fils de discussion' }));
   expect(screen.queryByText('Session s1 dans /dossiers/exemple-fil')).toBeNull();
   expect(screen.getByText('Fils de discussion')).toBeTruthy();
+});
+
+it('limite le catalogue Auto au fournisseur effectif et envoie le choix par défaut', async () => {
+  const data = state();
+  data.settings.orchestratorModel = 'codex-modele';
+  data.providers = [
+    { provider: 'claude', installed: true, authenticated: true },
+    { provider: 'codex', installed: true, authenticated: true },
+  ];
+  data.orchestrator.provider = 'codex';
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
+  const agentSettings = screen.getByRole('group', { name: 'Agent' });
+  const modelSelect = within(agentSettings).getAllByRole('combobox')[1] as HTMLSelectElement;
+  expect(Array.from(modelSelect.options, option => option.value)).toEqual(['', 'codex-modele']);
+  fireEvent.change(modelSelect, { target: { value: '' } });
+  await act(async () => undefined);
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: PROJECT, orchestratorModel: '' }, method: 'PUT' });
+});
+
+it('envoie le choix vide pour rétablir le modèle de catalogue d’un fournisseur', async () => {
+  const data = state();
+  data.settings.defaultModels = { claude: 'claude-modele' };
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
+  const threadSettings = screen.getByRole('group', { name: 'Fils de discussion' });
+  const modelSelect = within(threadSettings).getByRole('combobox', { name: 'Modèle Claude' });
+  fireEvent.change(modelSelect, { target: { value: '' } });
+  await act(async () => undefined);
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: PROJECT, defaultModels: { claude: '' } }, method: 'PUT' });
+});
+
+it('synchronise les entiers positifs sans remplacer la saisie en cours', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    calls.state = state();
+    render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
+    const instructions = screen.getByRole('textbox', { name: /Instructions du projet/ }) as HTMLTextAreaElement;
+    const claude = screen.getByRole('spinbutton', { name: 'Simultanés Claude' }) as HTMLInputElement;
+    const codex = screen.getByRole('spinbutton', { name: 'Simultanés Codex' }) as HTMLInputElement;
+    expect(claude.value).toBe('2');
+    expect(codex.value).toBe('2');
+    fireEvent.focus(instructions);
+    fireEvent.change(instructions, { target: { value: 'Saisie en cours' } });
+    const external = state();
+    external.revision = 2;
+    external.settings.instructions = 'Modification extérieure';
+    external.settings.concurrency = { claude: 4, codex: 7, mistral: 3 };
+    calls.state = external;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(instructions.value).toBe('Saisie en cours');
+    expect(claude.value).toBe('4');
+    expect(codex.value).toBe('7');
+    fireEvent.focus(claude);
+    fireEvent.change(claude, { target: { value: '5' } });
+    const refreshed = calls.state as AgentState;
+    calls.state = { ...refreshed, revision: 3, settings: { ...refreshed.settings, concurrency: { ...refreshed.settings.concurrency, claude: 6 } } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(claude.value).toBe('5');
+    calls.rejectSettings = true;
+    await act(async () => { fireEvent.blur(claude); await Promise.resolve(); });
+    expect(claude.value).toBe('6');
+    calls.rejectSettings = false;
+    for (const value of ['0', '1.5', '']) {
+      fireEvent.focus(codex);
+      fireEvent.change(codex, { target: { value } });
+      fireEvent.blur(codex);
+      expect(codex.value).toBe('7');
+    }
+    const latest = calls.state as AgentState;
+    calls.state = { ...latest, revision: 4, settings: { ...latest.settings, concurrency: { ...latest.settings.concurrency, claude: 8 } } };
+    fireEvent.focus(claude);
+    fireEvent.change(claude, { target: { value: '8' } });
+    await act(async () => { fireEvent.blur(claude); await Promise.resolve(); });
+    const afterClaude = calls.state as AgentState;
+    calls.state = { ...afterClaude, revision: 5, settings: { ...afterClaude.settings, concurrency: { ...afterClaude.settings.concurrency, codex: 9 } } };
+    fireEvent.focus(codex);
+    fireEvent.change(codex, { target: { value: '9' } });
+    await act(async () => { fireEvent.blur(codex); await Promise.resolve(); });
+    expect(calls.list.filter(call => typeof call.body === 'object' && call.body && 'concurrency' in call.body).slice(-2).map(call => (call.body as { concurrency: unknown }).concurrency))
+      .toEqual([{ claude: 8 }, { codex: 9 }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('ouvre la vue personnalisée vide du projet', async () => {
+  const projectPath = '/dossiers/vue-fictive';
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    if (url.pathname.endsWith('/vue-personnalisee')) return Response.json({ code: 'not_found' }, { status: 404 });
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(<ThemeProvider><MemoryRouter><AgentPanel projectPath={projectPath} projectId="projet-fictif" /></MemoryRouter></ThemeProvider>);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Vue personnalisée' }));
+  expect(await screen.findByText(/Demandez à l’agent de créer la vue personnalisée/)).toBeTruthy();
+  expect(fetcher.mock.calls.some(([input]) => new URL(input, 'http://localhost').pathname.endsWith('/vue-personnalisee'))).toBe(true);
 });
 
 const Workspace = withWorkspacePanels((props) => <>
@@ -165,7 +276,8 @@ it('réunit les instructions et les réglages et permet d’arrêter chaque type
   render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
   expect(await screen.findByRole('textbox', { name: /Instructions du projet/ })).toBeTruthy();
-  expect(screen.getAllByRole('tab')).toHaveLength(3);
+  expect(screen.getByText('Les nouvelles consignes prennent effet dans les nouvelles sessions, au premier tour après recyclage et dans les nouveaux fils.')).toBeTruthy();
+  expect(screen.getAllByRole('tab')).toHaveLength(4);
   fireEvent.click(screen.getByRole('tab', { name: 'Tâches planifiées' }));
   for (const [title, kind, id] of [[thread.title, 'reminder', 'f1'], ['Message fictif', 'once', 's1'], ['Routine fictive', 'cron', 's2']]) {
     expect(screen.queryByRole('button', { name: `Arrêter : ${title}` })).toBeNull();
@@ -289,11 +401,13 @@ it('règle le dream de l’agent central dans un onglet des paramètres et le la
   fireEvent.click(await screen.findByRole('tab', { name: 'Dream' }));
   expect(screen.getByText('Dossier Dupont : feuille de route à jour.')).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Activer le dream' }));
-  fireEvent.change(screen.getByRole('combobox', { name: 'Heure' }), { target: { value: '4' } });
+  const cron = screen.getByRole('textbox', { name: /Cron/ });
+  fireEvent.change(cron, { target: { value: '0 4 * * *' } });
+  fireEvent.blur(cron);
   fireEvent.click(screen.getByRole('button', { name: 'Lancer maintenant' }));
   await act(async () => undefined);
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: CENTRAL, dream: { enabled: true } }, method: 'PUT' });
-  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: CENTRAL, dream: { hour: 4 } }, method: 'PUT' });
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: CENTRAL, dream: { cron: '0 4 * * *' } }, method: 'PUT' });
   expect(calls.list.some((call) => call.url.endsWith('/dream'))).toBe(true);
 });
 

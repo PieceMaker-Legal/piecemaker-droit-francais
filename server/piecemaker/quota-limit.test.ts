@@ -48,7 +48,7 @@ test('keeps a Codex limit without a time', () => {
 });
 
 test('recognises provider rate-limit errors without a reset time', () => {
-  for (const text of ['API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}', 'Mistral: Rate limit exceeded', 'Service tier capacity exceeded for this model.']) {
+  for (const text of ['API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}', 'Mistral: Rate limit exceeded', 'Error: Rate limits exceeded. Please wait a moment before trying again.', 'Service tier capacity exceeded for this model.']) {
     const limit = detectQuotaLimit(text, reference);
     assert.ok(limit, text);
     assert.equal(limit.resetAt, null);

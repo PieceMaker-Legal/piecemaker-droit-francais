@@ -64,6 +64,10 @@ test('le bloc est retiré sous ses trois formes stockées, sans toucher au texte
   }
 });
 
+test('sans source lue, les instructions n’exigent aucun bloc de citations', () => {
+  assert.match(withCitationInstructions('Question'), /Sans source lue, n'ajoute ni marqueur ni bloc <CITATIONS>\./);
+});
+
 test('une question posée en commentaire d’un .docx part sans le bloc', () => {
   const commentQuestion = 'Question posée en commentaire du document « acte.docx » (/dossier/acte.docx), commentaire c1.\n\nCe délai est-il exact ?';
   assert.equal(withCitationInstructions(commentQuestion), commentQuestion);

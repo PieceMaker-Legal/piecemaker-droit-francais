@@ -92,6 +92,196 @@ test('Un tour regroupe les événements en attente, retire les yeux sans publier
   await assert.rejects(f.service.call(f.root, key, 'read_memory'), { code: 403 });
 });
 
+test('Les variations Codex comptent les appels observés et persistent avec les refus', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.root, { orchestratorProvider: 'codex' });
+  f.deps.contextRatio = async () => 0.6;
+  const first = { input: 100, output: 10, cacheRead: 60 };
+  const second = { input: 220, output: 30, cacheRead: 140 };
+  f.user('Premier tour');
+  await flush();
+  f.turns[0].end({ ...success, usage: { cumulativeFrom: null, samples: [first, second, second] } });
+  await flush();
+  f.user('Deuxième tour');
+  await flush();
+  assert.equal(f.turns[1].session, f.turns[0].session);
+  f.turns[1].end({ ...success, usage: {
+    cumulativeFrom: second,
+    samples: [second, { input: 350, output: 45, cacheRead: 230 }],
+  } });
+  await flush();
+
+  f.service.recycle(f.root);
+  f.user('Demande après recyclage');
+  await flush();
+  assert.match(f.turns[2].content, /You replace a recycled coordinator/);
+  f.turns[2].end({ started: false, error: 'Refus fictif' });
+  await flush();
+
+  f.service.stop();
+  const reopened = createOrchestratorService(f.deps);
+  const { metrics } = await reopened.state(f.root);
+  assert.deepEqual(metrics.recycles, [
+    { provider: 'codex', reason: 'manual', count: 1 },
+    { provider: 'codex', reason: 'refused', count: 1 },
+  ]);
+  assert.deepEqual(metrics.turns, [{
+    role: 'coordinator', provider: 'codex', outcome: 'success', attempts: 2, recapsSent: 0,
+    observedCalls: 3, turnsWithoutObservedCalls: 0,
+    tokens: {
+      input: { known: 350, unknownTurns: 0 },
+      output: { known: 45, unknownTurns: 0 },
+      cacheRead: { known: 230, unknownTurns: 0 },
+      cacheWrite: { known: null, unknownTurns: 2 },
+    },
+  }, {
+    role: 'coordinator', provider: 'codex', outcome: 'refused', attempts: 1, recapsSent: 0,
+    observedCalls: 0, turnsWithoutObservedCalls: 1,
+    tokens: {
+      input: { known: null, unknownTurns: 1 },
+      output: { known: null, unknownTurns: 1 },
+      cacheRead: { known: null, unknownTurns: 1 },
+      cacheWrite: { known: null, unknownTurns: 1 },
+    },
+  }]);
+});
+
+test('Le lot dépilé et les pièces jointes survivent à un redémarrage', async ctx => {
+  const f = fixture(ctx);
+  const upload = { path: '/tmp/piece-fictive.pdf', name: 'piece-fictive.pdf', mimeType: 'application/pdf', size: 12 };
+  f.service.postUserMessage(f.root, 'Première demande', 1, [upload]);
+  await flush();
+  f.user('Demande suivante');
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  let state = await restarted.state(f.root);
+  assert.equal(state.orchestrator.pending[0].text, 'Demande suivante');
+  assert.equal(state.orchestrator.inFlight?.events[0].text, 'Première demande');
+  assert.equal(state.messages.find(message => message.text === 'Première demande')?.uploads?.[0].path, upload.path);
+  await f.tick(3000);
+  const resumed = f.turns.find(turn => turn.content.slice(turn.content.lastIndexOf('<wake')).includes('verify_before_replay="true"'))!;
+  const wake = resumed.content.slice(resumed.content.lastIndexOf('<wake'));
+  assert.ok(wake.indexOf('Première demande') < wake.indexOf('Demande suivante'));
+  assert.equal(resumed.options.attachments?.[0].path, upload.path);
+  resumed.end();
+  await flush();
+  state = await restarted.state(f.root);
+  assert.equal(state.orchestrator.inFlight, undefined);
+});
+
+test('Un post persisté est vérifié avant reprise et ne se duplique pas', async ctx => {
+  const f = fixture(ctx);
+  f.user('Publier le résultat');
+  await flush();
+  await f.call('post_message', { text: 'Résultat déjà publié.' });
+  f.user('Nouvelle demande');
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  assert.equal((await restarted.state(f.root)).messages.filter(message => message.text === 'Résultat déjà publié.').length, 1);
+  await f.tick(3000);
+  const resumed = f.turns.find(turn => turn.content.slice(turn.content.lastIndexOf('<wake')).includes('verify_before_replay="true"'))!;
+  assert.match(resumed.content, /Résultat déjà publié\./);
+  resumed.end();
+  await flush();
+  assert.equal((await restarted.state(f.root)).messages.filter(message => message.text === 'Résultat déjà publié.').length, 1);
+});
+
+test('Un fil créé avant redémarrage reste unique et apparaît dans le lot de vérification', async ctx => {
+  const f = fixture(ctx);
+  f.user('Démarrer un fil');
+  await flush();
+  await f.start('Fil fictif');
+  assert.equal((await f.state()).threads.filter(thread => thread.title === 'Fil fictif').length, 1);
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  assert.equal((await restarted.state(f.root)).threads.filter(thread => thread.title === 'Fil fictif').length, 1);
+  await f.tick(3000);
+  const resumed = f.turns.find(turn => turn.content.slice(turn.content.lastIndexOf('<wake')).includes('verify_before_replay="true"'))!;
+  assert.match(resumed.content, /Fil fictif/);
+  assert.equal((await restarted.state(f.root)).threads.filter(thread => thread.title === 'Fil fictif').length, 1);
+  resumed.end();
+  await flush();
+});
+
+test('Un quota avec remise à zéro suspend le fournisseur sans perdre les messages entrants', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.turns[0].end({ started: true, error: "You've hit your usage limit. Try again in 1 minute.", reason: 'quota' });
+  await flush();
+  const resetAt = new Date(f.deps.now().getTime() + 60000).toISOString();
+  let state = await f.state();
+  assert.equal(state.orchestrator.providerSuspensions?.claude?.resetAt, resetAt);
+  assert.equal(state.messages.filter(message => message.author === 'orchestrator' && message.posted).length, 1);
+  assert.match(state.messages.find(message => message.author === 'orchestrator' && message.posted)!.text, /Reprise prévue/);
+  f.user('Demande pendant la suspension');
+  await flush();
+  assert.equal(f.turns.length, 1);
+  await f.tick(60000);
+  assert.equal(f.turns.length, 2);
+  state = await f.state();
+  assert.equal(state.orchestrator.providerSuspensions?.claude, undefined);
+  f.turns[1].end();
+  await flush();
+});
+
+test('Un quota sans date reste suspendu jusqu’au recyclage explicite', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.turns[0].end({ started: true, error: 'API rate limit exceeded', reason: 'quota' });
+  await flush();
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude?.resetAt, null);
+  f.user('Demande pendant la suspension');
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  await f.tick(60000);
+  assert.equal(f.turns.length, 1);
+  assert.equal((await restarted.state(f.root)).orchestrator.providerSuspensions?.claude?.resetAt, null);
+  assert.equal(JSON.parse(readFileSync(path.join(f.root, '.piecemaker/orchestrateur/etat.json'), 'utf8')).orchestrator.providerSuspensions.claude.resetAt, null);
+  restarted.stop();
+  f.service.recycle(f.root);
+  await flush();
+  assert.equal(f.turns.length, 2);
+  f.turns[1].end({ started: true, error: 'Tour arrêté à la demande.', reason: 'aborted' });
+  await flush();
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude, undefined);
+});
+
+test('Un changement vers Codex pendant un quota Claude laisse Codex démarrer', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.service.updateSettings(f.root, { orchestratorProvider: 'codex' });
+  f.turns[0].end({ started: true, error: 'API rate limit exceeded', reason: 'quota' });
+  await flush();
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude?.resetAt, null);
+  assert.equal(f.turns.length, 2);
+  assert.equal(f.turns[1].options.provider, 'codex');
+  f.turns[1].end();
+  await flush();
+});
+
+test('Un arrêt demandé ne suspend pas le fournisseur et ne publie pas une alerte d’échec', async ctx => {
+  const f = fixture(ctx);
+  f.user('Première demande');
+  await flush();
+  f.turns[0].end({ started: true, error: 'Tour interrompu.', reason: 'aborted' });
+  await flush();
+  const state = await f.state();
+  assert.equal(state.orchestrator.providerSuspensions?.claude, undefined);
+  assert.equal(state.messages.some(message => message.text.startsWith('Échec du coordinateur : Tour interrompu.')), false);
+});
+
 test('Les places sont propres au fournisseur. Un échec relance une fois et un arrêt libère la place.', async ctx => {
   const f = fixture(ctx);
   f.service.updateSettings(f.root, { concurrency: { claude: 1 } });
@@ -116,7 +306,8 @@ test('Les places sont propres au fournisseur. Un échec relance une fois et un a
   await flush();
   const retry = f.turns.at(-1)!;
   assert.equal(retry.session, a.sessionId);
-  assert.match(retry.content, /Erreur fictive/);
+  const inFlightInput = (await f.state()).threads.find(t => t.id === a.id)!.inFlight!.input;
+  assert.ok(retry.content.includes(inFlightInput));
   retry.end({ started: true, error: 'Nouvel échec' });
   await flush();
   await f.tick(3000);
@@ -126,6 +317,76 @@ test('Les places sont propres au fournisseur. Un échec relance une fois et un a
   assert.equal(s.threads.find(t => t.id === c.id)?.state, 'stopped');
   assert.equal(f.turns.filter(t => t.session === c.sessionId).length, 1);
   assert.ok(f.sessions.includes(b.title));
+});
+
+test('Chaque nouvelle demande transitoire reçoit sa propre relance', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const t = await f.start('Deux demandes');
+  const first = f.turns.at(-1)!;
+  const firstInput = (await f.state()).threads[0].inFlight!.input;
+  first.end({ started: true, error: 'Erreur transitoire 1' });
+  await flush();
+  const firstRetry = f.turns.at(-1)!;
+  assert.ok(firstRetry.content.includes(firstInput));
+  assert.equal((await f.state()).threads[0].retries, 1);
+  firstRetry.end();
+  await flush();
+  await f.call('message_thread', { thread_id: t.id, text: 'Deuxième demande' });
+  await flush();
+  const second = f.turns.at(-1)!;
+  assert.match(second.content, /Deuxième demande/);
+  const secondInput = (await f.state()).threads[0].inFlight!.input;
+  second.end({ started: true, error: 'Erreur transitoire 2' });
+  await flush();
+  const secondRetry = f.turns.at(-1)!;
+  assert.ok(secondRetry.content.includes(secondInput));
+  assert.equal((await f.state()).threads[0].retries, 2);
+  secondRetry.end();
+  await flush();
+  const state = await f.state();
+  assert.equal(state.threads[0].replies.length, 2);
+  assert.equal(state.threads[0].retries, 2);
+});
+
+test('Une réponse déjà enregistrée reprend sans dupliquer sa réponse ni son livrable', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const t = await f.start('Réponse avec livrable');
+  const threadRunsBeforeRestart = f.turns.filter(turn => turn.session === t.sessionId).length;
+  await f.service.call(f.root, t.key, 'reply', { text: 'Réponse explicite', attached_outputs: [
+    { kind: 'file', ref: 'note-fictive.md' },
+  ] });
+  assert.equal((await f.state()).threads[0].inFlight?.reply?.text, 'Réponse explicite');
+  f.service.stop();
+  f.processing.clear();
+  const restarted = createOrchestratorService(f.deps);
+  restarted.start();
+  ctx.after(() => restarted.stop());
+  await f.tick(3000);
+  const state = await restarted.state(f.root);
+  assert.equal(state.threads[0].replies.filter(reply => reply.text === 'Réponse explicite').length, 1);
+  assert.equal(state.deliverables.filter(deliverable => deliverable.ref === 'note-fictive.md').length, 1);
+  assert.equal(state.threads[0].inFlight, undefined);
+  assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, threadRunsBeforeRestart);
+});
+
+test('Un fil attend la fin de la suspension de son fournisseur avant sa relance', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const t = await f.start('Reprendre après quota');
+  f.turns.at(-1)!.end({ started: true, error: "You've hit your usage limit. Try again in 1 minute.", reason: 'quota' });
+  await flush();
+  assert.equal((await f.state()).threads.find(thread => thread.id === t.id)?.state, 'failed');
+  assert.equal((await f.state()).orchestrator.providerSuspensions?.claude?.resetAt, new Date(f.deps.now().getTime() + 60000).toISOString());
+  assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, 1);
+  await f.tick(60000);
+  assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, 2);
+  f.turns.at(-1)!.end();
+  await flush();
 });
 
 test('Une autorisation bloque le fil. Le choix libère la carte et la boîte part en un tour.', async ctx => {
@@ -272,6 +533,11 @@ for (const trigger of ['tours', 'usage', 'échec', 'manuel', 'fournisseur']) {
     assert.equal(reads, 0);
     f.turns[0].end(trigger === 'échec' ? { started: true, error: 'Erreur fictive' } : success);
     await flush();
+    if (trigger === 'usage') {
+      const { metrics } = await f.state();
+      assert.deepEqual(metrics.recycles, [{ provider: 'claude', reason: 'context_limit', count: 1 }]);
+      assert.deepEqual(metrics.turns[0].tokens.input, { known: null, unknownTurns: 1 });
+    }
     assert.notEqual(f.turns[1].session, first.sessionId);
     assert.match(f.turns[1].content, /Do not repost anything[\s\S]*Mémoire fictive/);
     assert.ok(f.turns[1].content.includes(original));
@@ -353,12 +619,13 @@ test('Le redémarrage conserve les événements et reprend une fois le fil inter
   assert.equal(snapshot.orchestrator.pending[0].text, 'Message en attente');
   assert.equal(snapshot.threads[0].state, 'failed');
   assert.equal(snapshot.threads[0].error, 'Interrompu : serveur redémarré');
+  const interruptedInput = snapshot.threads[0].inFlight!.input;
   const saved = JSON.parse(readFileSync(path.join(f.root, '.piecemaker/orchestrateur/etat.json'), 'utf8'));
   assert.equal(saved.revision, snapshot.revision);
   f.processing.clear();
   await f.tick(3000);
   assert.equal((await restarted.state(f.root)).threads[0].retries, 1);
-  assert.match(f.turns.slice().reverse().find(t => t.session === snapshot.threads[0].sessionId)!.content, /serveur redémarré/);
+  assert.ok(f.turns.slice().reverse().find(t => t.session === snapshot.threads[0].sessionId)!.content.includes(interruptedInput));
 });
 
 test('Le fil reçoit le choix de l’avocat et la recherche rapide revient sans créer de fil', async ctx => {
@@ -433,14 +700,19 @@ test('Sans fournisseur connecté, l’orchestrateur prévient une fois, réessai
   assert.equal(state.orchestrator.pending.length, 0);
 });
 
-test('Le chat conserve les posts et les sorties, et fournit le modèle du tour privé', async ctx => {
+test('Le modèle du projet prime, le défaut préserve le choix compatible du chat', async ctx => {
   const f = fixture(ctx);
   const chat = await f.service.session(f.root, 1);
   f.deps.sessionModel = id => id === chat.sessionId ? 'modele-fictif' : null;
+  f.deps.models = async () => [
+    { value: 'modele-fictif', label: 'Modèle du chat' },
+    { value: 'modele-projet', label: 'Modèle du projet' },
+  ];
+  f.service.updateSettings(f.root, { orchestratorModel: 'modele-projet' });
   f.user('Prépare le document');
   await flush();
   assert.notEqual(f.turns[0].session, chat.sessionId);
-  assert.equal(f.turns[0].options.model, 'modele-fictif');
+  assert.equal(f.turns[0].options.model, 'modele-projet');
   await f.call('post_message', { text: 'Document prêt', attached_outputs: [{ kind: 'file', ref: 'exemple.docx' }] });
   await f.call('no_reply_needed', { reason: 'nothing_to_add' });
   f.turns[0].end();
@@ -451,6 +723,17 @@ test('Le chat conserve les posts et les sorties, et fournit le modèle du tour p
   ]);
   assert.deepEqual(history?.[1].agentCard?.outputs, [{ kind: 'file', ref: 'exemple.docx' }]);
   assert.equal(await f.service.chatHistory(f.root, f.turns[0].session), null);
+  f.service.updateSettings(f.root, { orchestratorModel: '' });
+  f.user('Continue le document');
+  await flush();
+  assert.equal(f.turns.at(-1)!.options.model, 'modele-fictif');
+  f.turns.at(-1)!.end();
+  await flush();
+  f.service.updateSettings(f.root, { orchestratorModel: 'modele-inconnu' });
+  f.user('Relance avec le modèle inconnu');
+  await flush();
+  assert.equal(f.turns.length, 2);
+  assert.ok((await f.state()).messages.some(message => message.text.includes('Modèle « modele-inconnu » inconnu pour claude')));
 });
 
 test('Une session de chat disparue de la base locale se recrée au lieu d’être servie', async ctx => {
@@ -479,7 +762,7 @@ test('Un ancien dossier conserve son chat et attend le prochain événement pour
   const old = JSON.parse(readFileSync(file, 'utf8'));
   delete old.orchestrator.chatSessionId;
   const message = { author: 'orchestrator', at: '2026-01-01', attachments: [], decisionIds: [], reactions: [] };
-  old.messages.push({ ...message, id: 'post', text: 'Réponse publiée' }, { ...message, id: 'fin', text: 'Récapitulatif privé' });
+  old.messages.push({ ...message, id: 'post', text: 'Réponse publiée\n<CITATIONS>[]</CITATIONS>' }, { ...message, id: 'fin', text: 'Récapitulatif privé' });
   f.deps.previousPostIds = async id => new Set(id === 'ancien-chat' ? ['post'] : []);
   Object.assign(old.orchestrator, { sessionId: 'ancien-chat', provider: 'claude', turns: 12 });
   writeFileSync(file, JSON.stringify(old));
@@ -495,6 +778,22 @@ test('Un ancien dossier conserve son chat et attend le prochain événement pour
   assert.notEqual(f.turns[0].session, 'ancien-chat');
   assert.match(f.turns[0].content, /You replace a recycled coordinator[\s\S]*Suite/);
   assert.equal(wakeDisplay(f.turns[0].content), 'Suite');
+});
+
+test('Les posts et éditions publiques retirent le bloc de citations vide', async ctx => {
+  const f = fixture(ctx);
+  f.user('Publier la réponse');
+  await flush();
+  const chat = await f.service.session(f.root, 1);
+  const posted = await f.call('post_message', { text: 'Réponse utile.\n<CITATIONS>[]</CITATIONS>', notify: true }) as { message_id: string };
+  assert.equal((await f.state()).messages.find(message => message.id === posted.message_id)?.text, 'Réponse utile.');
+  assert.deepEqual(f.notices, ['Réponse utile.']);
+  assert.equal((await f.service.chatHistory(f.root, chat.sessionId!))?.find(message => message.role === 'assistant')?.content, 'Réponse utile.');
+  await f.call('edit_message', { message_id: posted.message_id, text: 'Réponse utile.\n<CITATIONS>[{"ref":1}]</CITATIONS>' });
+  assert.equal((await f.state()).messages.find(message => message.id === posted.message_id)?.text, 'Réponse utile.\n<CITATIONS>[{"ref":1}]</CITATIONS>');
+  await f.call('edit_message', { message_id: posted.message_id, text: 'Réponse corrigée.\n<CITATIONS>[]</CITATIONS>' });
+  assert.equal((await f.state()).messages.find(message => message.id === posted.message_id)?.text, 'Réponse corrigée.');
+  await assert.rejects(f.call('post_message', { text: '<CITATIONS>[]</CITATIONS>' }), { code: 400 });
 });
 
 test('Un wake sans message de l’avocat s’affiche comme une ligne lisible', () => {
@@ -572,4 +871,16 @@ test('Un ancien réglage automatique des fils suit désormais le chat principal'
   const again = createOrchestratorService(f.deps);
   ctx.after(() => again.stop());
   assert.equal((await again.state(f.root)).settings.defaultProvider, 'chat');
+});
+
+test('Effacer le modèle d’un fournisseur rétablit son modèle de catalogue pour les fils', async ctx => {
+  const f = fixture(ctx);
+  f.deps.defaultModel = async provider => `catalogue-${provider}`;
+  f.service.updateSettings(f.root, { defaultModels: { claude: 'modele-personnalise' } });
+  f.user('Démarrer un fil');
+  await flush();
+  assert.equal((await f.start('Premier fil', { provider: 'claude' })).model, 'modele-personnalise');
+  f.service.updateSettings(f.root, { defaultModels: { claude: '' } });
+  assert.deepEqual((await f.state()).settings.defaultModels, {});
+  assert.equal((await f.start('Fil remis au défaut', { provider: 'claude' })).model, 'catalogue-claude');
 });

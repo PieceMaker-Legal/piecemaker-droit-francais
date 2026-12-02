@@ -1,3 +1,5 @@
+import { open, stat, type FileHandle } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 import { createRequire } from 'module';
 import express from 'express';
 import path from 'path';
@@ -16,7 +18,6 @@ import { providerAuthService } from '@/modules/providers/services/provider-auth.
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { findApplicationRoot, getApplicationDataRoot, getModuleDirectory, readObjectRecord } from '@/shared/utils.js';
 
-
 import { createAgentInstructionsRouter, startAgentInstructionsMigration } from './agent-instructions.js';
 import { reconcileClaudeHooks, reconcileCodexHooks, reconcileVibeHooks } from './claude-hooks.js';
 import { createBrain } from './brain.js';
@@ -25,7 +26,7 @@ import { installCustomFiles } from './custom-files.js';
 import { startRequiredAnonymizer } from './anonymizer/lifecycle.js';
 import { installSessionProxyRuntime } from './anonymizer/session-runtime.js';
 import { installCodexPlanRuntime } from './codex-plan.js';
-import { installOrchestratorRuntime } from './orchestrator-runtime.js';
+import { installOrchestratorRuntime, resolveOrchestratorTurnResult } from './orchestrator-runtime.js';
 import { installCodexEventsRuntime } from './codex-events.js';
 import { createProviderLimits, createProviderLimitsRouter } from './provider-limits.js';
 import { createHermesRouter } from './hermes/routes.js';
@@ -163,6 +164,78 @@ const brain = createBrain({
 try { brain.ensureConfigured(); } catch (error) { console.warn('[piecemaker] Brain :', error); }
 const providerStatuses = createOrchestratorProviderStatuses(providerAuthService.getProviderAuthStatus, mistralSdkAuth.status);
 const providerLimits = createProviderLimits({ connected: providerStatuses });
+function tokenCount(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+async function indexedTranscript(sessionId: string, provider: 'claude' | 'codex') {
+  let session = sessionsDb.getSessionById(sessionId);
+  if (!session?.provider_session_id) return null;
+  if (!session.jsonl_path) {
+    await providerRegistry.resolveProvider(provider).sessionSynchronizer.synchronize(new Date(session.created_at));
+    session = sessionsDb.getSessionById(sessionId);
+  }
+  return session?.provider_session_id && session.jsonl_path
+    ? { nativeId: session.provider_session_id, file: session.jsonl_path, stat: await stat(session.jsonl_path) }
+    : null;
+}
+
+async function* transcriptRows(handle: FileHandle, start: number, end: number, type: 'event_msg' | 'assistant') {
+  if (end < start) return;
+  const input = handle.createReadStream({ start, end, autoClose: false });
+  for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+    if (!line.includes('"' + type + '"')) continue;
+    try {
+      const row = readObjectRecord(JSON.parse(line));
+      if (row?.type === type) yield row;
+    } catch { continue; }
+  }
+}
+
+async function transcriptTurnUsage(sessionId: string, provider: 'claude' | 'codex', nativeBefore: string | null, before: Awaited<ReturnType<typeof indexedTranscript>>) {
+  const current = await indexedTranscript(sessionId, provider);
+  if (!current) return;
+  if (nativeBefore && (!before || nativeBefore !== current.nativeId || before.nativeId !== current.nativeId
+    || before.stat.ino !== current.stat.ino || before.stat.dev !== current.stat.dev || before.stat.size > current.stat.size)) return;
+  const start = before?.stat.size ?? 0;
+  if (start === current.stat.size) return;
+  const handle = await open(current.file, 'r');
+  try {
+    const opened = await handle.stat();
+    if (opened.ino !== current.stat.ino || opened.dev !== current.stat.dev || opened.size < current.stat.size) return;
+    if (provider === 'codex') {
+      async function* counts(from: number, to: number) {
+        for await (const row of transcriptRows(handle, from, to, 'event_msg')) {
+          const payload = readObjectRecord(row.payload);
+          if (payload?.type !== 'token_count') continue;
+          const usage = readObjectRecord(readObjectRecord(payload.info)?.total_token_usage);
+          if (usage) yield { input: tokenCount(usage.input_tokens), output: tokenCount(usage.output_tokens), cacheRead: tokenCount(usage.cached_input_tokens) };
+        }
+      }
+      let cumulativeFrom = null;
+      for await (const sample of counts(0, start - 1)) cumulativeFrom = sample;
+      const samples = [];
+      for await (const sample of counts(start, current.stat.size - 1)) samples.push(sample);
+      return { samples, cumulativeFrom };
+    }
+
+    const calls = new Map<string, { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }>();
+    for await (const row of transcriptRows(handle, start, current.stat.size - 1, 'assistant')) {
+      const message = readObjectRecord(row.message);
+      if (!message || typeof message.id !== 'string' || message.model === '<synthetic>') continue;
+      const usage = readObjectRecord(message.usage);
+      const cacheRead = tokenCount(usage?.cache_read_input_tokens);
+      const cacheWrite = tokenCount(usage?.cache_creation_input_tokens);
+      const directInput = tokenCount(usage?.input_tokens);
+      const input = directInput === undefined || cacheRead === undefined || cacheWrite === undefined ? undefined : directInput + cacheRead + cacheWrite;
+      calls.set(message.id, { input, output: tokenCount(usage?.output_tokens), cacheRead, cacheWrite });
+    }
+    return { samples: [...calls.values()] };
+  } finally {
+    await handle.close();
+  }
+}
+
 const orchestrator = createOrchestratorService({
   centralRoot: brain.root,
   prepareCentral: brain.prepare,
@@ -209,12 +282,24 @@ const orchestrator = createOrchestratorService({
   models: async provider => (await providerModelsService.getProviderModels(provider)).OPTIONS.map(({ value, label }) => ({ value, label: label ?? value })),
   openSession: (provider, root, title, hidden) => sessionsService.createAppSession(provider, root, title, hidden).sessionId,
   runTurn: async (sessionId, userId, content, options) => {
+    const { provider } = options;
+    const nativeBefore = sessionsDb.getSessionById(sessionId)?.provider_session_id ?? null;
+    const before = provider !== 'mistral' && nativeBefore ? await indexedTranscript(sessionId, provider).catch(() => null) : null;
     const result = await runDetachedChatTurn({
       sessionId, userId, content, displayContent: wakeDisplay(content) ?? undefined,
       options: { ...orchestratorTurnOptions(userId, options), attachments: options.attachments, model: options.model, effort: options.effort, piecemakerOrchestrator: true },
     }, { runtime: providerRuntimeService });
-    const complete = chatRunRegistry.getRun(sessionId)?.events.find(event => event.kind === 'complete');
-    return result.started && !result.error && complete?.success === false ? { ...result, error: 'Tour interrompu.' } : result;
+    const events = result.started ? chatRunRegistry.getRun(sessionId)?.events ?? [] : [];
+    const turn = resolveOrchestratorTurnResult(result, events);
+    if (!turn.started) return turn;
+    const usage = provider === 'mistral'
+      ? { samples: events.flatMap(event => {
+        if (event.kind !== 'status' || event.text !== 'token_budget' || event.provider !== 'mistral') return [];
+        const budget = readObjectRecord(event.tokenBudget);
+        return budget ? [{ input: tokenCount(budget.inputTokens), output: tokenCount(budget.outputTokens) }] : [];
+      }) }
+      : await transcriptTurnUsage(sessionId, provider, nativeBefore, before).catch(() => undefined);
+    return { ...turn, usage };
   },
   lastAnswer: lastSessionAnswer,
   herissonReport,

@@ -12,7 +12,7 @@ const CLAUDE_RESETS = /(?:hit your (?:[\w-]+ )*limit|limit reached)\s*[·∙•|
 const CODEX_LIMIT = /hit your usage limit/i;
 const CODEX_AT = /try again at\s+([^\n]+?)\.?\s*$/im;
 const CODEX_IN = /try again in\s+([^\n.]+)/i;
-const GENERIC_LIMIT = /\b(?:usage limit reached|rate[ _-]?limit(?:ed| exceeded|_error| reached)|too many requests|quota (?:exceeded|reached)|capacity exceeded|insufficient_quota|(?:error|erreur|status)\W{0,3}429)\b/i;
+const GENERIC_LIMIT = /\b(?:usage limit reached|rate[ _-]?limits?(?:ed| exceeded|_error| reached)|too many requests|quota (?:exceeded|reached)|capacity exceeded|insufficient_quota|(?:error|erreur|status)\W{0,3}429)\b/i;
 
 type WallClock = { year?: number; month?: number; day?: number; weekday?: number; hour: number; minute: number };
 

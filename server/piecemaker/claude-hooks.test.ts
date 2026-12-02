@@ -46,6 +46,9 @@ test('registers the Légifrance search guard and the sub-agent check in Codex ho
     const guards = groups.filter((group) => group.matcher === 'mcp__.*legifrance.*__Search_.*');
     assert.equal(guards.length, 1);
     assert.ok(guards[0].hooks[0].command.includes('PIECEMAKER_HOOK_CLIENT=codex'));
+    const cuaGuards = groups.filter((group) => group.matcher === '^(js|js_reset|mcp__cua_repl__js|mcp__cua_repl__js_reset)$');
+    assert.equal(cuaGuards.length, 1);
+    assert.ok(cuaGuards[0].hooks[0].command.includes('guard-cua.mjs'));
     assert.equal(groups.filter((group) => group.hooks[0].command.includes('guard-ontologie.mjs')).length, 1);
     assert.ok(groups.some((group) => group.hooks[0].command === 'echo perso'));
     const checks = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.SubagentStop as Array<{ matcher: string; hooks: Array<{ command: string }> }>;
@@ -117,7 +120,7 @@ test('installs the PieceMaker hooks in ~/.vibe/hooks.toml only when Vibe is pres
     assert.equal((await reconcileVibeHooks(applicationRoot, home)).ok, true);
     assert.equal(fs.readFileSync(file, 'utf8'), first);
     const names = [...first.matchAll(/^name = "([^"]+)"/gm)].map((match) => match[1]);
-    assert.deepEqual(names, ['perso', 'piecemaker-cloisonnement', 'piecemaker-protect-originals', 'piecemaker-guard-ontologie', 'piecemaker-guard-legal-search', 'piecemaker-guard-secrets', 'piecemaker-classify-ai-documents', 'piecemaker-herisson', 'piecemaker-herisson-fin-de-tour', 'piecemaker-verify-subagent']);
+    assert.deepEqual(names, ['perso', 'piecemaker-protect-originals', 'piecemaker-guard-ontologie', 'piecemaker-guard-legal-search', 'piecemaker-guard-secrets', 'piecemaker-classify-ai-documents', 'piecemaker-herisson', 'piecemaker-herisson-fin-de-tour', 'piecemaker-verify-subagent']);
     assert.ok(first.includes('vibe-hook.mjs'));
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
+import { openProjectStore } from '../store.js';
 import { createOrchestratorService } from '../service.js';
 import type { OrchestratorDependencies, TurnOptions, TurnResult } from '../types.js';
 
@@ -43,6 +44,47 @@ function fixture(ctx: TestContext) {
   const call = async (tool: string, args: Record<string, unknown> = {}) => service.call(central, (await state()).orchestrator.key, tool, args);
   return { central, dupont, exemple, autre, service, opened, turns, reports, state, call };
 }
+
+test('L’agent central distingue le récapitulatif lancé du fil interrompu au redémarrage', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.exemple], recycleAfter: 1 });
+  f.service.postUserMessage(f.central, 'Premier tour', 1);
+  await flush();
+  f.turns[0].end({ started: true, error: null, usage: {
+    samples: [{ input: 20, output: 3, cacheRead: 0, cacheWrite: 5 }],
+  } });
+  await flush();
+  assert.equal((await f.state()).metrics.turns[0].recapsSent, 0);
+
+  f.service.postUserMessage(f.central, 'Démarrer un fil', 1);
+  await flush();
+  await f.call('start_thread', {
+    title: 'Fil fictif', instructions: 'Lire', ack_project: 'Je lance', ack_thread: 'Je lis',
+    folder: f.exemple,
+  });
+  await flush();
+  f.turns[1].end({ started: true, error: null, usage: {
+    samples: [{ input: 30, output: 5, cacheRead: 10, cacheWrite: 0 }, { input: 50, output: 2, cacheRead: 30, cacheWrite: 0 }],
+  } });
+  await flush();
+  f.service.stop();
+
+  const { metrics } = openProjectStore(f.central).state;
+  assert.deepEqual(metrics.recycles, [{ provider: 'claude', reason: 'turn_limit', count: 2 }]);
+  assert.deepEqual(metrics.turns.map(({ role, provider, outcome, attempts, recapsSent, observedCalls }) =>
+    [role, provider, outcome, attempts, recapsSent, observedCalls]), [
+    ['coordinator', 'claude', 'success', 2, 1, 3],
+    ['thread', 'claude', 'interrupted', 1, 0, 0],
+  ]);
+  assert.deepEqual(metrics.turns[0].tokens, {
+    input: { known: 100, unknownTurns: 0 },
+    output: { known: 10, unknownTurns: 0 },
+    cacheRead: { known: 40, unknownTurns: 0 },
+    cacheWrite: { known: 5, unknownTurns: 0 },
+  });
+  assert.deepEqual(metrics.turns[1].tokens.input, { known: null, unknownTurns: 1 });
+  assert.deepEqual(openProjectStore(f.central).state.metrics, metrics);
+});
 
 test('L’agent central ouvre sa conversation dans son propre dossier et choisit ses dossiers parmi les dossiers connus', async ctx => {
   const f = fixture(ctx);
@@ -106,28 +148,145 @@ test('Un dossier non choisi exige l’accord de l’avocat avant que le fil part
   assert.equal(f.opened.at(-1)!.root, f.autre);
 });
 
-test('Le dream de l’agent central passe une fois par nuit à l’heure choisie et rend compte dans le chat', async ctx => {
+test('Un ajout explicite de dossier ne solde que ses demandes d’accès correspondantes', async ctx => {
+  const f = fixture(ctx);
+  f.service.postUserMessage(f.central, 'Organise les fils fictifs', 1);
+  await flush();
+  const autre = { title: 'Lire autre', instructions: 'Lire', ack_project: 'Je lance', ack_thread: 'Je lis', folder: 'Dossier Martin' };
+  const exemple = { ...autre, title: 'Lire exemple', folder: 'Societe Exemple' };
+  await f.call('start_thread', autre);
+  await f.call('start_thread', exemple);
+  let state = await f.state();
+  assert.deepEqual(state.messages.filter(message => message.folderRequest?.status === 'pending').map(message => message.folderRequest?.folder), [f.autre, f.exemple]);
+  f.service.updateSettings(f.central, { folders: [f.autre] });
+  state = await f.state();
+  assert.equal(state.messages.find(message => message.folderRequest?.folder === f.autre)?.folderRequest?.status, 'allowed');
+  assert.equal(state.messages.find(message => message.folderRequest?.folder === f.exemple)?.folderRequest?.status, 'pending');
+  assert.equal(state.threads.find(thread => thread.projectPath === f.autre)?.state, 'working');
+  assert.equal(state.threads.find(thread => thread.projectPath === f.exemple)?.state, 'queued');
+});
+
+test('Le dream sans activité de dossier ne rêve rien et reste réservé à l’agent central', async ctx => {
   const f = fixture(ctx);
   await f.state();
-  f.service.updateSettings(f.central, { dream: { enabled: true, hour: 12 } });
-  assert.deepEqual((await f.state()).settings.dream, { enabled: true, provider: 'auto', model: '', hour: 12 });
+  f.service.updateSettings(f.central, { dream: { enabled: true, cron: '0 12 * * *' } });
+  assert.deepEqual((await f.state()).settings.dream, { enabled: true, provider: 'auto', model: '', cron: '0 12 * * *' });
   ctx.mock.timers.tick(3000);
   for (let i = 0; i < 5; i++) await flush();
-  const run = f.turns.at(-1)!;
-  assert.ok(run.content.startsWith('# Dream'));
-  assert.equal(run.options.permissionMode, 'acceptEdits');
-  assert.ok(run.options.disallowedTools.includes('Bash'));
-  assert.deepEqual(f.opened.at(-1), { title: 'Dream', root: f.central, hidden: true });
-  run.end();
+  assert.equal(f.turns.length, 0);
+  assert.equal(f.opened.length, 0);
+  const s = await f.state();
+  assert.ok(s.dream?.lastResult?.includes('rien à rêver'));
+  assert.ok(s.messages.some(m => m.text.startsWith('Dream du ') && m.text.includes('rien à rêver')));
+  assert.throws(() => f.service.updateSettings(f.dupont, { dream: { enabled: true } }), /réservé/);
+});
+
+test('Le dream rêve chaque dossier actif par un tour analyze puis un tour organize sur son bundle OKF', async ctx => {
+  const f = fixture(ctx);
+  await f.state();
+  f.service.updateSettings(f.central, { folders: [f.dupont] });
+  f.service.postUserMessage(f.central, 'Mets à jour le suivi Dupont', 1);
+  await flush();
+  await f.call('start_thread', { title: 'Suivi Dupont', instructions: 'Suivi', ack_project: 'Je lance', ack_thread: 'Je m’en occupe', folder: f.dupont });
+  await flush();
+  f.turns.at(-1)!.end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.turns[0].end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.service.updateSettings(f.central, { dream: { enabled: true, cron: '0 12 * * *' } });
+  ctx.mock.timers.tick(3000);
+  for (let i = 0; i < 5; i++) await flush();
+  const dream = f.opened.find(o => o.title === 'Dream')!;
+  assert.deepEqual(dream, { title: 'Dream', root: f.dupont, hidden: true });
+  const sessionId = 'session-' + (f.opened.indexOf(dream) + 1);
+  const analyze = f.turns.at(-1)!;
+  assert.equal(analyze.session, sessionId);
+  assert.ok(analyze.content.startsWith('# Dream — analyze'));
+  assert.ok(analyze.content.includes(`Case folder: ${f.dupont}`));
+  assert.ok(analyze.content.includes('Suivi Dupont'));
+  assert.ok(analyze.content.includes('(no message)'));
+  assert.equal(analyze.options.permissionMode, 'acceptEdits');
+  assert.ok(analyze.options.allowedTools.includes('Skill'));
+  assert.ok(analyze.options.disallowedTools.includes('Bash'));
+  analyze.end();
+  for (let i = 0; i < 5; i++) await flush();
+  const organize = f.turns.at(-1)!;
+  assert.equal(organize.session, sessionId);
+  assert.ok(organize.content.startsWith('# Dream — organize'));
+  organize.end();
   for (let i = 0; i < 5; i++) await flush();
   const s = await f.state();
-  assert.equal(s.dream?.lastResult, 'Réponse');
-  assert.ok(s.messages.some(m => m.text.startsWith('Dream du ') && m.text.endsWith('Réponse')));
+  assert.equal(s.dream?.lastError, null);
+  assert.ok(s.dream?.lastResult?.includes('Réponse'));
+  assert.ok(s.messages.some(m => m.text.startsWith('Dream du ') && m.text.includes('Réponse')));
   const count = f.turns.length;
   ctx.mock.timers.tick(3000);
   for (let i = 0; i < 5; i++) await flush();
   assert.equal(f.turns.length, count);
-  assert.throws(() => f.service.updateSettings(f.dupont, { dream: { enabled: true } }), /réservé/);
+});
+
+test('Le dream ne démarre que pour les dossiers encore autorisés', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.autre, f.exemple] });
+  f.service.postUserMessage(f.central, 'Organise les dossiers fictifs', 1);
+  await flush();
+  await f.call('start_thread', { title: 'Suivi Alpha', instructions: 'Suivi', ack_project: 'Je lance', ack_thread: 'Je m’en occupe', folder: 'Dossier Martin' });
+  await f.call('start_thread', { title: 'Suivi Beta', instructions: 'Suivi', ack_project: 'Je lance', ack_thread: 'Je m’en occupe', folder: 'Societe Exemple' });
+  await flush();
+  for (const turn of f.turns.slice(1)) turn.end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.turns[0].end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.service.updateSettings(f.central, { folders: [f.autre] });
+  f.service.updateSettings(f.central, { dream: { enabled: true, cron: '0 12 * * *' } });
+  ctx.mock.timers.tick(3000);
+  for (let i = 0; i < 5; i++) await flush();
+  const dream = f.opened.filter(session => session.title === 'Dream');
+  assert.deepEqual(dream.map(session => session.root), [f.autre]);
+  const analyze = f.turns.at(-1)!;
+  assert.ok(analyze.content.includes('Suivi Alpha'));
+  assert.ok(!analyze.content.includes('Suivi Beta'));
+  analyze.end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.turns.at(-1)!.end();
+  for (let i = 0; i < 5; i++) await flush();
+});
+
+test('Le dream arrête son étape suivante si le dossier est retiré pendant l’analyse', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.autre] });
+  f.service.postUserMessage(f.central, 'Mets à jour le suivi fictif', 1);
+  await flush();
+  await f.call('start_thread', { title: 'Suivi fictif', instructions: 'Suivi', ack_project: 'Je lance', ack_thread: 'Je m’en occupe', folder: 'Dossier Martin' });
+  await flush();
+  f.turns.at(-1)!.end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.turns[0].end();
+  for (let i = 0; i < 5; i++) await flush();
+  f.service.updateSettings(f.central, { dream: { enabled: true, cron: '0 12 * * *' } });
+  ctx.mock.timers.tick(3000);
+  for (let i = 0; i < 5; i++) await flush();
+  const analyze = f.turns.at(-1)!;
+  assert.ok(analyze.content.startsWith('# Dream — analyze'));
+  f.service.updateSettings(f.central, { folders: [] });
+  analyze.end();
+  for (let i = 0; i < 5; i++) await flush();
+  assert.equal(f.turns.some(turn => turn.content.startsWith('# Dream — organize')), false);
+  assert.match((await f.state()).dream?.lastError ?? '', /Accès au dossier retiré/);
+});
+
+test('Un réglage dream à heure fixe devient un cron à l’ouverture du dossier', () => {
+  const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'pm-dream-')));
+  const dir = path.join(base, '.piecemaker', 'orchestrateur');
+  mkdirSync(path.join(dir, 'fichiers'), { recursive: true });
+  writeFileSync(path.join(dir, 'etat.json'), JSON.stringify({
+    version: 1, revision: 1, threads: [], messages: [], decisions: [], schedules: [], deliverables: [], lookups: [],
+    orchestrator: { chatSessionId: null, chatProvider: null, needsRecap: false, heldUpdates: [], sessionId: null, key: 'k', provider: null, turns: 0, running: false, pending: [], holdingUntil: null, quietAt: null, lastUserAt: null, postsSinceUser: 0, userId: null, recaps: 0 },
+    settings: { instructions: '', defaultProvider: 'chat', orchestratorProvider: 'auto', orchestratorModel: '', defaultModels: {}, concurrency: { claude: 3, codex: 3, mistral: 3 }, folders: [], recycleAfter: 60, dream: { enabled: true, provider: 'auto', model: '', hour: 20 } },
+  }));
+  const store = openProjectStore(base);
+  assert.deepEqual(store.state.settings.dream, { enabled: true, provider: 'auto', model: '', cron: '0 20 * * *' });
+  rmSync(base, { recursive: true, force: true });
 });
 
 test('La réponse d’un fil revient à l’agent central avec le rapport du Hérisson sur son travail', async ctx => {

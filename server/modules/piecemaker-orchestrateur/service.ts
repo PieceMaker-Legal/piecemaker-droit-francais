@@ -6,22 +6,29 @@ import { z } from 'zod/v4';
 
 import { isImageAttachmentDescriptor } from '@/shared/image-attachments.js';
 
-import { formatDream, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage } from './prompt.js';
+import { detectQuotaLimit } from '../../../shared/piecemaker/quota-limit.js';
+
+import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage } from './prompt.js';
 import { openProjectStore } from './store.js';
 import { RUNNABLE_PROVIDERS, THREAD_STATES } from './types.js';
 import type {
   ChatMessage, Decision, Deliverable, OrchestratorDependencies, ProviderChoice, Reaction,
-  Settings, Thread, ThreadReply, TurnOptions, WakeEvent,
+  RecycleReason, Settings, Thread, ThreadReply, TurnOptions, TurnOutcome, TurnResult, TurnRole, WakeEvent,
 } from './types.js';
 
 const SESSION_TITLE = 'PieceMaker Agent';
 const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil'];
+const EMPTY_CITATION_SUFFIX = /\s*<CITATIONS>\s*\[\s*\]\s*<\/CITATIONS>\s*$/;
 
 function refuse(code: 400 | 403 | 404 | 409, message: string): never {
   throw Object.assign(new Error(message), { code });
 }
 
 const string = z.string().trim().min(1);
+const publicText = z.string().transform(text => {
+  const cleaned = text.replace(EMPTY_CITATION_SUFFIX, '');
+  return cleaned === text ? text : cleaned.trimEnd();
+});
 const choice = z.enum(['auto', ...RUNNABLE_PROVIDERS]);
 const index = z.number().int().nonnegative();
 const outputs = z.array(z.object({ kind: z.enum(['file', 'artifact', 'link']), ref: string, title: string.optional() })).default([]);
@@ -40,12 +47,12 @@ const decisionInput = z.object({
 });
 const settingsInput = z.strictObject({
   instructions: z.string(), orchestratorProvider: choice, orchestratorModel: z.string(), defaultProvider: z.enum(['chat', ...RUNNABLE_PROVIDERS]),
-  defaultModels: z.partialRecord(z.enum(RUNNABLE_PROVIDERS), string),
+  defaultModels: z.partialRecord(z.enum(RUNNABLE_PROVIDERS), z.string().trim()),
   concurrency: z.partialRecord(z.enum(RUNNABLE_PROVIDERS), z.number().int().positive()),
   folders: z.array(string), recycleAfter: z.number().int().positive(),
-  dream: z.strictObject({ enabled: z.boolean(), provider: choice, model: z.string().trim(), hour: z.number().int().min(0).max(23) }).partial(),
+  dream: z.strictObject({ enabled: z.boolean(), provider: choice, model: z.string().trim(), cron: z.string().trim().min(1) }).partial(),
 }).partial();
-const DREAM_DEFAULTS = { enabled: false, provider: 'auto' as const, model: '', hour: 3 };
+const DREAM_DEFAULTS = { enabled: false, provider: 'auto' as const, model: '', cron: '0 3 * * *' };
 const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__fil', 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode'];
 const deliverableInput = z.object({
   deliverable_id: string.optional(), thread_id: string.optional(), title: string.optional(),
@@ -130,6 +137,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   let currentBatch: WakeEvent[] = [];
   let generation = 0;
   let retryAt = 0;
+  let waitingForQuota = false;
+  let holdInFlight = false;
+  const providerSuspensions = orch.providerSuspensions ??= {};
   const id = (prefix: string) => prefix + '_' + randomUUID();
   const dossiers = () => [...new Set(deps.approvedFolders().map(canonical))].filter(folder => folder !== root);
   function dossier(folder: string | undefined) {
@@ -152,12 +162,28 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     }
     return row;
   }
+  function suspendProvider(provider: Thread['provider'], error: string | null) {
+    const quota = detectQuotaLimit(error, deps.now());
+    const resetAt = quota?.resetAt && Number.isFinite(quota.resetAt.getTime()) ? quota.resetAt.toISOString() : null;
+    const knownResetAt = providerSuspensions[provider]?.resetAt ?? resetAt;
+    providerSuspensions[provider] = { resetAt: knownResetAt };
+    const resume = knownResetAt ? `Reprise prévue le ${new Date(knownResetAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Utilisez « Recycler l’orchestrateur maintenant » pour reprendre explicitement.';
+    const text = `Quota atteint chez ${provider}. ${resume}`;
+    const alert = state.messages.find(message => message.author === 'orchestrator' && message.text.startsWith(`Quota atteint chez ${provider}.`));
+    if (!alert) add('orchestrator', text, { posted: true });
+    else if (knownResetAt && !alert.text.includes('Reprise prévue')) {
+      alert.text = text;
+      alert.editedAt = now();
+    }
+    if (orch.chatSessionId) deps.chatChanged(orch.chatSessionId);
+  }
   function reaction(row: ChatMessage, by: Reaction['by'], emoji: string, on: boolean) {
     row.reactions = row.reactions.filter(r => r.by !== by || r.emoji !== emoji);
     if (on) row.reactions.push({ by, emoji });
   }
   function wake(type: WakeEvent['type'], trust: WakeEvent['trust'], text: string, extra: Partial<WakeEvent> = {}) {
     orch.pending.push({ type, trust, text, at: now(), ...extra });
+    holdInFlight = false;
     save();
     if (orch.chatSessionId && ['message', 'decision', 'widget_action'].includes(type)) deps.chatChanged(orch.chatSessionId);
     queueMicrotask(pump);
@@ -166,6 +192,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const available = await deps.providers(orch.userId);
     return RUNNABLE_PROVIDERS.find(p => (choice === 'auto' || choice === p) && available.some(s => s.provider === p && s.authenticated))
       ?? refuse(400, 'Fournisseur déconnecté. Utilisez suggest_connectors.');
+  }
+  async function orchestratorProvider(choice: ProviderChoice) {
+    const available = await deps.providers(orch.userId);
+    const selected = RUNNABLE_PROVIDERS.find(p => (choice === 'auto' || choice === p) && available.some(s => s.provider === p && s.authenticated));
+    return selected ? providerSuspensions[selected] ? null : selected : provider(choice);
   }
   async function knownModel(p: (typeof RUNNABLE_PROVIDERS)[number], model: string) {
     const models = await deps.models(p);
@@ -187,7 +218,22 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     }).catch(() => {}).finally(() => { recovery = undefined; });
     return recovery;
   }
-  function resetSession() {
+  async function runTurn(role: TurnRole, sessionId: string, content: string, options: TurnOptions, recap = false) {
+    const attempt = id('turn');
+    state.metrics.inFlight[attempt] = { role, provider: options.provider };
+    save();
+    let result: TurnResult | undefined;
+    try {
+      result = await deps.runTurn(sessionId, orch.userId, content, options);
+      return result;
+    } finally {
+      const outcome: TurnOutcome = result?.reason ?? (!result ? 'error' : !result.started ? 'refused' : result.error ? 'error' : 'success');
+      store.finishTurn(attempt, outcome, recap && result?.started === true, result?.usage);
+      save();
+    }
+  }
+  function resetSession(reason: RecycleReason) {
+    store.recycle(orch.provider, reason);
     generation++;
     Object.assign(orch, { key: randomUUID(), sessionId: null, turns: 0, provider: null, running: false, needsRecap: true, recaps: orch.recaps + 1 });
   }
@@ -205,59 +251,95 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return orch.chatSessionId;
   }
   function pump() {
-    if (!orch.running && orch.pending.length && deps.now().getTime() >= retryAt) void orchestrate();
+    if (!waitingForQuota && !holdInFlight && !orch.running && (orch.inFlight || orch.pending.length) && deps.now().getTime() >= retryAt) void orchestrate();
   }
   async function orchestrate() {
     generation++;
     const initialProvider = state.settings.orchestratorProvider;
     const recap = orch.needsRecap;
-    const batch = orch.pending.splice(0);
+    const priorInFlight = Boolean(orch.inFlight);
+    const batch = [...(orch.inFlight?.events ?? []), ...orch.pending.splice(0)];
+    const verifyBeforeReplay = orch.inFlight?.verifyBeforeReplay ?? false;
+    orch.inFlight = { events: batch, verifyBeforeReplay };
     currentBatch = batch;
     const userMessages = batch.filter(e => e.type === 'message').map(e => message(e.messageId));
     orch.running = true;
     for (const row of userMessages) reaction(row, 'system', '👀', true);
     save();
     let launched = false;
-    let rotate = false;
+    let rotate: RecycleReason | undefined;
+    let turnResult: TurnResult | undefined;
     try {
       if (recap) await recoverPreviousPosts();
-      const p = orch.provider ?? await provider(initialProvider);
+      const p = orch.provider && !providerSuspensions[orch.provider] ? orch.provider : await orchestratorProvider(initialProvider);
+      if (!p) {
+        waitingForQuota = true;
+        return;
+      }
       const chatSessionId = ensureChat(p);
-      const model = deps.sessionModel(chatSessionId) || state.settings.orchestratorModel || await deps.defaultModel(p);
+      const projectModel = state.settings.orchestratorModel;
+      const chatModel = deps.sessionModel(chatSessionId);
+      const chatModels = !projectModel && chatModel ? await deps.models(p) : [];
+      const matchingChatModel = chatModel && (!chatModels.length ? chatModel : chatModels.find(model => model.value.toLowerCase() === chatModel.toLowerCase())?.value);
+      const model = projectModel ? await knownModel(p, projectModel) : matchingChatModel ?? await deps.defaultModel(p);
       const permissions = await deps.permissions(p, orch.userId);
       const fresh = !orch.sessionId;
       orch.provider = p;
-      orch.sessionId = validSession(orch.sessionId) ?? deps.openSession(p, root, 'Coordination interne', true);
+      const liveSession = validSession(orch.sessionId);
+      if (orch.sessionId && !liveSession) store.recycle(p, 'session_missing');
+      orch.sessionId = liveSession ?? deps.openSession(p, root, 'Coordination interne', true);
       save();
       const preamble = fresh || recap ? formatPreamble({ state, projectPath: root, memory: store.memory(), sharedFolder: store.sharedFolder, recycled: recap, dossiers: central ? state.settings.folders : undefined }) : '';
-      const content = [preamble, formatWake({ ...orch, events: batch, now: deps.now() })].filter(Boolean).join('\n');
+      const events = verifyBeforeReplay ? batch.map(event => ({ ...event, attrs: { ...event.attrs, verify_before_replay: 'true' } })) : batch;
+      const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
-      const result = await deps.runTurn(orch.sessionId, orch.userId, content, {
+      const result = await runTurn('coordinator', orch.sessionId, content, {
         attachments: userMessages.flatMap(row => row.uploads ?? []),
         provider: p, model, effort: null, permissionMode: 'default',
         allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__orchestrateur', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
         disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__orchestrateur'), ...ORCHESTRATOR_DENIED])],
-      });
+      }, recap);
+      turnResult = result;
       if (!result.started) {
-        orch.pending.unshift(...batch);
         retryAt = deps.now().getTime() + 10000;
       }
       if (result.error || !result.started) throw new Error(result.error ?? 'Tour non démarré.');
+      orch.inFlight = undefined;
+      holdInFlight = false;
       orch.needsRecap = false;
       orch.turns++;
       const ratio = await deps.contextRatio(orch.sessionId, p).catch(() => null);
-      rotate = orch.turns >= state.settings.recycleAfter || (ratio !== null && ratio > 0.7);
+      if (orch.turns >= state.settings.recycleAfter) rotate = 'turn_limit';
+      else if (ratio !== null && ratio > 0.7) rotate = 'context_limit';
     } catch (error) {
-      rotate = launched;
-      if (!launched) retryAt = deps.now().getTime() + 10000;
-      if (!launched) orch.pending.unshift(...batch);
-      const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
-      if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
+      if (launched) rotate = turnResult?.reason ?? (turnResult?.started === false ? 'refused' : 'error');
+      if (!launched || turnResult?.started === false) {
+        if (!launched) retryAt = deps.now().getTime() + 10000;
+        if (!priorInFlight) {
+          orch.pending.unshift(...batch);
+          orch.inFlight = undefined;
+        }
+      }
+      if (turnResult?.reason === 'quota') {
+        if (turnResult.started && orch.inFlight) orch.inFlight.verifyBeforeReplay = true;
+      } else if (launched && turnResult?.started !== false) {
+        orch.inFlight!.verifyBeforeReplay = true;
+        holdInFlight = orch.pending.length === 0;
+      }
+      if (turnResult?.reason === 'quota' && orch.provider) {
+        suspendProvider(orch.provider, turnResult.error);
+        waitingForQuota = initialProvider === state.settings.orchestratorProvider;
+      } else if (turnResult?.reason !== 'aborted') {
+        const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
+        if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
+      }
     } finally {
       for (const row of userMessages) reaction(row, 'system', '👀', false);
       orch.running = false;
       currentBatch = [];
-      if (rotate || manualRecycle || initialProvider !== state.settings.orchestratorProvider) resetSession();
+      if (initialProvider !== state.settings.orchestratorProvider) resetSession('provider_change');
+      else if (manualRecycle) resetSession('manual');
+      else if (rotate) resetSession(rotate);
       manualRecycle = false;
       save();
       pump();
@@ -283,20 +365,36 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (row.approval?.threadId === t.id && row.approval.status === 'pending') row.approval.status = 'resolved';
     }
   }
-  function retry(t: Thread) {
+  function retry(t: Thread): boolean {
+    if (t.state !== 'failed' || invalidModel(t.error ?? '') || providerSuspensions[t.provider]) return false;
+    if (t.inFlight?.reply) {
+      const run = { reply: t.inFlight.reply };
+      runs.set(t.id, run);
+      void finish(t, run, null);
+      return true;
+    }
+    if (!t.inFlight) {
+      const input = t.inbox.splice(0).join('\n\n') || 'The previous turn was interrupted: ' + t.error + '. Pick up where you left off.';
+      t.inFlight = { input, retryCount: 0 };
+    }
+    if (t.inFlight.retryCount > 0) return false;
+    t.inFlight.retryCount = 1;
     t.retries++;
-    t.inbox.unshift('The previous turn was interrupted: ' + t.error + '. Pick up where you left off.');
     t.state = 'queued';
     threadWake(t, 'thread_retry', 'system', t.error ?? '');
+    return true;
   }
   function stopped(t: Thread) {
     runs.delete(t.id);
     clearApprovals(t);
+    t.inbox = [];
+    t.inFlight = undefined;
     Object.assign(t, { state: 'stopped', updatedAt: now(), external: false });
     threadWake(t, 'thread_stopped', 'system', 'Thread stopped.');
   }
-  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string }, error: string | null) {
+  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string }, error: string | null, reason?: TurnResult['reason']) {
     if (runs.get(t.id) !== run) return;
+    if (reason === 'quota' && !error) error = 'Quota du fournisseur atteint.';
     let answer = '';
     let report: string | null = null;
     try {
@@ -310,16 +408,17 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     t.updatedAt = now();
     t.external = false;
     clearApprovals(t);
-    if (t.sessionId && deps.wasAborted(t.sessionId)) stopped(t);
+    if (reason === 'aborted' || (t.sessionId && deps.wasAborted(t.sessionId))) stopped(t);
     else if (error) {
+      if (reason === 'quota') suspendProvider(t.provider, error);
       t.error = error;
       t.state = 'failed';
-      if (!t.retries && !invalidModel(error)) retry(t);
-      else threadWake(t, 'thread_failed', 'system', error);
+      if (!retry(t)) threadWake(t, 'thread_failed', 'system', error);
     } else {
-      const base = run.reply ?? { at: now(), text: answer, outputs: [] };
+      const base = run.reply ?? t.inFlight?.reply ?? { at: now(), text: answer, outputs: [] };
       const reply = report ? { ...base, text: `${base.text}\n\n<system-report>\n${report}\n</system-report>` } : base;
       t.replies.push(reply);
+      t.inFlight = undefined;
       t.error = null;
       t.state = t.resolved ? 'done' : 'review_ready';
       threadWake(t, 'thread_reply', 'relay', reply.text);
@@ -329,36 +428,38 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     drain();
   }
   async function launch(t: Thread) {
-    const run = { startedAt: now() };
+    const count = t.inbox.length;
+    if (!t.inFlight) t.inFlight = { input: t.inbox.splice(0, count).join('\n\n'), retryCount: 0 };
+    const run = { startedAt: now(), reply: t.inFlight.reply };
     runs.set(t.id, run);
     t.state = 'working';
     t.updatedAt = now();
-    const count = t.inbox.length;
     save();
     let error: string | null = null;
+    let reason: TurnResult['reason'];
     try {
       const permissions = await deps.permissions(t.provider, orch.userId);
       if (runs.get(t.id) !== run) return;
       t.sessionId = validSession(t.sessionId) ?? deps.openSession(t.provider, t.projectPath, t.title);
-      const content = t.inbox.splice(0, count).join('\n\n');
-      save();
+      const content = t.inFlight.input;
       const options: TurnOptions = {
         provider: t.provider, model: t.model, effort: t.effort, permissionMode: 'bypassPermissions',
         allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__orchestrateur'), 'mcp__fil'],
         disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__fil'), 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode',
           ...(central && t.provider === 'claude' ? fence(t.projectPath) : [])],
       };
-      const result = await deps.runTurn(t.sessionId, orch.userId, content, options);
+      const result = await runTurn('thread', t.sessionId, content, options);
+      reason = result.reason;
       error = result.error || (!result.started ? 'Tour non démarré.' : null);
     } catch (cause) { error = String(cause); }
-    await finish(t, run, error);
+    await finish(t, run, error, reason);
   }
   function allowed(folder: string) {
     return [...(central ? [] : [root]), ...state.settings.folders].some(f => f === canonical(folder));
   }
   function drain() {
     for (const t of state.threads.filter(t => t.state === 'queued').sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))) {
-      if (!allowed(t.projectPath) || state.messages.some(m => m.folderRequest?.threadId === t.id && m.folderRequest.status === 'pending')) continue;
+      if (providerSuspensions[t.provider] || !allowed(t.projectPath) || state.messages.some(m => m.folderRequest?.threadId === t.id && m.folderRequest.status === 'pending')) continue;
       const busy = state.threads.filter(other => active(other) && other.provider === t.provider).length;
       if (busy < state.settings.concurrency[t.provider]) void launch(t);
     }
@@ -403,6 +504,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return { thread_id: t.id, state: t.state };
   }
   function send(t: Thread, text: string) {
+    if (t.state === 'failed' && t.inFlight?.reply) {
+      const run = { reply: t.inFlight.reply };
+      runs.set(t.id, run);
+      void finish(t, run, null);
+    } else if (t.state === 'failed' && (t.inFlight?.retryCount ?? 0) > 0) t.inFlight = undefined;
     t.inbox.push(text);
     t.resolved = false;
     if (!active(t) && t.state !== 'queued') {
@@ -427,18 +533,30 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function applySettings(input: unknown, principal: boolean) {
     const patch = parse(settingsInput, input);
+    const previousFolders = state.settings.folders;
     if (patch.folders) {
       patch.folders = [...new Set(patch.folders.map(folder => central ? dossier(folder) : canonical(path.resolve(root, folder))))];
       if (!principal && patch.folders.some(folder => !allowed(folder))) refuse(403, "L'accès aux dossiers exige l'accord de l'avocat.");
       if (central) for (const folder of patch.folders) deps.prepareDossier?.(root, folder);
     }
     if (patch.dream && !central) refuse(400, 'Le dream est réservé à l’agent central.');
+    if (patch.dream?.cron) parseCron(patch.dream.cron);
     const settings = state.settings;
     if (patch.dream) patch.dream = { ...DREAM_DEFAULTS, ...settings.dream, ...patch.dream };
     const providerChanged = patch.orchestratorProvider && settings.orchestratorProvider !== patch.orchestratorProvider;
-    Object.assign(settings, { ...patch, concurrency: { ...settings.concurrency, ...patch.concurrency }, defaultModels: { ...settings.defaultModels, ...patch.defaultModels } });
+    const defaultModels = { ...settings.defaultModels, ...patch.defaultModels };
+    for (const provider of RUNNABLE_PROVIDERS) if (patch.defaultModels?.[provider] === '') delete defaultModels[provider];
+    Object.assign(settings, { ...patch, concurrency: { ...settings.concurrency, ...patch.concurrency }, defaultModels });
+    if (principal && patch.folders) {
+      const added = new Set(patch.folders.filter(folder => !previousFolders.includes(folder)));
+      for (const row of state.messages) {
+        if (row.folderRequest?.status === 'pending' && added.has(row.folderRequest.folder)) row.folderRequest.status = 'allowed';
+      }
+    }
     if (providerChanged && orch.chatSessionId && !orch.running) {
-      resetSession();
+      waitingForQuota = false;
+      holdInFlight = false;
+      resetSession('provider_change');
       queueMicrotask(() => pump());
     }
     save();
@@ -497,9 +615,12 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function dreamDue(date: Date) {
     const settings = state.settings.dream;
+    if (!settings?.enabled || !settings.cron || state.dream?.running) return false;
+    try {
+      if (!parseCron(settings.cron).matches(date)) return false;
+    } catch { return false; }
     const last = state.dream?.lastRunAt;
-    return Boolean(settings?.enabled && !state.dream?.running && date.getHours() === settings.hour
-      && (!last || new Date(last).toDateString() !== date.toDateString()));
+    return !last || last.slice(0, 16) !== date.toISOString().slice(0, 16);
   }
   async function dream() {
     if (!central) refuse(400, 'Le dream est réservé à l’agent central.');
@@ -511,20 +632,44 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     run.lastError = null;
     save();
     try {
-      const p = await provider(settings.provider);
-      const model = settings.model ? await knownModel(p, settings.model) : await deps.defaultModel(p);
-      const permissions = await deps.permissions(p, orch.userId);
-      const sessionId = deps.openSession(p, root, 'Dream', true);
       const since = state.messages.filter(m => m.author === 'orchestrator' && m.text.startsWith('Dream du ')).at(-1)?.at ?? null;
-      const result = await deps.runTurn(sessionId, orch.userId, formatDream({ state, since, now: deps.now() }), {
-        provider: p, model, effort: null, permissionMode: 'acceptEdits',
-        allowedTools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit', 'Skill'],
-        disallowedTools: [...new Set([...permissions.disallowedTools, ...DREAM_DENIED])],
-      });
-      if (!result.started || result.error) throw new Error(result.error || 'Tour non démarré.');
-      const answer = (await deps.lastAnswer(sessionId)).trim() || 'Rien à mettre à jour.';
-      run.lastResult = answer;
-      add('orchestrator', `Dream du ${deps.now().toLocaleDateString('fr-FR')} :\n\n${answer}`, { posted: true });
+      const canDream = (folder: string) => allowed(folder) && dossiers().includes(folder);
+      const folders = dossiers().filter(folder => canDream(folder) && state.threads.some(t => t.projectPath === folder && (!since || t.updatedAt > since)));
+      let report = 'rien à rêver : aucune activité de dossier depuis le dernier dream.';
+      if (folders.length) {
+        const p = await provider(settings.provider);
+        const model = settings.model ? await knownModel(p, settings.model) : await deps.defaultModel(p);
+        const permissions = await deps.permissions(p, orch.userId);
+        const options: TurnOptions = {
+          provider: p, model, effort: null, permissionMode: 'acceptEdits',
+          allowedTools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit', 'Skill'],
+          disallowedTools: [...new Set([...permissions.disallowedTools, ...DREAM_DENIED])],
+        };
+        const parts: string[] = [];
+        const failed: string[] = [];
+        for (const folder of folders) {
+          const name = path.basename(folder);
+          try {
+            if (!canDream(folder)) continue;
+            const sessionId = deps.openSession(p, folder, 'Dream', true);
+            if (!canDream(folder)) continue;
+            const analyze = await runTurn('dream', sessionId, formatDreamAnalyzer({ state, folder, since, now: deps.now() }), options);
+            if (!analyze.started || analyze.error) throw new Error(analyze.error || 'Tour non démarré.');
+            const analysis = (await deps.lastAnswer(sessionId)).trim();
+            if (!canDream(folder)) throw new Error('Accès au dossier retiré avant l’organisation.');
+            const organize = await runTurn('dream', sessionId, formatDreamOrganizer(), options);
+            if (!organize.started || organize.error) throw new Error(organize.error || 'Tour non démarré.');
+            const organization = (await deps.lastAnswer(sessionId)).trim();
+            parts.push([`${name} :`, analysis, organization].join('\n'));
+          } catch (error) {
+            failed.push(`${name} : échec (${error instanceof Error ? error.message : String(error)})`);
+          }
+        }
+        run.lastError = failed.length ? failed.join('\n') : null;
+        report = [...parts, ...failed].join('\n\n') || 'rien à rêver : aucune activité de dossier depuis le dernier dream.';
+      }
+      run.lastResult = report;
+      add('orchestrator', `Dream du ${deps.now().toLocaleDateString('fr-FR')} :\n\n${report}`, { posted: true });
       if (orch.chatSessionId) deps.chatChanged(orch.chatSessionId);
     } catch (error) {
       run.lastError = error instanceof Error ? error.message : String(error);
@@ -537,6 +682,18 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   function tick() {
     const date = deps.now();
     const stamp = date.toISOString();
+    let quotaReleased = false;
+    for (const [key, suspension] of Object.entries(providerSuspensions)) {
+      if (suspension?.resetAt && suspension.resetAt <= stamp) {
+        delete providerSuspensions[key as keyof typeof providerSuspensions];
+        quotaReleased = true;
+      }
+    }
+    if (quotaReleased) {
+      waitingForQuota = false;
+      holdInFlight = false;
+      save();
+    }
     for (const [key, type] of [['quietAt', 'quiet'], ['holdingUntil', 'time_limit']] as const) {
       if (orch[key] && orch[key] <= stamp) {
         orch[key] = null;
@@ -548,7 +705,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         t.reminderAt = null;
         threadWake(t, 'reminder', 'system', t.title);
       }
-      if (t.state === 'failed' && !t.retries && !invalidModel(t.error ?? '')) retry(t);
+      if (t.state === 'failed') retry(t);
       if (!t.sessionId) continue;
       const processing = deps.isProcessing(t.sessionId);
       if (!active(t) && processing && !runs.has(t.id)) {
@@ -599,7 +756,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     async function search() {
       let answer: string;
       try {
-        const result = await deps.runTurn(sessionId, orch.userId, question, options);
+        const result = await runTurn('lookup', sessionId, question, options);
         answer = result.error ?? (result.started ? await deps.lastAnswer(sessionId) : 'Recherche non démarrée.');
       } catch (error) { answer = String(error); }
       wake('lookup_result', 'relay', answer, { attrs: { lookup_id: lookupId, question } });
@@ -622,6 +779,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
             ref: output.ref, title: output.title, state: 'a_relire', thread_id: t.id }));
         state.deliverables.push(...deliverables);
         run.reply = { text, at: now(), outputs: attached_outputs };
+        if (t.inFlight) t.inFlight.reply = run.reply;
         return { thread_id: t.id };
       }
       case 'ask_decision': return ask(args, { threadId: t.id });
@@ -639,7 +797,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const target = () => thread(args.thread_id);
     switch (tool) {
       case 'post_message': {
-        const data = parse(z.object({ text: z.string().refine(text => Boolean(text.trim())), attached_outputs: outputs, decision_ids: contexts, notify: z.boolean().optional() }), args);
+        const data = parse(z.object({ text: publicText.refine(text => Boolean(text.trim())), attached_outputs: outputs, decision_ids: contexts, notify: z.boolean().optional() }), args);
         data.decision_ids.forEach(decision);
         const row = add('orchestrator', data.text, { posted: true, attachments: data.attached_outputs, decisionIds: data.decision_ids, notify: data.notify });
         if (row.notify) deps.notify(orch.userId, orch.chatSessionId, 'Projet', row.text);
@@ -648,7 +806,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       case 'edit_message': {
         const row = message(args.message_id);
         if (row.author !== 'orchestrator') refuse(403, 'Seul un post de l’orchestrateur peut être corrigé.');
-        row.text = parse(string, args.text);
+        row.text = parse(publicText.pipe(string), args.text);
         row.editedAt = now();
         return { message_id: row.id };
       }
@@ -827,7 +985,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         return {
           id: m.id, timestamp: m.at, sessionId: orch.chatSessionId!, provider: orch.chatProvider!,
           role: m.author === 'user' ? 'user' as const : 'assistant' as const, kind: 'text' as const,
-          content: !m.posted && decisions.some(d => d.question === m.text) ? '' : m.text,
+          content: !m.posted && decisions.some(d => d.question === m.text) ? '' : m.author === 'orchestrator' && m.posted ? m.text.replace(EMPTY_CITATION_SUFFIX, '').trimEnd() : m.text,
           images: m.uploads?.filter(isImageAttachmentDescriptor), files: m.uploads?.filter(file => !isImageAttachmentDescriptor(file)),
           agentCard: card,
         };
@@ -924,8 +1082,13 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     recycle() {
       if (orch.running) manualRecycle = true;
       else {
-        resetSession();
+        for (const provider of RUNNABLE_PROVIDERS) delete providerSuspensions[provider];
+        waitingForQuota = false;
+        holdInFlight = false;
+        for (const thread of state.threads) retry(thread);
+        resetSession('manual');
         save();
+        drain();
         pump();
       }
       return { recycled: true };

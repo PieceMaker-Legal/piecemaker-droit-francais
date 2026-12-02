@@ -75,6 +75,7 @@ export type Decision = {
 };
 
 export type ThreadReply = { at: string; text: string; outputs: Output[] };
+export type ThreadInFlight = { input: string; retryCount: number; reply?: ThreadReply };
 
 export type Thread = {
   id: string;
@@ -94,6 +95,7 @@ export type Thread = {
   resolved: boolean;
   reminderAt: string | null;
   retries: number;
+  inFlight?: ThreadInFlight;
   replies: ThreadReply[];
   error: string | null;
   pendingRequests: string[];
@@ -135,7 +137,7 @@ export type Settings = {
   dream?: DreamSettings;
 };
 
-export type DreamSettings = { enabled: boolean; provider: ProviderChoice; model: string; hour: number };
+export type DreamSettings = { enabled: boolean; provider: ProviderChoice; model: string; cron: string };
 
 export type DreamRun = { running: boolean; lastRunAt: string | null; lastResult: string | null; lastError: string | null };
 
@@ -154,6 +156,30 @@ export type WakeEvent = {
   attrs?: Record<string, string>;
 };
 
+export type TurnRole = 'coordinator' | 'thread' | 'lookup' | 'dream';
+export type TurnOutcome = 'success' | 'quota' | 'aborted' | 'error' | 'refused' | 'interrupted';
+export type RecycleReason = 'turn_limit' | 'context_limit' | 'quota' | 'aborted' | 'error' | 'refused' | 'manual' | 'provider_change' | 'restart' | 'session_missing';
+export const TOKEN_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
+type TokenCounts = Partial<Record<typeof TOKEN_FIELDS[number], number>>;
+export type TurnUsage = { samples: TokenCounts[]; cumulativeFrom?: TokenCounts | null };
+
+export type TurnMetrics = {
+  role: TurnRole;
+  provider: RunnableProvider;
+  outcome: TurnOutcome;
+  attempts: number;
+  recapsSent: number;
+  observedCalls: number;
+  turnsWithoutObservedCalls: number;
+  tokens: Record<typeof TOKEN_FIELDS[number], { known: number | null; unknownTurns: number }>;
+};
+
+type ProjectMetrics = {
+  turns: TurnMetrics[];
+  inFlight: Record<string, Pick<TurnMetrics, 'role' | 'provider'>>;
+  recycles: Array<{ provider: RunnableProvider | null; reason: RecycleReason; count: number }>;
+};
+
 export type OrchestratorState = {
   chatSessionId: string | null;
   chatProvider: RunnableProvider | null;
@@ -163,6 +189,8 @@ export type OrchestratorState = {
   sessionId: string | null;
   key: string;
   provider: RunnableProvider | null;
+  providerSuspensions?: Partial<Record<RunnableProvider, { resetAt: string | null }>>;
+  inFlight?: { events: WakeEvent[]; verifyBeforeReplay: boolean };
   turns: number;
   running: boolean;
   pending: WakeEvent[];
@@ -187,6 +215,7 @@ export type ProjectState = {
   schedules: Schedule[];
   lookups: Lookup[];
   dream?: DreamRun;
+  metrics: ProjectMetrics;
   orchestrator: OrchestratorState;
 };
 
@@ -196,7 +225,7 @@ export type ProviderStatus = { provider: RunnableProvider; installed: boolean; a
 
 export type PermissionRequest = { requestId: string; toolName: string; input: unknown };
 
-export type TurnResult = { started: boolean; error: string | null };
+export type TurnResult = { started: boolean; error: string | null; reason?: 'quota' | 'aborted' | 'error'; usage?: TurnUsage };
 
 export type TurnOptions = {
   attachments?: ChatAttachmentDescriptor[];
