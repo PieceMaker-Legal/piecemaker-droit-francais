@@ -3,6 +3,39 @@
 All notable changes to PieceMaker will be documented in this file.
 
 
+## [2.4.2](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/compare/v2.4.1...v2.4.2) (2026-12-02)
+
+### New Features
+
+* **agent:** raccorder la vue personnalisée ([cc1891d](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/cc1891dd13e8275fa9e02c4cb4f21c68167b1f80))
+* **agent:** regrouper les fils par état et afficher les résultats filtrés ([0d8a354](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/0d8a3547f6cd5377e3409b8a676db40322892f38))
+* **herisson:** suppression du hook de cloisonnement ([4879ee6](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/4879ee6a09d718f58abc0b75d4734412a835d35a))
+* interdire cua_repl (lecture d'écran) dans les sessions Codex ([8578107](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/8578107dd5c4a6353d41c5bd0cf6f8dbc3f361e5))
+* **onglets:** placer Dossier et Analyse Tabulaire après Chat et Fichiers ([51a9c39](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/51a9c3915e9e336c0e22d34d02303096c3ce9e20))
+* **orchestrateur:** le dream devient un cron pilotable qui rêve le bundle OKF ([ab8824e](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/ab8824ebc5f32ad5fbd5dfc9c333da573ec3b40a))
+* **orchestrateur:** mesurer les incidents et les tokens ([5f779b5](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/5f779b5a6b1cb0b6c4cac4b0efb20f0228d28b9b))
+* range les fils de l’agent en accordéons par état ([639aff9](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/639aff9695964a2f602952189f5068f544792af1))
+
+### Bug Fixes
+
+* **agent:** clarifier les réglages différés ([b10fc75](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/b10fc754a5a7c784be800c48b5ea91773a7690db))
+* **agent:** réserver le MCP orchestrateur au coordinateur ([f9478f2](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/f9478f217895569eaf96d5983d0961080c5c6e1b))
+* **agent:** rétablir le modèle par défaut des fils ([0c51e31](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/0c51e3113eb8195fd550ce925b1841e6a958b155))
+* **orchestrateur:** appliquer le modèle du projet ([89cd7c4](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/89cd7c45eb013b4e30eddb9435b3fa1171e0618f))
+* **orchestrateur:** limiter le dream aux dossiers autorisés ([39d4043](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/39d404368b5d4d0f6d67283bffbae92183e8d0b5))
+* **orchestrateur:** reprendre les fils interrompus ([8160567](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/8160567bdc50c13c4444bc4a4f01bf6df79e8e5e))
+* **orchestrateur:** supprimer le bloc de citations vide ([44f7850](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/44f78502c600e5ac2e15a63e31d146681aed652b))
+* preserve coordinator batches across restarts ([fb3b072](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/fb3b07204738112ec3c56bf6c25561f796310f13))
+* preserve quota errors after successful completion ([dcf66a9](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/dcf66a9f81abee06945ff8442f48b155593de226))
+* refine orchestrator quota handling ([62257b4](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/62257b444bd1eedffd3268800bd877f6fe10559b))
+* suspend orchestrator after provider quota ([4a6c640](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/4a6c640c4bd28b3084b4a417b12667db0a5c0369))
+
+### Documentation
+
+* compléter l’audit de la vue Agent et des réglages ([1321632](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/13216328f81d26f200ae75adda15e904415c1392))
+* consigner l’audit de l’agent PieceMaker ([4f1a844](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/4f1a8445b1fa680b649854391f472dd0f273429f))
+* répartir les corrections de l’agent en dix lots vérifiables ([6cff415](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/6cff41593be6dd77ddf38f38934a0b49f1d59d25))
+
 ## [2.4.1](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/compare/v2.4.0...v2.4.1) (2026-11-25)
 
 ### Bug Fixes
