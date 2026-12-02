@@ -3,6 +3,34 @@
 All notable changes to PieceMaker will be documented in this file.
 
 
+## [2.4.3](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/compare/v2.4.2...v2.4.3) (2026-12-02)
+
+### New Features
+
+* **fils:** suivi de progression et fin silencieuse ([f0f4fd5](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/f0f4fd5bb1e0fb6edaaaf665d833d56732b222a6))
+* **orchestrateur:** partager la mémoire par sujet sans écraser un dossier ([32b9db5](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/32b9db53fbb7c1a23d1ba1786811fd8dab04c15a))
+* **orchestrateur:** rendre l'historique et les détails consultables ([7e1cec9](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/7e1cec97c3acd124a4e0e1fd11a2c972d8c410d4))
+
+### Bug Fixes
+
+* **fils:** compléter les règles de conduite et le registre ([754207b](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/754207b7c2d47fcb974353282a4747d3e58c7020))
+* **orchestrateur:** arrêter les rotations sur erreur ([117f916](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/117f9169e1c00926db0d29e7abe122805cd20e6e))
+* **orchestrateur:** borner le récapitulatif de reprise ([851e2c8](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/851e2c83bbe49a99dbcffb6e403ca2d29cc01685))
+* **orchestrateur:** masquer la clé et compléter la réception L03 ([64775a3](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/64775a3d81805877724d51c400ac2b80eb723416))
+* **orchestrateur:** normaliser les références de livrable et refuser les doublons ([2842d0c](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/2842d0c9cc6a7927c5e911857edf43bb8315e235))
+* **orchestrateur:** protéger l'invite et clarifier les consignes L04 ([3390ba5](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/3390ba52aeca48c4b5a84e741f6c78f16e562639))
+* **orchestrateur:** protéger la clé de session du fil et tester l'outil Artifact ([009dacd](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/009dacd67407babbccbc12634564f8b179a13cc7))
+* **orchestrateur:** transmettre la version des livrables au serveur ([7a19d94](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/7a19d94ec687bf60e3b0c1b89af00d1ac6942016))
+* **orchestrateur:** une ligne de livrable par fil, type et référence ([3358549](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/3358549986bb01885c69b77677cb50399535d2c1))
+
+### Documentation
+
+* **orchestrateur:** déclarer les lectures paginées dans la carte ([1d740da](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/1d740da0f1559a472de557085d776cfaba1d3827))
+
+### Maintenance
+
+* **carte-outils:** embarquer l'instantané du graphe ([f231436](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/commit/f231436903f74006f85b92b734faa04383d3166e))
+
 ## [2.4.2](https://github.com/PieceMaker-Legal/piecemaker-droit-francais/compare/v2.4.1...v2.4.2) (2026-12-02)
 
 ### New Features
