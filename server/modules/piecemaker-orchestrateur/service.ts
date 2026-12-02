@@ -31,7 +31,7 @@ const publicText = z.string().transform(text => {
 });
 const choice = z.enum(['auto', ...RUNNABLE_PROVIDERS]);
 const index = z.number().int().nonnegative();
-const outputs = z.array(z.object({ kind: z.enum(['file', 'artifact', 'link']), ref: string, title: string.optional() })).default([]);
+const outputs = z.array(z.object({ kind: z.enum(['file', 'artifact', 'link']), ref: string, title: string.optional(), version: string.optional() })).default([]);
 const threadInput = z.object({ title: string, instructions: string, provider: choice.optional(), folder: string.optional() });
 const contexts = z.array(string).default([]);
 const widget = z.object({
@@ -60,7 +60,7 @@ const RECYCLE_BURST_LIMIT = 3;
 const RECYCLE_BURST_WINDOW_MS = 600000;
 const deliverableInput = z.object({
   deliverable_id: string.optional(), thread_id: string.optional(), title: string.optional(),
-  kind: z.enum(['document', 'piece', 'artifact']).optional(), ref: string.optional(),
+  kind: z.enum(['document', 'piece', 'artifact']).optional(), ref: string.optional(), version: string.optional(),
   state: z.enum(['brouillon', 'a_relire']).optional(),
 });
 function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
@@ -574,18 +574,29 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     save();
     drain();
   }
-  function buildDeliverable(args: z.output<typeof deliverableInput>) {
-    const previous = args.deliverable_id ? find(state.deliverables, args.deliverable_id, 'Livrable') : undefined;
+  function sameDeliverable(row: Deliverable, args: z.output<typeof deliverableInput>) {
+    return row.threadId === (args.thread_id ?? null) && row.kind === (args.kind ?? 'document') && row.ref === args.ref;
+  }
+  function upsertDeliverable(list: Deliverable[], row: Deliverable) {
+    const index = list.findIndex(item => item.id === row.id);
+    if (index < 0) list.push(row);
+    else list[index] = row;
+  }
+  function deliverableRow(list: Deliverable[], args: z.output<typeof deliverableInput>, fromReply = false): Deliverable {
+    const previous = args.deliverable_id ? find(list, args.deliverable_id, 'Livrable') : list.find(row => sameDeliverable(row, args));
     const ref = args.ref ?? previous?.ref ?? refuse(400, 'Référence du livrable requise.');
     const kind = args.kind ?? previous?.kind ?? 'document';
     const owner = args.thread_id ?? previous?.threadId;
     const base = central && owner ? thread(owner).projectPath : root;
     if (kind !== 'artifact' && (path.isAbsolute(ref) || path.relative(base, canonical(path.resolve(base, ref))).split(path.sep)[0] === '..')) refuse(400, 'Chemin relatif au dossier requis.');
-    const row: Deliverable = {
+    const newVersion = previous !== undefined && args.version !== undefined && args.version !== previous.version;
+    const validated = previous?.state === 'valide' && !newVersion;
+    const reviewed = fromReply || newVersion;
+    const deliverableState = args.state ?? (validated ? 'valide' : reviewed ? 'a_relire' : previous?.state ?? 'brouillon');
+    return {
       id: previous?.id ?? id('liv'), ref, kind, title: args.title ?? previous?.title ?? path.basename(ref),
-      threadId: args.thread_id ?? previous?.threadId ?? null, state: args.state ?? previous?.state ?? 'brouillon', updatedAt: now(),
+      threadId: owner ?? null, state: deliverableState, version: args.version ?? previous?.version, updatedAt: now(),
     };
-    return row;
   }
   function applySettings(input: unknown, principal: boolean) {
     const patch = parse(settingsInput, input);
@@ -830,10 +841,13 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
           run = runs.get(t.id);
         }
         if (!run) refuse(400, 'Aucun tour en cours pour ce fil.');
-        const deliverables = attached_outputs.filter(output => output.kind !== 'link').map(output =>
-          buildDeliverable({ kind: output.kind === 'file' ? 'document' : 'artifact',
-            ref: output.ref, title: output.title, state: 'a_relire', thread_id: t.id }));
-        state.deliverables.push(...deliverables);
+        const deliverables = state.deliverables.map(row => ({ ...row }));
+        for (const output of attached_outputs) {
+          if (output.kind === 'link') continue;
+          upsertDeliverable(deliverables, deliverableRow(deliverables, { kind: output.kind === 'file' ? 'document' : 'artifact',
+            ref: output.ref, title: output.title, version: output.version, thread_id: t.id }, true));
+        }
+        state.deliverables = deliverables;
         run.reply = { text, at: now(), outputs: attached_outputs };
         if (t.inFlight) t.inFlight.reply = run.reply;
         return { thread_id: t.id };
@@ -1026,10 +1040,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       }
       case 'list_deliverables': return state.deliverables;
       case 'update_deliverable': {
-        const row = buildDeliverable(parse(deliverableInput, args));
-        const previous = state.deliverables.find(d => d.id === row.id);
-        if (previous) Object.assign(previous, row);
-        else state.deliverables.push(row);
+        const row = deliverableRow(state.deliverables, parse(deliverableInput, args));
+        upsertDeliverable(state.deliverables, row);
         return row;
       }
       case 'propose_project_setup': {

@@ -373,6 +373,52 @@ test('Une réponse déjà enregistrée reprend sans dupliquer sa réponse ni son
   assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, threadRunsBeforeRestart);
 });
 
+test('L05-identité : une même référence reste une ligne par fil et par type', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const a = await f.start('Note fictive A');
+  const b = await f.start('Note fictive B');
+  const reference = { kind: 'file' as const, ref: 'note-fictive.md' };
+  await f.service.call(f.root, a.key, 'reply', { text: 'Premier envoi', attached_outputs: [reference, { kind: 'link', ref: 'https://example.org' }] });
+  const [first] = (await f.state()).deliverables;
+  await f.service.call(f.root, a.key, 'reply', { text: 'Deuxième envoi', attached_outputs: [reference] });
+  await f.service.call(f.root, a.key, 'reply', { text: 'Même type, autre sorte', attached_outputs: [{ kind: 'artifact', ref: 'note-fictive.md' }] });
+  await f.service.call(f.root, b.key, 'reply', { text: 'Autre fil', attached_outputs: [reference] });
+  let s = await f.state();
+  assert.deepEqual(s.deliverables.map(d => [d.threadId, d.kind, d.ref]), [
+    [a.id, 'document', 'note-fictive.md'], [a.id, 'artifact', 'note-fictive.md'], [b.id, 'document', 'note-fictive.md'],
+  ]);
+  assert.equal(s.deliverables[0].id, first.id);
+  await f.call('update_deliverable', { thread_id: a.id, ref: 'note-fictive.md', kind: 'document', title: 'Titre mis à jour' });
+  s = await f.state();
+  assert.equal(s.deliverables.length, 3);
+  assert.equal(s.deliverables[0].title, 'Titre mis à jour');
+  assert.equal(s.deliverables[0].id, first.id);
+});
+
+test('L05-validation : un nouveau tour garde identifiant, état et fil ; une pièce invalide ne modifie rien', async ctx => {
+  const f = fixture(ctx);
+  f.user('Commence');
+  await flush();
+  const a = await f.start('Validation fictive');
+  const reference = { kind: 'file' as const, ref: 'note-fictive.md', title: 'Note fictive' };
+  await f.service.call(f.root, a.key, 'reply', { text: 'Note', attached_outputs: [reference] });
+  const [row] = (await f.state()).deliverables;
+  f.service.updateDeliverable(f.root, row.id, 'valide');
+  await f.service.call(f.root, a.key, 'reply', { text: 'Note', attached_outputs: [reference] });
+  let s = await f.state();
+  assert.deepEqual(s.deliverables.map(d => [d.id, d.threadId, d.state]), [[row.id, a.id, 'valide']]);
+  const before = JSON.parse(JSON.stringify(s.deliverables));
+  await assert.rejects(f.service.call(f.root, a.key, 'reply', { text: 'Note', attached_outputs: [
+    { ...reference, title: 'Titre modifié' }, { kind: 'file', ref: '../hors-dossier.md' },
+  ] }), { code: 400 });
+  assert.deepEqual(JSON.parse(JSON.stringify((await f.state()).deliverables)), before);
+  await f.service.call(f.root, a.key, 'reply', { text: 'Nouvelle version', attached_outputs: [{ ...reference, version: 'v2' }] });
+  s = await f.state();
+  assert.deepEqual(s.deliverables.map(d => [d.id, d.threadId, d.state, d.version]), [[row.id, a.id, 'a_relire', 'v2']]);
+});
+
 test('Un fil attend la fin de la suspension de son fournisseur avant sa relance', async ctx => {
   const f = fixture(ctx);
   f.user('Commence');

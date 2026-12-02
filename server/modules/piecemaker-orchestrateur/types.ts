@@ -110,6 +110,7 @@ export type Deliverable = {
   title: string;
   state: DeliverableState;
   threadId: string | null;
+  version?: string;
   updatedAt: string;
 };
 
