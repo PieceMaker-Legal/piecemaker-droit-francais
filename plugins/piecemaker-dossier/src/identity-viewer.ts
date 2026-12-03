@@ -11,6 +11,7 @@ import type { KnowledgeNode, KnowledgeSnapshot, KnowledgeUpdateOperation } from 
 type Tab = 'fiche' | 'mapping';
 type Focus = { projectId: string; nodeId: string; word: string };
 type MappingRow = { projectId: string; node: KnowledgeNode; real: string; masked: string };
+type IdentityConsultation = { projectId: string; text: string; offset: number; part: 'body' };
 
 const OPEN_EVENT = 'piecemaker:identity-open';
 const ADD_EVENT = 'piecemaker:identity-add';
@@ -21,6 +22,7 @@ const moreIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 
 const IDENTITY_STYLES = `
 .pmd-identity{min-width:0}
+.pmd-identity[data-consultation=true] [data-identity-tab=mapping]{display:none}
 .pmd-identity-header{display:flex;flex-shrink:0;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--pmd-border)}
 .pmd-identity-context{display:flex;flex-shrink:0;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--pmd-border);color:var(--pmd-muted);font-size:12px}
 .pmd-identity-context[hidden]{display:none}
@@ -124,6 +126,7 @@ export function inject(): () => void {
   let rows: MappingRow[] = [];
   let editorObserver: MutationObserver | null = null;
   let requestClose: (() => void) | null = null;
+  let consultation: IdentityConsultation | null = null;
   const themeObserver = new MutationObserver(() => { if (panel) panel.dataset.theme = theme(); });
 
   const theme = () => document.documentElement.classList.contains('dark') ? 'dark' : 'light';
@@ -178,6 +181,7 @@ export function inject(): () => void {
     panel = null;
     body = null;
     requestClose = null;
+    consultation = null;
   };
 
   const dismiss = () => (requestClose ?? close)();
@@ -194,6 +198,7 @@ export function inject(): () => void {
     panel.querySelector('[data-identity-close]')?.addEventListener('click', dismiss);
     panel.querySelectorAll<HTMLElement>('[data-identity-tab]').forEach((button) => button.addEventListener('click', () => {
       const next = button.dataset.identityTab as Tab;
+      if (consultation && next === 'mapping') return;
       if (next === 'mapping' && tab !== 'mapping') {
         filterText = '';
         filterCase = '';
@@ -236,18 +241,32 @@ export function inject(): () => void {
     });
     const context = panel.querySelector<HTMLElement>('[data-identity-context]');
     if (context) {
-      context.hidden = tab === 'fiche' && adding === null && Boolean(focus) && matches.length <= 1;
-      if (adding !== null) context.innerHTML = '<span>Nouveau pseudonyme</span>';
-      else if (focus) {
-        const caseChoice = matches.length > 1
-          ? `<select class="pmd-select" data-identity-match aria-label="Dossier">${matches.map((entry, index) => `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(caseName(entry.projectId))}</option>`).join('')}</select>`
-          : `<strong>${escapeHtml(caseName(focus.projectId))}</strong>`;
-        context.innerHTML = `<span>« ${escapeHtml(focus.word)} »</span><span>Dossier :</span>${caseChoice}`;
+      if (consultation) {
+        const options = matches.map((entry, index) => {
+          const node = graphs.get(entry.projectId)?.nodes.find((candidate) => candidate.id === entry.nodeId);
+          const label = node?.label || entry.word;
+          return `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+        });
+        context.hidden = false;
+        context.innerHTML = `<span>« ${escapeHtml(consultation.text)} »</span>${options.length > 1 ? `<select class="pmd-select" data-identity-match aria-label="Identité">${options.join('')}</select>` : `<strong>${escapeHtml(caseName(consultation.projectId))}</strong>`}`;
         context.querySelector<HTMLSelectElement>('[data-identity-match]')?.addEventListener('change', (event) => {
           focus = matches[Number((event.target as HTMLSelectElement).value)] || focus;
           render();
         });
-      } else context.innerHTML = '<span>Tous les pseudonymes</span>';
+      } else {
+        context.hidden = tab === 'fiche' && adding === null && Boolean(focus) && matches.length <= 1;
+        if (adding !== null) context.innerHTML = '<span>Nouveau pseudonyme</span>';
+        else if (focus) {
+          const caseChoice = matches.length > 1
+            ? `<select class="pmd-select" data-identity-match aria-label="Dossier">${matches.map((entry, index) => `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(caseName(entry.projectId))}</option>`).join('')}</select>`
+            : `<strong>${escapeHtml(caseName(focus.projectId))}</strong>`;
+          context.innerHTML = `<span>« ${escapeHtml(focus.word)} »</span><span>Dossier :</span>${caseChoice}`;
+          context.querySelector<HTMLSelectElement>('[data-identity-match]')?.addEventListener('change', (event) => {
+            focus = matches[Number((event.target as HTMLSelectElement).value)] || focus;
+            render();
+          });
+        } else context.innerHTML = '<span>Tous les pseudonymes</span>';
+      }
     }
     const errorSlot = panel.querySelector<HTMLElement>('[data-identity-error]');
     if (errorSlot) errorSlot.innerHTML = error ? `<div class="pmd-error">${escapeHtml(error)}</div>` : '';
@@ -263,7 +282,12 @@ export function inject(): () => void {
     const graph = current ? graphs.get(current.projectId) : undefined;
     const node = current && graph?.nodes.find((entry) => entry.id === current.nodeId);
     if (!current || !graph || !node) {
-      body.innerHTML = `<div class="pmd-empty">${current ? 'Ce pseudonyme n’existe plus dans le mapping.' : 'Aucun pseudonyme sélectionné.'}</div>`;
+      body.innerHTML = `<div class="pmd-empty">${consultation ? 'Aucune identité correspondante dans ce dossier.' : current ? 'Ce pseudonyme n’existe plus dans le mapping.' : 'Aucun pseudonyme sélectionné.'}</div>`;
+      return;
+    }
+    if (consultation) {
+      const code = graph.mappings.find((entry) => entry.nodeId === node.id)?.masked || nodeCode(node);
+      body.innerHTML = `<section class="pmd-profile-editor" data-identity-read-only><header class="pmd-profile-identity"><strong data-profile-name>${escapeHtml(node.label)}</strong><span class="pmd-profile-kind">${escapeHtml(kindLabels[node.kind])}</span></header><section class="pmd-form-section pmd-profile-section"><h3>Anonymisation</h3><dl><dt>Nom principal</dt><dd>${escapeHtml(node.label)}</dd><dt>Code anonymisé</dt><dd>${escapeHtml(code || '—')}</dd><dt>Variantes</dt><dd>${escapeHtml(nodeVariants(node, graph.mappings).join(', ') || '—')}</dd></dl></section></section>`;
       return;
     }
     body.replaceChildren();
@@ -383,6 +407,7 @@ export function inject(): () => void {
   };
 
   const rowAction = async (action: string, row: MappingRow) => {
+    if (consultation) return;
     const graph = graphs.get(row.projectId);
     if (!graph || !panel) return;
     if (action === 'edit') {
@@ -431,6 +456,8 @@ export function inject(): () => void {
 
   const open = async (text: string, add: boolean, container: HTMLElement, onClose: () => void) => {
     ensurePanel(container);
+    consultation = null;
+    panel?.removeAttribute('data-consultation');
     requestClose = onClose;
     tab = 'fiche';
     focus = null;
@@ -444,9 +471,48 @@ export function inject(): () => void {
     render();
   };
 
+  const openConsultation = async (target: IdentityConsultation, container: HTMLElement, onClose: () => void) => {
+    ensurePanel(container);
+    consultation = target;
+    panel?.setAttribute('data-consultation', 'true');
+    requestClose = onClose;
+    tab = 'fiche';
+    focus = null;
+    matches = [];
+    adding = null;
+    error = '';
+    const current = ++sequence;
+    loading = true;
+    render();
+    try {
+      const graph = await knowledgeApi.graph(target.projectId);
+      if (current !== sequence) return;
+      graphs.clear();
+      graphs.set(target.projectId, graph);
+      cases = [{ projectId: target.projectId, name: target.projectId, mappings: graph.mappings.length }];
+      matches = locateWord(target.text, graphs);
+      if (matches.length === 1) focus = matches[0];
+      error = '';
+    } catch (failure) {
+      if (current !== sequence) return;
+      error = failure instanceof Error ? failure.message : String(failure);
+    }
+    loading = false;
+    render();
+  };
+
   const openFrom = (event: Event, add: boolean) => {
-    const detail = (event as CustomEvent<{ text?: unknown; container?: unknown; onClose?: unknown }>).detail;
+    const detail = (event as CustomEvent<{ text?: unknown; container?: unknown; onClose?: unknown; consultation?: unknown }>).detail;
     if (typeof detail?.text !== 'string' || !detail.text.trim() || !(detail.container instanceof HTMLElement) || typeof detail.onClose !== 'function') return;
+    if (detail.consultation !== undefined) {
+      if (add || !detail.consultation || typeof detail.consultation !== 'object') return;
+      const target = detail.consultation as Partial<IdentityConsultation>;
+      if (typeof target.projectId === 'string' && target.projectId && typeof target.text === 'string' && target.text.trim()
+        && Number.isInteger(target.offset) && (target.offset as number) >= 0 && (target.offset as number) < target.text.length && target.part === 'body') {
+        void openConsultation(target as IdentityConsultation, detail.container, detail.onClose as () => void);
+      }
+      return;
+    }
     void open(detail.text, add, detail.container, detail.onClose as () => void);
   };
   const onOpen = (event: Event) => openFrom(event, false);
