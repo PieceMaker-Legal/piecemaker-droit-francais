@@ -12,6 +12,7 @@ import { AppError, buildDefaultProviderCurrentActiveModel, createCompleteMessage
 import { getConnection } from '@/modules/database/index.js';
 
 import { CREDENTIAL_TYPE, mistralSdkAuth } from './auth.service.js';
+import { MISTRAL_STATIC_MODELS } from './catalog.js';
 import { createMistralHistory, type MistralTokenUsage } from './history.js';
 import { delegateSubagents, mistralModelId } from './subagents.js';
 import { createMistralTools } from './tools.js';
@@ -103,16 +104,7 @@ export function mistralAccountConnected(): boolean {
 }
 
 export function installMistralSdk(provider: IProvider, home: string) {
-  const models = {
-    OPTIONS: [
-      { value: 'mistral-medium-latest', label: 'Mistral Medium' },
-      { value: 'mistral-small-latest', label: 'Mistral Small' },
-      { value: 'mistral-large-latest', label: 'Mistral Large' },
-      { value: 'devstral-latest', label: 'Devstral' },
-      { value: 'glm-5.3', label: 'Z.ai GLM 5.3' },
-    ],
-    DEFAULT: 'mistral-medium-latest',
-  };
+  const models = MISTRAL_STATIC_MODELS;
   provider.models.getSupportedModels = async () => models;
   provider.models.getCurrentActiveModel = async () => buildDefaultProviderCurrentActiveModel(models);
   provider.auth.getStatus = async () => ({ installed: true, installedVersion: null, authenticated: mistralAccountConnected(), provider: 'mistral', email: null, method: 'sdk' });

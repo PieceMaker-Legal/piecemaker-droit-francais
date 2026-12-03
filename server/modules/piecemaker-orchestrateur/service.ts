@@ -199,11 +199,29 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return selected ? providerSuspensions[selected] ? null : selected : provider(choice);
   }
   async function knownModel(p: (typeof RUNNABLE_PROVIDERS)[number], model: string) {
-    const models = await deps.models(p);
-    if (!models.length) return model;
+    let { OPTIONS } = await deps.modelCatalog(p, orch.userId);
+    if (p !== 'mistral' && !OPTIONS.length) return model;
+    const found = matchModel(OPTIONS, model);
+    if (found) return found;
+    if (p === 'mistral') ({ OPTIONS } = await deps.modelCatalog(p, orch.userId, true));
+    return matchModel(OPTIONS, model)
+      ?? refuse(400, `Modèle « ${model} » inconnu pour ${p}. Modèles disponibles : ${OPTIONS.map(m => m.value).join(', ')}.`);
+  }
+  function matchModel(options: Awaited<ReturnType<OrchestratorDependencies['modelCatalog']>>['OPTIONS'], model: string) {
     const wanted = model.trim().toLowerCase();
-    return models.find(m => m.value.toLowerCase() === wanted || m.label.toLowerCase() === wanted)?.value
-      ?? refuse(400, `Modèle « ${model} » inconnu pour ${p}. Modèles disponibles : ${models.map(m => m.value).join(', ')}.`);
+    return options.find(option => option.value.toLowerCase() === wanted)?.value
+      ?? options.flatMap(option => option.aliases ?? []).find(alias => alias.toLowerCase() === wanted)
+      ?? options.find(option => option.label.toLowerCase() === wanted)?.value;
+  }
+  async function defaultModel(p: (typeof RUNNABLE_PROVIDERS)[number], purpose?: 'lookup') {
+    const { DEFAULT, OPTIONS } = await deps.modelCatalog(p, orch.userId);
+    if (purpose === 'lookup') {
+      const cheap = { claude: /haiku/i, codex: /nano|mini|terra/i, mistral: /small/i }[p];
+      const match = OPTIONS.find(model => cheap.test(model.value) || model.aliases?.some(alias => cheap.test(alias)));
+      if (match) return match.value;
+    }
+    if (p === 'mistral' && !DEFAULT) refuse(400, 'Aucun modèle Mistral utilisable.');
+    return DEFAULT;
   }
   let recovery: Promise<void> | undefined;
   function recoverPreviousPosts() {
@@ -264,9 +282,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const chatSessionId = ensureChat(p);
       const projectModel = state.settings.orchestratorModel;
       const chatModel = deps.sessionModel(chatSessionId);
-      const chatModels = !projectModel && chatModel ? await deps.models(p) : [];
+      const chatModels = !projectModel && chatModel && p !== 'mistral' ? (await deps.modelCatalog(p, orch.userId)).OPTIONS : [];
       const matchingChatModel = chatModel && (!chatModels.length ? chatModel : chatModels.find(model => model.value.toLowerCase() === chatModel.toLowerCase())?.value);
-      const model = projectModel ? await knownModel(p, projectModel) : matchingChatModel ?? await deps.defaultModel(p);
+      const model = projectModel ? await knownModel(p, projectModel) : matchingChatModel ?? await defaultModel(p);
       const permissions = await deps.permissions(p, orch.userId);
       const fresh = !orch.sessionId;
       orch.provider = p;
@@ -458,7 +476,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const args = parse(startInput, input);
     const wanted = args.provider === 'auto' || !args.provider ? state.settings.defaultProvider : args.provider;
     const p = await provider(wanted === 'chat' ? orch.chatProvider ?? state.settings.orchestratorProvider : wanted);
-    const model = args.model ? await knownModel(p, args.model) : state.settings.defaultModels[p] ?? await deps.defaultModel(p);
+    const configuredModel = state.settings.defaultModels[p];
+    const validatedModel = args.model || (p === 'mistral' ? configuredModel : undefined);
+    const model = validatedModel ? await knownModel(p, validatedModel) : configuredModel ?? await defaultModel(p);
     const t: Thread = {
       id: id('thr'), key: randomUUID(), sessionId: null, title: args.title, instructions: args.instructions,
       projectPath: central ? dossier(args.folder) : canonical(path.resolve(root, args.folder ?? '.')), provider: p, model, effort: args.effort ?? null,
@@ -618,7 +638,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       let report = 'rien à rêver : aucune activité de dossier depuis le dernier dream.';
       if (folders.length) {
         const p = await provider(settings.provider);
-        const model = settings.model ? await knownModel(p, settings.model) : await deps.defaultModel(p);
+        const model = settings.model ? await knownModel(p, settings.model) : await defaultModel(p);
         const permissions = await deps.permissions(p, orch.userId);
         const options: TurnOptions = {
           provider: p, model, effort: null, permissionMode: 'acceptEdits',
@@ -725,7 +745,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   async function lookup(question: string, check: () => void) {
     const p = await provider(state.settings.orchestratorProvider);
-    const model = await deps.defaultModel(p, 'lookup');
+    const model = await defaultModel(p, 'lookup');
     check();
     const sessionId = deps.openSession(p, root, 'Recherche rapide');
     const lookupId = id('lookup');
@@ -872,9 +892,19 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         const names: Record<string, keyof Settings> = { orchestrator_provider: 'orchestratorProvider', orchestrator_model: 'orchestratorModel', default_provider: 'defaultProvider', default_models: 'defaultModels', recycle_after: 'recycleAfter' };
         return applySettings(Object.fromEntries(Object.entries(args).map(([key, value]) => [names[key] ?? key, value])), false);
       }
-      case 'list_providers': return Promise.all((await deps.providers(orch.userId)).map(async status => ({
-        ...status, models: (await deps.models(status.provider)).map(m => m.value), defaultModel: state.settings.defaultModels[status.provider] ?? await deps.defaultModel(status.provider),
-      })));
+      case 'list_providers': return Promise.all((await deps.providers(orch.userId)).map(async status => {
+        const { DEFAULT, OPTIONS, warning } = await deps.modelCatalog(status.provider, orch.userId);
+        const configured = state.settings.defaultModels[status.provider];
+        const defaultModel = status.provider === 'mistral'
+          ? (configured ? matchModel(OPTIONS, configured) : DEFAULT) || null
+          : configured ?? DEFAULT;
+        const modelDetails = status.provider === 'mistral' ? OPTIONS.map(({ value, label, description }) => ({ value, label, description })) : [];
+        return {
+          ...status, models: OPTIONS.map(model => model.value), defaultModel,
+          ...(modelDetails.length ? { modelDetails } : {}),
+          ...(warning ? { modelCatalogWarning: warning } : {}),
+        };
+      }));
       case 'list_devices': return (central ? dossiers() : [...new Set([root, ...state.settings.folders, ...deps.approvedFolders()].map(canonical))]).map(folder => ({ folder, allowed: allowed(folder) }));
       case 'suggest_connectors': {
         const connect = parse(z.object({ target: string, reconnect: z.boolean().default(false), reason: string.optional() }), args);

@@ -11,7 +11,7 @@ const { startRewriterWorker } = require('./rewriter-worker.cjs');
 const { removeLegacyProxyConfig } = require('./client-config.cjs');
 
 const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
-const INTERCEPTED_HOSTS = ['api.anthropic.com', 'api.openai.com', 'chatgpt.com', 'api.mistral.ai'];
+const INTERCEPTED_HOSTS = ['api.anthropic.com', 'api.openai.com', 'chatgpt.com', 'api.mistral.ai', 'api.eu.mistral.ai'];
 const COVERAGE = {
   claude: { state: 'filtered', detail: null, file: null },
   codex: { state: 'filtered', detail: null, file: null },

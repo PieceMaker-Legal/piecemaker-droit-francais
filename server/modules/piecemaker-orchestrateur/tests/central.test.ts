@@ -30,7 +30,7 @@ function fixture(ctx: TestContext) {
       turns.push({ session, content, options, end(result = { started: true, error: null }) { resolve(result); } });
     }),
     previousPostIds: async () => new Set(), chatChanged() {}, changeChatProvider() {}, contextRatio: async () => null,
-    sessionModel: () => null, defaultModel: async () => 'standard', models: async () => [],
+    sessionModel: () => null, modelCatalog: async () => ({ DEFAULT: 'standard', OPTIONS: [] }),
     permissions: async () => ({ allowedTools: [], disallowedTools: [] }),
     lastAnswer: async () => 'Réponse', history: async () => [], pending: () => [], resolve() {},
     herissonReport: async (session, root, since) => { reports.push({ session, root, since }); return 'Rapport hérisson (1 check(s) on the work of this thread):'; },

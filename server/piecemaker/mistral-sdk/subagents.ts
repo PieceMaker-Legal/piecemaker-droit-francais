@@ -6,6 +6,7 @@ import type { ChatCompletionRequest } from '@mistralai/mistralai/models/componen
 
 import { readToml } from '../library/provider-connectors.js';
 import { subagentReport } from '../vendor/piecemaker-plugin/scripts/verify-subagent.mjs';
+
 import type { createMistralTools } from './tools.js';
 
 type Toolbox = Awaited<ReturnType<typeof createMistralTools>>;
@@ -17,11 +18,11 @@ type Subagent = { slug: string; description: string; instructions: string; model
 const SEARCH_TOOL = /^mcp__.*legifrance.*__Search_/;
 const RESEARCH_TOOL = /^mcp__.*legifrance.*__|^(Read|Grep|Glob)$/;
 const LEGAL_RESEARCHER = 'research-maker';
-const MODELS: Record<string, string> = { 'mistral-small': 'mistral-small-latest', 'mistral-medium-3.5': 'mistral-medium-latest', 'glm-5.3': 'zai-glm-5-3', 'glm-5.2': 'zai-glm-5-2' };
+export const mistralModelAliases: Readonly<Record<string, string>> = { 'mistral-small': 'mistral-small-latest', 'mistral-medium-3.5': 'mistral-medium-latest', 'glm-5.3': 'zai-glm-5-3', 'glm-5.2': 'zai-glm-5-2' };
 const MAX_TURNS = 20;
 
 export function mistralModelId(selected: string) {
-  return MODELS[selected] || selected;
+  return Object.hasOwn(mistralModelAliases, selected) ? mistralModelAliases[selected] : selected;
 }
 
 function subagents(cwd: string, userHome: string) {

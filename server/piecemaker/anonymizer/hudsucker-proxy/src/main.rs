@@ -72,7 +72,7 @@ fn provider_for(host: &str) -> &'static str {
     match host {
         "chatgpt.com" => "codex",
         "api.openai.com" => "opencode",
-        "api.mistral.ai" => "mistral",
+        "api.mistral.ai" | "api.eu.mistral.ai" => "mistral",
         _ => "claude",
     }
 }

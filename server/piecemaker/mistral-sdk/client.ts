@@ -16,7 +16,7 @@ export function createMistralClient(apiKey: string) {
     fetcher: (input, init) => fetch(input, { ...init, ...(dispatcher ? { dispatcher } : {}) } as Parameters<typeof fetch>[1]),
   });
   return {
-    client: new Mistral({ apiKey, httpClient, timeoutMs: 120000 }),
+    client: new Mistral({ apiKey, httpClient, server: 'eu', timeoutMs: 120000 }),
     close: async () => { await dispatcher?.close(); },
   };
 }

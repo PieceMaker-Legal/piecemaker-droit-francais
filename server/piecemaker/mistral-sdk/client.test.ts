@@ -23,6 +23,11 @@ test('SDK requests are anonymized through hudsucker, responses restored, and pro
   database.close();
   const received: string[] = [];
   const upstream = http.createServer((request, response) => {
+    if (request.url === '/v1/models') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'mistral-fixture', type: 'base', capabilities: { completion_chat: true } }] }));
+      return;
+    }
     let body = '';
     request.on('data', chunk => { body += chunk.toString(); });
     request.on('end', () => {
@@ -38,7 +43,9 @@ test('SDK requests are anonymized through hudsucker, responses restored, and pro
   });
   await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
   t.after(() => { upstream.closeAllConnections(); upstream.close(); });
-  const session = await startHudsuckerSession({ databasePath, upstreamPort: (upstream.address() as { port: number }).port, directory: home });
+  const session = await startHudsuckerSession({
+    databasePath, upstreamPort: (upstream.address() as { port: number }).port, directory: home, hosts: ['api.eu.mistral.ai'],
+  });
   let stopped = false;
   t.after(async () => { if (!stopped) await session.close(); });
   const environment = { HTTPS_PROXY: process.env.HTTPS_PROXY, NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS };
@@ -51,6 +58,7 @@ test('SDK requests are anonymized through hudsucker, responses restored, and pro
   });
   const connection = createMistralClient('fictitious-test-key');
   t.after(() => connection.close());
+  assert.equal((await connection.client.models.list()).data?.[0]?.type, 'base');
   const request = { model: 'mistral-small-latest', messages: [{ role: 'user' as const, content: 'Bonjour Jean Dupont' }] };
   const response = await connection.client.chat.complete(request);
   assert.ok(received[0].includes('PERSONNE_PHYSIQUE_01'));

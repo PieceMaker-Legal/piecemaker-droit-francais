@@ -1,8 +1,8 @@
 import { createRequire } from 'module';
-import express from 'express';
 import path from 'path';
 import { pathToFileURL } from 'url';
 
+import express from 'express';
 import type { Router } from 'express';
 
 import { getConnection, initializeDatabase, projectsDb, sessionsDb, userPreferencesDb } from '@/modules/database/index.js';
@@ -70,9 +70,10 @@ import { createTelegramRouter } from './telegram/index.js';
 import { createTabularReviewLocalRouter } from './tabular-review-assistant.js';
 import { createOrchestratorProviderStatuses } from './orchestrator-providers.js';
 import { mistralSdkAuth } from './mistral-sdk/auth.service.js';
-import { createMistralHistory, createMistralSdkAuthRouter, createMistralTabularBridge, installMistralSdk, installMistralTokenUsage } from './mistral-sdk/index.js';
+import { createMistralHistory, createMistralSdkAuthRouter, createMistralTabularBridge, installMistralSdk, installMistralTokenUsage, migrateMistralCustomModels, mistralCatalog } from './mistral-sdk/index.js';
 
 await initializeDatabase();
+migrateMistralCustomModels();
 
 /**
  * Point d'entrée PieceMaker. Les modules de `server/piecemaker/vendor/` sont du
@@ -197,15 +198,9 @@ const orchestrator = createOrchestratorService({
       disallowedTools: Array.isArray(disallowedTools) ? disallowedTools.filter(tool => typeof tool === 'string') : [],
     };
   },
-  defaultModel: async (provider, purpose) => {
-    const catalog = await providerModelsService.getProviderModels(provider);
-    if (purpose === 'lookup') {
-      const cheap = { claude: /haiku/i, codex: /nano|mini|terra/i, mistral: /small/i }[provider];
-      return catalog.OPTIONS.find(model => cheap.test(model.value))?.value ?? catalog.DEFAULT;
-    }
-    return catalog.DEFAULT;
-  },
-  models: async provider => (await providerModelsService.getProviderModels(provider)).OPTIONS.map(({ value, label }) => ({ value, label: label ?? value })),
+  modelCatalog: (provider, userId, refresh) => provider === 'mistral'
+    ? mistralCatalog(userId, refresh)
+    : providerModelsService.getProviderModels(provider),
   openSession: (provider, root, title, hidden) => sessionsService.createAppSession(provider, root, title, hidden).sessionId,
   runTurn: async (sessionId, userId, content, options) => {
     const result = await runDetachedChatTurn({

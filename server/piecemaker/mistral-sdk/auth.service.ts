@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+
+import type { ModelList } from '@mistralai/mistralai/models/components';
+
 import { credentialsDb } from '@/modules/database/index.js';
 import { AppError } from '@/shared/utils.js';
 
@@ -18,6 +22,13 @@ export function createMistralSdkAuthService(
   authenticate = browserLogin,
 ) {
   const attempts = new Map<number, LoginAttempt>();
+  const catalogs = new Map<number, {
+    credential: string;
+    expiresAt: number;
+    refreshAfter: number;
+    pending: boolean;
+    result: Promise<ModelList | null>;
+  }>();
   const key = (userId: number) => credentials.getActiveCredential(userId, CREDENTIAL_TYPE);
   const removeCredentials = (userId: number) => {
     for (const credential of credentials.getCredentials(userId, CREDENTIAL_TYPE)) credentials.deleteCredential(userId, credential.id);
@@ -58,6 +69,7 @@ export function createMistralSdkAuthService(
 
     logout(userId: number) {
       attempts.delete(userId);
+      catalogs.delete(userId);
       removeCredentials(userId);
       return this.status(userId);
     },
@@ -66,6 +78,41 @@ export function createMistralSdkAuthService(
       const apiKey = key(userId);
       if (!apiKey) throw new AppError('Connectez-vous à Mistral depuis les paramètres.', { statusCode: 401, code: 'MISTRAL_NOT_CONNECTED' });
       return createMistralClient(apiKey);
+    },
+
+    async listModels(userId: number | null, refresh = false): Promise<ModelList | null> {
+      if (userId === null) return null;
+      const apiKey = key(userId);
+      if (!apiKey) {
+        catalogs.delete(userId);
+        return null;
+      }
+
+      const credential = createHash('sha256').update(apiKey).digest('hex');
+      const cached = catalogs.get(userId);
+      const now = Date.now();
+      if (cached?.credential === credential && (cached.pending ||
+        (cached.expiresAt > now && (!refresh || cached.refreshAfter > now)))) {
+        return cached.result;
+      }
+
+      const entry = {
+        credential, expiresAt: now + 600_000, refreshAfter: refresh ? now + 60_000 : 0, pending: true,
+        result: Promise.resolve().then(async () => {
+          const connection = this.createClient(userId);
+          try {
+            return await connection.client.models.list(undefined, { timeoutMs: 5_000, retries: { strategy: 'none' } });
+          } finally {
+            await connection.close();
+          }
+        }).catch(() => {
+          entry.expiresAt = Date.now() + 60_000;
+          entry.refreshAfter = entry.expiresAt;
+          return null;
+        }).finally(() => { entry.pending = false; }),
+      };
+      catalogs.set(userId, entry);
+      return entry.result;
     },
 
     async checkConnection(userId: number) {

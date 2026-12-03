@@ -222,8 +222,11 @@ export type OrchestratorDependencies = {
   sessionExists?(sessionId: string): boolean;
   providers(userId: number | null): Promise<ProviderStatus[]>;
   permissions(provider: RunnableProvider, userId: number | null): Promise<Pick<TurnOptions, 'allowedTools' | 'disallowedTools'>>;
-  defaultModel(provider: RunnableProvider, purpose?: 'lookup'): Promise<string>;
-  models(provider: RunnableProvider): Promise<Array<{ value: string; label: string }>>;
+  modelCatalog(provider: RunnableProvider, userId: number | null, refresh?: boolean): Promise<{
+    DEFAULT: string;
+    OPTIONS: Array<{ value: string; label: string; aliases?: string[]; description?: string }>;
+    warning?: string;
+  }>;
   openSession(provider: RunnableProvider, projectPath: string, title: string, hidden?: boolean): string;
   runTurn(sessionId: string, userId: number | null, content: string, options: TurnOptions): Promise<TurnResult>;
   lastAnswer(sessionId: string): Promise<string>;

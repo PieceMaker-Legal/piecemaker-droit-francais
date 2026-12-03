@@ -32,8 +32,7 @@ function fixture(ctx: TestContext) {
     }),
     previousPostIds: async () => new Set(), chatChanged() {}, changeChatProvider() {}, contextRatio: async () => null,
     sessionModel: () => null,
-    defaultModel: async (_p, purpose) => purpose === 'lookup' ? 'économique' : 'standard',
-    models: async () => [],
+    modelCatalog: async () => ({ DEFAULT: 'standard', OPTIONS: [] }),
     permissions: async () => ({ allowedTools: ['Read'], disallowedTools: ['WebFetch'] }),
     lastAnswer: async session => 'Réponse de ' + session, history: async () => [], pending: session => requests.get(session) ?? [],
     resolve: (requestId) => {
@@ -571,6 +570,7 @@ test('Le redémarrage conserve les événements et reprend une fois le fil inter
 
 test('Le fil reçoit le choix de l’avocat et la recherche rapide revient sans créer de fil', async ctx => {
   const f = fixture(ctx);
+  f.deps.modelCatalog = async () => ({ DEFAULT: 'standard', OPTIONS: [{ value: 'modele-haiku', label: 'Économique' }] });
   f.user('Prépare une note');
   await flush();
   const t = await f.start('Préparer');
@@ -586,7 +586,7 @@ test('Le fil reçoit le choix de l’avocat et la recherche rapide revient sans 
   await f.call('lookup', { question: 'Quelle date ?' });
   const search = f.turns.at(-1)!;
   assert.equal(search.options.permissionMode, 'plan');
-  assert.equal(search.options.model, 'économique');
+  assert.equal(search.options.model, 'modele-haiku');
   search.end();
   await flush();
   const s = await f.state();
@@ -645,10 +645,10 @@ test('Le modèle du projet prime, le défaut préserve le choix compatible du ch
   const f = fixture(ctx);
   const chat = await f.service.session(f.root, 1);
   f.deps.sessionModel = id => id === chat.sessionId ? 'modele-fictif' : null;
-  f.deps.models = async () => [
+  f.deps.modelCatalog = async () => ({ DEFAULT: 'standard', OPTIONS: [
     { value: 'modele-fictif', label: 'Modèle du chat' },
     { value: 'modele-projet', label: 'Modèle du projet' },
-  ];
+  ] });
   f.service.updateSettings(f.root, { orchestratorModel: 'modele-projet' });
   f.user('Prépare le document');
   await flush();
@@ -769,7 +769,10 @@ test('Le démarrage survit à une base pas encore prête et reprend les dossiers
 
 test('Un modèle inconnu du fournisseur est refusé, list_providers donne les modèles et une erreur de modèle ne relance pas', async ctx => {
   const f = fixture(ctx);
-  f.deps.models = async p => p === 'codex' ? [{ value: 'modele-codex', label: 'Modèle Codex' }] : [{ value: 'modele-claude', label: 'Modèle Claude' }];
+  f.deps.modelCatalog = async p => ({ DEFAULT: 'standard', OPTIONS: p === 'codex'
+    ? [{ value: 'modele-codex', label: 'Modèle Codex' }]
+    : [{ value: 'modele-claude', label: 'Modèle Claude' }],
+  });
   f.user('Lance');
   await flush();
   await assert.rejects(f.start('Mauvais couple', { provider: 'claude', model: 'modele-codex' }), /Modèle « modele-codex » inconnu pour claude.*modele-claude/);
@@ -786,6 +789,35 @@ test('Un modèle inconnu du fournisseur est refusé, list_providers donne les mo
   assert.equal(s.threads.find(row => row.id === t.id)?.retries, 0);
   assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, 1);
   assert.ok(s.orchestrator.pending.some(event => event.type === 'thread_failed'));
+});
+
+test('Le catalogue Mistral du compte affiche le repli et valide les alias ou les nouveaux modèles', async ctx => {
+  const f = fixture(ctx);
+  f.deps.providers = async () => [{ provider: 'mistral', authenticated: true, installed: true }];
+  let refreshed = false;
+  f.deps.modelCatalog = async (_provider, userId, refresh) => {
+    assert.equal(userId, 1);
+    refreshed ||= Boolean(refresh);
+    return {
+      DEFAULT: 'modele-fictif',
+      warning: refreshed ? undefined : 'Disponibilité à vérifier.',
+      OPTIONS: [
+        { value: 'modele-fictif', label: 'Modèle fictif', aliases: ['alias-fictif'], description: 'Déprécié' },
+        ...(refreshed ? [{ value: 'nouveau-fictif', label: 'Nouveau modèle' }] : []),
+      ],
+    };
+  };
+  f.user('Lance un fil.');
+  await flush();
+  const [mistral] = await f.call('list_providers') as Array<Record<string, unknown>>;
+  assert.deepEqual(mistral.models, ['modele-fictif']);
+  assert.equal(mistral.defaultModel, 'modele-fictif');
+  assert.equal(mistral.modelCatalogWarning, 'Disponibilité à vérifier.');
+  assert.deepEqual(mistral.modelDetails, [{ value: 'modele-fictif', label: 'Modèle fictif', description: 'Déprécié' }]);
+  assert.equal((await f.start('Alias', { provider: 'mistral', model: 'alias-fictif' })).model, 'alias-fictif');
+  assert.equal(refreshed, false);
+  assert.equal((await f.start('Nouveau', { provider: 'mistral', model: 'nouveau-fictif' })).model, 'nouveau-fictif');
+  await assert.rejects(f.start('Inconnu', { provider: 'mistral', model: 'inconnu' }), /Modèle « inconnu » inconnu/);
 });
 
 test('Un fil prend par défaut le fournisseur du chat principal, sauf réglage contraire', async ctx => {
@@ -816,7 +848,7 @@ test('Un ancien réglage automatique des fils suit désormais le chat principal'
 
 test('Effacer le modèle d’un fournisseur rétablit son modèle de catalogue pour les fils', async ctx => {
   const f = fixture(ctx);
-  f.deps.defaultModel = async provider => `catalogue-${provider}`;
+  f.deps.modelCatalog = async provider => ({ DEFAULT: `catalogue-${provider}`, OPTIONS: [] });
   f.service.updateSettings(f.root, { defaultModels: { claude: 'modele-personnalise' } });
   f.user('Démarrer un fil');
   await flush();
