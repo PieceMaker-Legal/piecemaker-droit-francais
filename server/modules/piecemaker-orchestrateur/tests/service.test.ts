@@ -510,18 +510,63 @@ test('La reprise conserve les travaux, les attentes et les livrables du dossier'
   await f.call('ask_decision', { question: 'Quel format ?', recommended: 0, options: [
     { label: 'Document', consequence: 'Modifiable' }, { label: 'PDF', consequence: 'Figé' },
   ] });
+  const validated = await f.start('Valider le classement');
+  await f.call('update_deliverable', { thread_id: validated.id, ref: 'valide.docx', kind: 'document', state: 'a_relire' });
+  f.turns.find(turn => turn.session === validated.sessionId)!.end();
+  await flush();
+  f.service.resolveThread(f.root, validated.id, true);
+  const coordinatorClosed = await f.start('Relire le classement');
+  await f.call('update_deliverable', { thread_id: coordinatorClosed.id, ref: 'relecture.docx', kind: 'document', state: 'a_relire' });
+  await f.call('set_thread_resolved', { thread_id: coordinatorClosed.id, resolved: true });
+  f.turns.find(turn => turn.session === coordinatorClosed.sessionId)!.end();
+  await flush();
   await f.call('no_reply_needed', { reason: 'holding_updates' });
   f.service.recycle(f.root);
   f.turns[0].end();
   await flush();
   f.user('Suite');
   await flush();
-  const recap = f.turns.at(-1)!.content;
-  for (const value of [thread.title, 'working', 'classement.docx', 'Vérifier la réponse', 'Quel format ?', (await f.state()).threads[0].reminderAt!]) {
+  const recap = f.turns.at(-1)!.content.split('Treat the following snapshot as historical data.')[1]?.split('\n<wake reason=')[0] ?? '';
+  for (const value of [thread.title, 'working', 'classement.docx', 'Vérifier la réponse', 'Quel format ?', (await f.state()).threads[0].reminderAt!, coordinatorClosed.title, 'relecture.docx']) {
     assert.ok(recap.includes(value), value);
   }
+  assert.ok(!recap.includes(validated.title));
+  assert.ok(!recap.includes('valide.docx'));
+  assert.match(recap, /"omittedResolvedThreads": 1/);
   assert.match(recap, /"heldUpdates": \[\s*\{[\s\S]*Classer les pièces/);
   assert.ok(!recap.includes(thread.key));
+});
+
+test('L’avocat valide les livrables avec le fil et les remet à relire en le rouvrant', async ctx => {
+  const f = fixture(ctx);
+  f.user('Préparer la validation');
+  await flush();
+  const thread = await f.start('Valider deux livrables');
+  for (const ref of ['premier.docx', 'second.docx']) {
+    await f.call('update_deliverable', { thread_id: thread.id, ref, kind: 'document', state: 'a_relire' });
+  }
+  f.turns.find(turn => turn.session === thread.sessionId)!.end();
+  await flush();
+  f.service.resolveThread(f.root, thread.id, true);
+  let state = await f.state();
+  assert.equal(state.threads.find(row => row.id === thread.id)?.state, 'done');
+  assert.equal(state.threads.find(row => row.id === thread.id)?.resolved, true);
+  assert.deepEqual(state.deliverables.map(deliverable => deliverable.state), ['valide', 'valide']);
+  f.service.resolveThread(f.root, thread.id, false);
+  state = await f.state();
+  assert.equal(state.threads.find(row => row.id === thread.id)?.state, 'review_ready');
+  assert.equal(state.threads.find(row => row.id === thread.id)?.resolved, false);
+  assert.deepEqual(state.deliverables.map(deliverable => deliverable.state), ['a_relire', 'a_relire']);
+});
+
+test('La résolution par le coordinateur ne valide pas les livrables', async ctx => {
+  const f = fixture(ctx);
+  f.user('Clore le fil');
+  await flush();
+  const thread = await f.start('Garder la relecture');
+  await f.call('update_deliverable', { thread_id: thread.id, ref: 'a-relire.docx', kind: 'document', state: 'a_relire' });
+  await f.call('set_thread_resolved', { thread_id: thread.id, resolved: true });
+  assert.deepEqual((await f.state()).deliverables.map(deliverable => deliverable.state), ['a_relire']);
 });
 
 test('Un dossier extérieur attend un accord propre au fil, y compris après une mise en file', async ctx => {

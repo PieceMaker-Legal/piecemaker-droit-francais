@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { ModelSelect } from '@/modules/piecemaker-quota';
 import { ACTIVE_THREAD_STATES, agentApi } from '@/modules/piecemaker-workspace-tabs/agent/agentApi';
-import type { AgentDeliverable, AgentDreamSettings, AgentProvider, AgentSettings, AgentState, AgentThread, AgentThreadState } from '@/modules/piecemaker-workspace-tabs/agent/agentApi';
+import type { AgentDreamSettings, AgentProvider, AgentSettings, AgentState, AgentThread, AgentThreadState } from '@/modules/piecemaker-workspace-tabs/agent/agentApi';
 import { AgentCards, pendingCards } from '@/modules/piecemaker-workspace-tabs/agent/AgentCards';
 import { AgentScheduled } from '@/modules/piecemaker-workspace-tabs/agent/AgentScheduled';
 import { CaseFolders, CaseGoals } from '@/modules/piecemaker-workspace-tabs/agent/CaseFolders';
@@ -42,18 +42,13 @@ function Row({ icon, title, detail, trailing, onClick }: { icon: ReactNode; titl
     : <div className="flex items-center gap-3 px-2 py-2">{content}</div>;
 }
 
-function DeliverableState({ deliverable, act }: { deliverable: AgentDeliverable; act: AgentActions }) {
-  return <select aria-label={`État de ${deliverable.title}`} value={deliverable.state} className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground"
-    onChange={(event) => void act('deliverable', { id: deliverable.id, state: event.target.value }, 'PUT')}>
-    {Object.entries(DELIVERABLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-  </select>;
-}
-
 const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
 function Threads({ state, act, query, filter, onOpen }: { state: AgentState; act: AgentActions; query: string; filter: AgentThreadState | 'all'; onOpen: (threadId: string) => void }) {
   const pending = pendingCards(state).count;
   const threads = state.threads
-    .filter((thread) => filter === 'all' || thread.state === filter)
+    .filter((thread) => filter === 'all'
+      ? !(thread.resolved && state.deliverables.filter(deliverable => deliverable.threadId === thread.id).every(deliverable => deliverable.state === 'valide'))
+      : thread.state === filter)
     .filter((thread) => !query || thread.title.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const groups = state.central
@@ -74,7 +69,8 @@ function ThreadRow({ thread, state, act, onOpen }: { thread: AgentThread; state:
   const subagent = useSubagent();
   const deliverables = state.deliverables.filter((deliverable) => deliverable.threadId === thread.id);
   const active = ACTIVE_THREAD_STATES.includes(thread.state);
-  return <li className="group rounded-xl px-2 py-2 hover:bg-accent" data-thread={thread.id}>
+  const needsValidation = !thread.resolved || deliverables.some(deliverable => deliverable.state !== 'valide');
+  return <li className="rounded-xl px-2 py-2 hover:bg-accent" data-thread={thread.id}>
     <button type="button" className="flex w-full items-center gap-3 text-left" disabled={!thread.sessionId} onClick={() => thread.sessionId && !subagent?.open(thread) && (onOpen ? onOpen(thread.id) : navigate(`/session/${thread.sessionId}`))}>
       <span className={`h-2 w-2 shrink-0 rounded-full ${THREAD_STATE_COLORS[thread.state]}`} />
       <span className="min-w-0 flex-1">
@@ -83,12 +79,13 @@ function ThreadRow({ thread, state, act, onOpen }: { thread: AgentThread; state:
       </span>
       <span className="shrink-0 text-sm text-muted-foreground">{age(thread.updatedAt)}</span>
     </button>
-    <div className="ml-5 mt-1 hidden gap-2 group-hover:flex">
-      <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void act('thread/resolve', { threadId: thread.id, resolved: !thread.resolved })}>{thread.resolved ? 'Rouvrir' : 'Résoudre'}</button>
-      {active && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void act('thread/stop', { threadId: thread.id })}>Arrêter</button>}
+    <div className="ml-5 mt-1 flex items-center gap-2">
+      {!active
+        ? <button type="button" title={needsValidation ? 'Approuve les livrables de ce fil et le retire de la liste. Un nouveau message le rouvre.' : 'Remet le fil et ses livrables à relire.'} className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void act('thread/resolve', { threadId: thread.id, resolved: needsValidation })}>{needsValidation ? 'Valider' : 'Rouvrir'}</button>
+        : <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void act('thread/stop', { threadId: thread.id })}>Arrêter</button>}
     </div>
     {deliverables.length > 0 && <ul className="ml-5 mt-1 space-y-1">{deliverables.map((deliverable) => <li key={deliverable.id} className="flex items-center gap-2 text-sm text-foreground/80">
-      <File className="h-3.5 w-3.5 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{deliverable.title}</span><DeliverableState deliverable={deliverable} act={act} />
+      <File className="h-3.5 w-3.5 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{deliverable.title}</span><span className="text-xs text-muted-foreground">{DELIVERABLE_LABELS[deliverable.state]}</span>
     </li>)}</ul>}
   </li>;
 }
@@ -130,7 +127,7 @@ function Context({ state, act, projectPath, onTab, onOpenArtifact }: { state: Ag
       </Section>
       <Section title="Livrables" count={state.deliverables.length} initiallyOpen={state.deliverables.length > 0}>
         {state.deliverables.length ? state.deliverables.map((deliverable) => <div key={deliverable.id} className="flex items-center gap-3 px-2 py-2">
-          <File className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-sm text-foreground">{deliverable.title}</span><DeliverableState deliverable={deliverable} act={act} />
+          <File className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-sm text-foreground">{deliverable.title}</span><span className="text-xs text-muted-foreground">{DELIVERABLE_LABELS[deliverable.state]}</span>{deliverable.threadId === null && deliverable.state !== 'valide' && <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => void act('deliverable', { id: deliverable.id, state: 'valide' }, 'PUT')}>Valider</button>}
         </div>) : <p className="px-2 text-xs text-muted-foreground">Aucun livrable.</p>}
       </Section>
     </div>

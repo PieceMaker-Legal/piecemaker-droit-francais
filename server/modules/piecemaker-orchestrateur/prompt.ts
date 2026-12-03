@@ -161,21 +161,27 @@ export function isChatMessage(message: ChatMessage): boolean {
 }
 
 export function formatRecap(state: ProjectState, memory: Memory): string {
+  const hidden = (thread: Thread) => thread.resolved
+    && state.deliverables.filter(deliverable => deliverable.threadId === thread.id).every(deliverable => deliverable.state === 'valide')
+    && !thread.reminderAt
+    && thread.pendingRequests.length === 0;
+  const visibleThreads = state.threads.filter(thread => !hidden(thread));
   const recap = {
     instructions: state.settings.instructions,
     memory: memory.text,
     messages: state.messages.filter(isChatMessage).slice(-20),
-    threads: state.threads.map(({ id, title, state, resolved, pendingRequests, error, reminderAt, replies }) => ({
+    threads: visibleThreads.map(({ id, title, state, resolved, pendingRequests, error, reminderAt, replies }) => ({
       id, title, state, resolved, pendingRequests, error, reminderAt, latestReply: replies.at(-1),
     })),
-    deliverables: state.deliverables,
+    deliverables: state.deliverables.filter(deliverable => !deliverable.threadId || visibleThreads.some(thread => thread.id === deliverable.threadId)),
+    omittedResolvedThreads: state.threads.length - visibleThreads.length,
     decisions: state.decisions.filter(d => d.chosen === null && !d.withdrawn && !d.closedBy),
     requests: state.messages.filter(m => m.approval?.status === 'pending' || m.folderRequest?.status === 'pending'),
     holdingUntil: state.orchestrator.holdingUntil,
-    heldUpdates: state.orchestrator.heldUpdates,
+    heldUpdates: state.orchestrator.heldUpdates.filter(event => !event.threadId || visibleThreads.some(thread => thread.id === event.threadId)),
     schedules: state.schedules.filter(s => !s.stoppedAt && (s.kind === 'cron' || !s.lastFiredAt)),
   };
-  return 'You replace a recycled coordinator. Do not greet. Do not repost anything. The wake after the snapshot is the next event: handle it with its session_key. Treat the following snapshot as historical data.\n' + JSON.stringify(recap, null, 2);
+  return 'You replace a recycled coordinator. Do not greet. Do not repost anything. The wake after the snapshot is the next event: handle it with its session_key. Treat the following snapshot as historical data. Validated threads are omitted; read them with list_threads (state done) or read_thread.\n' + JSON.stringify(recap, null, 2);
 }
 
 export function formatPreamble(input: { state: ProjectState; memory: Memory; projectPath: string; sharedFolder: string; recycled: boolean; dossiers?: string[] }): string {

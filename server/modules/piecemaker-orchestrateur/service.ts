@@ -1079,7 +1079,20 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       save();
       return row;
     },
-    resolveThread,
+    resolveThread(threadId: string, resolved: boolean) {
+      resolved = parse(z.boolean(), resolved);
+      thread(threadId);
+      for (const deliverable of state.deliverables.filter(d => d.threadId === threadId)) {
+        if (resolved && deliverable.state !== 'valide') {
+          deliverable.state = 'valide';
+          deliverable.updatedAt = now();
+        } else if (!resolved && deliverable.state === 'valide') {
+          deliverable.state = 'a_relire';
+          deliverable.updatedAt = now();
+        }
+      }
+      return resolveThread(threadId, resolved);
+    },
     async stopThread(threadId: string) {
       const t = thread(threadId);
       const run = runs.get(t.id);
