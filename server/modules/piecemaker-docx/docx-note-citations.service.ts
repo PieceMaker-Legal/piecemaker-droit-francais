@@ -94,10 +94,17 @@ function validateSources(input: unknown): DocxNoteCitationSource[] {
     if (typeof source.id !== 'string' || !source.id || source.id.length > 200 || ids.has(source.id)
       || !['case', 'article', 'document', 'code', 'pdf', 'docx', 'xlsx', 'text'].includes(source.kind ?? '')
       || typeof source.reference !== 'string' || !source.reference || source.reference.length > 4096
+      || (source.title !== undefined && (typeof source.title !== 'string' || source.title.length > 1000))
       || typeof source.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(source.fingerprint)
       || typeof source.provenance !== 'string' || !source.provenance || source.provenance.length > 1000
       || !['complete', 'partial'].includes(source.completeness ?? '')
       || (source.context !== undefined && (typeof source.context !== 'string' || source.context.length > 8000))
+      || (source.validFrom !== undefined && (typeof source.validFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(source.validFrom)))
+      || (source.validTo !== undefined && (typeof source.validTo !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(source.validTo)))
+      || (source.requestedDate !== undefined && (typeof source.requestedDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(source.requestedDate)))
+      || (source.officialUrl !== undefined && (typeof source.officialUrl !== 'string' || !source.officialUrl.startsWith('https://www.legifrance.gouv.fr/')))
+      || (source.sourceOrigin !== undefined && !['tool-result', 'decision-cache'].includes(source.sourceOrigin))
+      || (source.missingAnnexes !== undefined && (!Array.isArray(source.missingAnnexes) || source.missingAnnexes.length > 100 || source.missingAnnexes.some((item) => typeof item !== 'string' || item.length > 500)))
       || (source.documentPath !== undefined && (typeof source.documentPath !== 'string' || !source.documentPath || path.isAbsolute(source.documentPath)))
       || (source.ambiguous !== undefined && typeof source.ambiguous !== 'boolean')
       || !Array.isArray(source.quotes) || !source.quotes.length || source.quotes.length > 100) {

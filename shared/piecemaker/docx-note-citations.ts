@@ -2,10 +2,17 @@ export type DocxNoteCitationSource = {
   id: string;
   kind: 'case' | 'article' | 'document' | 'code' | 'pdf' | 'docx' | 'xlsx' | 'text';
   reference: string;
+  title?: string;
   fingerprint: string;
   provenance: string;
   completeness: 'complete' | 'partial';
   context?: string;
+  validFrom?: string;
+  validTo?: string;
+  requestedDate?: string;
+  officialUrl?: string;
+  sourceOrigin?: 'tool-result' | 'decision-cache';
+  missingAnnexes?: string[];
   documentPath?: string;
   ambiguous?: boolean;
   quotes: Array<{
