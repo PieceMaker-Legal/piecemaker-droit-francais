@@ -42,6 +42,20 @@ function fixtureClient(replies: Array<Array<unknown>>, requests: unknown[] = [])
   } } }, close: async () => {} }) as unknown as ReturnType<typeof mistralSdkAuth.createClient>;
 }
 
+test('GLM 5.3 is selectable in the SDK catalog and streams using the Mistral model ID', async t => {
+  const { home, history } = await setup(t);
+  const provider = { auth: {}, models: {}, sessions: { fetchHistory: async () => ({ messages: [] }) } } as unknown as Parameters<typeof installMistralSdk>[0];
+  installMistralSdk(provider, home);
+  const { OPTIONS } = await provider.models.getSupportedModels();
+  const glm = OPTIONS.find(option => option.value === 'glm-5.3');
+  assert.ok(glm, 'The active Mistral catalog must expose glm-5.3');
+  const requests: Array<{ model: string }> = [];
+  const auth = fixtureClient([[{ content: 'Réponse fictive.' }]], requests);
+  const runtime = createMistralSdkRuntime(history, async () => [], home, auth, fixtureTools(async () => ''));
+  await runtime.run('Bonjour', { model: glm.value }, { userId: 1, send() {} }, context);
+  assert.deepEqual(requests.map(request => request.model), ['zai-glm-5-3']);
+});
+
 test('streamed tool fragments execute once and persisted history resumes after a runtime restart', async t => {
   const { home, history } = await setup(t);
   const events: NormalizedMessage[] = [];

@@ -109,6 +109,7 @@ export function installMistralSdk(provider: IProvider, home: string) {
       { value: 'mistral-small-latest', label: 'Mistral Small' },
       { value: 'mistral-large-latest', label: 'Mistral Large' },
       { value: 'devstral-latest', label: 'Devstral' },
+      { value: 'glm-5.3', label: 'Z.ai GLM 5.3' },
     ],
     DEFAULT: 'mistral-medium-latest',
   };
