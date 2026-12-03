@@ -97,6 +97,7 @@ function validateSources(input: unknown): DocxNoteCitationSource[] {
       || typeof source.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(source.fingerprint)
       || typeof source.provenance !== 'string' || !source.provenance || source.provenance.length > 1000
       || !['complete', 'partial'].includes(source.completeness ?? '')
+      || (source.context !== undefined && (typeof source.context !== 'string' || source.context.length > 8000))
       || (source.documentPath !== undefined && (typeof source.documentPath !== 'string' || !source.documentPath || path.isAbsolute(source.documentPath)))
       || (source.ambiguous !== undefined && typeof source.ambiguous !== 'boolean')
       || !Array.isArray(source.quotes) || !source.quotes.length || source.quotes.length > 100) {

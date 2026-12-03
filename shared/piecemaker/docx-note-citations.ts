@@ -5,6 +5,7 @@ export type DocxNoteCitationSource = {
   fingerprint: string;
   provenance: string;
   completeness: 'complete' | 'partial';
+  context?: string;
   documentPath?: string;
   ambiguous?: boolean;
   quotes: Array<{
