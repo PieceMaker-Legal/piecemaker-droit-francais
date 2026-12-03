@@ -1,0 +1,214 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import JSZip from 'jszip';
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
+
+import type { DocxNoteCitation, DocxNoteCitationSource } from '../../../shared/piecemaker/docx-note-citations.js';
+
+import { withDocxReviewLock } from './docx-review-lock.js';
+
+const WORD_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const MAX_DOCX_BYTES = 100 * 1024 * 1024;
+const operations = new Map<string, Promise<DocxNoteCitation>>();
+
+type NoteType = 'footnote' | 'endnote';
+type NoteLocation = { root: string; file: string; relativeFile: string; directory: string; record: string };
+type NoteEntry = { note: NonNullable<DocxNoteCitation['note']>; ids: number[]; sources: DocxNoteCitationSource[] };
+type NoteRecord = { version: 1; documentPath: string; notes: NoteEntry[] };
+
+export class DocxNoteCitationError extends Error {
+  constructor(message: string, public status = 400) { super(message); }
+}
+
+function hash(value: string | Buffer) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function within(root: string, file: string) {
+  const relative = path.relative(root, file);
+  return relative !== '' && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
+}
+
+async function location(project: string, filename: string): Promise<NoteLocation> {
+  const root = await realpath(project);
+  const unresolved = path.resolve(root, filename);
+  if (!within(root, unresolved) || !unresolved.toLowerCase().endsWith('.docx')) throw new DocxNoteCitationError('Document Word hors du dossier.', 403);
+  let file: string;
+  try { file = await realpath(unresolved); } catch { throw new DocxNoteCitationError('Document Word introuvable.', 404); }
+  if (!within(root, file) || !file.toLowerCase().endsWith('.docx') || !(await stat(file)).isFile()) throw new DocxNoteCitationError('Document Word hors du dossier.', 403);
+  const relativeFile = path.relative(root, file);
+  const directory = path.join(root, '.piecemaker', 'docx-note-citations', hash(relativeFile));
+  return { root, file, relativeFile, directory, record: path.join(directory, 'sources.json') };
+}
+
+function parseXml(xml: string) {
+  try {
+    return new DOMParser({ errorHandler: (level, message) => { if (level !== 'warning') throw new Error(message); } })
+      .parseFromString(xml, 'application/xml');
+  } catch {
+    throw new DocxNoteCitationError('Document Word illisible.');
+  }
+}
+
+async function noteFingerprint(file: string, type: NoteType, id: number) {
+  const bytes = await readFile(file);
+  if (bytes.length > MAX_DOCX_BYTES) throw new DocxNoteCitationError('Document Word trop volumineux.', 413);
+  let archive: JSZip;
+  try { archive = await JSZip.loadAsync(bytes); } catch { throw new DocxNoteCitationError('Document Word illisible.'); }
+  const documentPart = archive.file('word/document.xml');
+  const notePart = archive.file(`word/${type === 'footnote' ? 'footnotes' : 'endnotes'}.xml`);
+  if (!documentPart || !notePart) return null;
+  const [documentXml, notesXml] = await Promise.all([documentPart.async('string'), notePart.async('string')]);
+  const document = parseXml(documentXml);
+  const notes = parseXml(notesXml);
+  const referenceName = type === 'footnote' ? 'footnoteReference' : 'endnoteReference';
+  const referenced = [...document.getElementsByTagNameNS(WORD_NAMESPACE, referenceName)]
+    .some((element) => element.getAttributeNS(WORD_NAMESPACE, 'id') === String(id));
+  if (!referenced) return null;
+  const noteName = type === 'footnote' ? 'footnote' : 'endnote';
+  const note = [...notes.getElementsByTagNameNS(WORD_NAMESPACE, noteName)]
+    .find((element) => element.getAttributeNS(WORD_NAMESPACE, 'id') === String(id)
+      && (!element.getAttributeNS(WORD_NAMESPACE, 'type') || element.getAttributeNS(WORD_NAMESPACE, 'type') === 'normal'));
+  if (!note) return null;
+  const content = [...note.childNodes].map((node) => new XMLSerializer().serializeToString(node)).join('');
+  return hash(content);
+}
+
+async function sourceFile(root: string, sourcePath: string) {
+  const unresolved = path.resolve(root, sourcePath);
+  if (!within(root, unresolved)) throw new DocxNoteCitationError('Pièce source hors du dossier.', 403);
+  let file: string;
+  try { file = await realpath(unresolved); } catch { throw new DocxNoteCitationError('Pièce source introuvable.', 404); }
+  if (!within(root, file) || !(await stat(file)).isFile()) throw new DocxNoteCitationError('Pièce source hors du dossier.', 403);
+  return file;
+}
+
+function validateSources(input: unknown): DocxNoteCitationSource[] {
+  if (!Array.isArray(input) || input.length > 100) throw new DocxNoteCitationError('Sources de note invalides.');
+  const ids = new Set<string>();
+  return input.map((value) => {
+    if (!value || typeof value !== 'object') throw new DocxNoteCitationError('Source de note invalide.');
+    const source = value as Partial<DocxNoteCitationSource>;
+    if (typeof source.id !== 'string' || !source.id || source.id.length > 200 || ids.has(source.id)
+      || !['case', 'article', 'document', 'code', 'pdf', 'docx', 'xlsx', 'text'].includes(source.kind ?? '')
+      || typeof source.reference !== 'string' || !source.reference || source.reference.length > 4096
+      || typeof source.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(source.fingerprint)
+      || typeof source.provenance !== 'string' || !source.provenance || source.provenance.length > 1000
+      || !['complete', 'partial'].includes(source.completeness ?? '')
+      || (source.documentPath !== undefined && (typeof source.documentPath !== 'string' || !source.documentPath || path.isAbsolute(source.documentPath)))
+      || (source.ambiguous !== undefined && typeof source.ambiguous !== 'boolean')
+      || !Array.isArray(source.quotes) || !source.quotes.length || source.quotes.length > 100) {
+      throw new DocxNoteCitationError('Source de note invalide.');
+    }
+    ids.add(source.id);
+    for (const quote of source.quotes) {
+      if (!quote || typeof quote.quote !== 'string' || !quote.quote || quote.quote.length > 8000
+        || !Number.isSafeInteger(quote.start) || quote.start < 0 || !Number.isSafeInteger(quote.end) || quote.end - quote.start !== quote.quote.length
+        || (quote.page !== undefined && (!Number.isSafeInteger(quote.page) || quote.page < 1))
+        || (quote.sheet !== undefined && typeof quote.sheet !== 'string')
+        || (quote.cell !== undefined && typeof quote.cell !== 'string')) throw new DocxNoteCitationError('Extrait de note invalide.');
+    }
+    return source as DocxNoteCitationSource;
+  });
+}
+
+async function readRecord(target: NoteLocation): Promise<NoteRecord | null> {
+  try {
+    const directory = await realpath(target.directory);
+    if (!within(target.root, directory) || !(await stat(directory)).isDirectory()) throw new Error('Invalid note directory');
+    const record = await lstat(target.record);
+    const recordPath = await realpath(target.record);
+    if (!record.isFile() || !within(target.root, recordPath)) throw new Error('Invalid note record path');
+    const value = JSON.parse(await readFile(target.record, 'utf8')) as Partial<NoteRecord>;
+    if (value.version !== 1 || typeof value.documentPath !== 'string' || !Array.isArray(value.notes)) throw new Error('Invalid note registry');
+    const notes = value.notes.map((entry) => {
+      if (!entry || !entry.note || entry.note.part !== 'body' || !['footnote', 'endnote'].includes(entry.note.type)
+        || !Number.isSafeInteger(entry.note.id) || typeof entry.note.fingerprint !== 'string'
+        || !/^[a-f0-9]{64}$/.test(entry.note.fingerprint) || !Array.isArray(entry.ids)
+        || !entry.ids.every((id) => Number.isSafeInteger(id) && id >= 0) || !Array.isArray(entry.sources)) throw new Error('Invalid note entry');
+      return { note: entry.note, ids: entry.ids, sources: validateSources(entry.sources) };
+    });
+    return { version: 1, documentPath: value.documentPath, notes };
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw new DocxNoteCitationError('Registre des notes illisible.', 500);
+  }
+}
+
+async function currentNote(target: NoteLocation, type: NoteType, id: number) {
+  if (!Number.isSafeInteger(id) || id < 0) throw new DocxNoteCitationError('Identifiant de note invalide.');
+  const fingerprint = await noteFingerprint(target.file, type, id);
+  return fingerprint ? { part: 'body' as const, type, id, fingerprint } : null;
+}
+
+function output(note: NonNullable<DocxNoteCitation['note']>, sources: DocxNoteCitationSource[], status: DocxNoteCitation['status']): DocxNoteCitation {
+  return { status, note, sources };
+}
+
+export async function readDocxNoteCitations(project: string, filename: string, type: NoteType, id: number): Promise<DocxNoteCitation> {
+  const target = await location(project, filename);
+  const note = await currentNote(target, type, id);
+  if (!note) return { status: 'unavailable', sources: [] };
+  const record = await readRecord(target);
+  if (!record) return output(note, [], 'ordinary');
+  if (record.documentPath !== target.relativeFile) return output(note, [], 'ordinary');
+  const matches = record.notes.filter((entry) => entry.note.type === type && entry.note.fingerprint === note.fingerprint);
+  const entry = matches[0];
+  if (!entry) {
+    const stale = record.notes.find((candidate) => candidate.note.type === type && candidate.ids.includes(id));
+    return stale ? output(note, stale.sources, 'stale') : output(note, [], 'ordinary');
+  }
+  for (const source of entry.sources) {
+    if (!source.documentPath) continue;
+    try {
+      const file = await sourceFile(target.root, source.documentPath);
+      if (hash(await readFile(file)) !== source.fingerprint) return output(note, entry.sources, 'stale');
+    } catch { return output(note, entry.sources, 'unavailable'); }
+  }
+  return output(note, entry.sources, matches.length > 1 || entry.sources.some((source) => source.ambiguous) ? 'ambiguous' : entry.sources.length ? 'verified' : 'ordinary');
+}
+
+export function writeDocxNoteCitations(project: string, filename: string, type: NoteType, id: number, sourcesInput: unknown): Promise<DocxNoteCitation> {
+  const previous = operations.get(path.resolve(project, filename)) ?? Promise.resolve({ status: 'ordinary', sources: [] } as DocxNoteCitation);
+  const operation = previous.catch(() => ({ status: 'ordinary', sources: [] } as DocxNoteCitation)).then(async () => {
+    const target = await location(project, filename);
+    const note = await currentNote(target, type, id);
+    if (!note) throw new DocxNoteCitationError('Note native introuvable.', 404);
+    const incoming = validateSources(sourcesInput);
+    await mkdir(path.dirname(target.directory), { recursive: true, mode: 0o700 });
+    await mkdir(target.directory, { recursive: true, mode: 0o700 });
+    if (!within(target.root, await realpath(target.directory))) throw new DocxNoteCitationError('Registre des notes hors du dossier.', 403);
+    return withDocxReviewLock(target.directory, async () => {
+      const currentNoteRecord = await currentNote(target, type, id);
+      if (!currentNoteRecord || currentNoteRecord.fingerprint !== note.fingerprint) throw new DocxNoteCitationError('La note a changé depuis sa lecture.', 409);
+      for (const source of incoming) {
+        if (!source.documentPath) continue;
+        const file = await sourceFile(target.root, source.documentPath);
+        if (hash(await readFile(file)) !== source.fingerprint) throw new DocxNoteCitationError('Pièce source modifiée depuis sa vérification.', 409);
+      }
+      const current = await readRecord(target);
+      const entries = current?.documentPath === target.relativeFile ? current.notes : [];
+      const existing = entries.find((entry) => entry.note.type === type && entry.note.fingerprint === note.fingerprint);
+      const merged = new Map((existing?.sources ?? []).map((source) => [source.id, source]));
+      for (const source of incoming) merged.set(source.id, source);
+      const nextEntry: NoteEntry = { note, ids: [...new Set([...(existing?.ids ?? []), id])], sources: [...merged.values()] };
+      const nextEntries = existing
+        ? entries.map((entry) => entry === existing ? nextEntry : entry)
+        : [...entries, nextEntry];
+      const record: NoteRecord = { version: 1, documentPath: target.relativeFile, notes: nextEntries };
+      const temporary = `${target.record}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify(record), { mode: 0o600 });
+        await rename(temporary, target.record);
+      } finally { await rm(temporary, { force: true }); }
+      return output(note, nextEntry.sources, nextEntry.sources.some((source) => source.ambiguous) ? 'ambiguous' : nextEntry.sources.length ? 'verified' : 'ordinary');
+    });
+  });
+  operations.set(path.resolve(project, filename), operation);
+  return operation.finally(() => {
+    if (operations.get(path.resolve(project, filename)) === operation) operations.delete(path.resolve(project, filename));
+  });
+}

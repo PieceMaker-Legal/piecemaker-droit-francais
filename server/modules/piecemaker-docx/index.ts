@@ -1,3 +1,4 @@
 export { DocxDocumentConflictError, readDocxDocumentVersion, saveDocxDocument } from './docx-document.service.js';
+export { DocxNoteCitationError, readDocxNoteCitations, writeDocxNoteCitations } from './docx-note-citations.service.js';
 export { DocxReviewError, readDocxReview, readDocxSnapshot, runDocxReview, runDirectDocxReview } from './docx-review.service.js';
 export type { DirectDocxRevision, DirectDocxReason } from './docx-review.service.js';
