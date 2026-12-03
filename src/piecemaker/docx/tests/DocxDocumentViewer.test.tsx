@@ -5,12 +5,17 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 import { acceptChangeById, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
 import { extractTrackedChanges } from '@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges';
+import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
 
 import { ProjectArtifactDialog } from '@/modules/piecemaker-artifacts';
 import DocxDocumentViewer from '@/piecemaker/docx/DocxDocumentViewer';
+import { documentTargetFromEvent } from '@/piecemaker/docx/documentTarget';
 import { api, artifactsApi, authenticatedFetch } from '@/shared/api';
 
 const docxSave = vi.hoisted(() => vi.fn<() => Promise<ArrayBuffer>>());
+const editorFocus = vi.hoisted(() => vi.fn());
+
+vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
 
 vi.mock('@/shared/api', () => ({
   api: { readFileBlob: vi.fn() },
@@ -56,6 +61,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
   const view = {
     state: { selection: { $from: emptyMarks }, storedMarks: null },
     dispatch: vi.fn(),
+    focus: editorFocus,
   };
   return {
     DocxEditor: React.forwardRef<
@@ -69,8 +75,18 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         onCommentReply?: (reply: { id: number; parentId: number; content: [] }, parent: { id: number; content: [] }) => void;
         renderLogo: () => React.ReactNode;
         renderTitleBarRight: () => React.ReactNode;
+        onRenderedDomContextReady?: (context: RenderedDomContext) => void;
       }
     >((props, ref) => {
+      const renderedDomContext = React.useMemo(() => ({
+        pagesContainer: document.createElement('div'),
+        zoom: 1,
+        getCoordinatesForPosition: () => null,
+        findElementsForRange: () => [],
+        getRectsForRange: () => [],
+        getContainerOffset: () => ({ x: 0, y: 0 }),
+      }) as RenderedDomContext, []);
+      const onRenderedDomContextReady = props.onRenderedDomContextReady;
       React.useImperativeHandle(ref, () => ({
         save: docxSave,
         getZoom: () => 1,
@@ -81,12 +97,15 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           relayout: vi.fn(),
         }),
       }));
+      React.useEffect(() => { onRenderedDomContextReady?.(renderedDomContext); }, [onRenderedDomContextReady, renderedDomContext]);
       return (
         <>
+          <section data-testid="docx-editor">
           {props.renderLogo()}
           {props.renderTitleBarRight()}
           {props.commentsSidebarOpen && <aside aria-label="Commentaires Word" />}
           <button type="button" onClick={props.onChange}>{props.documentName}</button>
+          <span data-testid="identity-trigger">texte surligné</span>
           <button type="button" onClick={() => props.onCommentsChange([{ id: 1 }, { id: 2 }, { id: 3, parentId: 1 }])}>emit-comments</button>
           <button type="button" onClick={() => props.onCommentReply?.({ id: 2, parentId: 1, content: [] }, { id: 1, content: [] })}>reply-comment</button>
           <span
@@ -103,6 +122,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
             <button type="button" title="Refuser">croix</button>
             <span>"ajout"</span>
           </div>
+          </section>
         </>
       );
     }),
@@ -120,10 +140,77 @@ beforeEach(() => {
     entries: [{ type: 'insertion', text: 'ajout', author: 'Jean', revisionId: 7, from: 1, to: 6 }],
     commentToRevision: new Map(),
   });
+  vi.mocked(documentTargetFromEvent).mockReturnValue(undefined);
 });
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+test('opens the identity consultation beside the mounted DOCX and closes back to it', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  vi.mocked(documentTargetFromEvent).mockReturnValueOnce({ kind: 'identity', text: 'Jean Dupont', offset: 4, part: 'body' })
+    .mockReturnValueOnce({ kind: 'identity', text: 'Société Exemple SAS', offset: 1, part: 'body' });
+  const opened: CustomEvent[] = [];
+  const onOpen = (event: Event) => { opened.push(event as CustomEvent); };
+  window.addEventListener('piecemaker:identity-open', onOpen);
+  try {
+    render(<DocxDocumentViewer file={{ name: 'document-fictif.docx', path: '/case/document-fictif.docx' }} projectId="project-fictif" isSidebar onClose={() => undefined} />);
+    await screen.findByRole('button', { name: 'document-fictif.docx' });
+    const mountedEditor = screen.getByTestId('docx-editor');
+
+    fireEvent.click(screen.getByTestId('identity-trigger'));
+    await screen.findByRole('status');
+    assert.equal(opened[0].detail.consultation.projectId, 'project-fictif');
+    assert.equal(opened[0].detail.consultation.text, 'Jean Dupont');
+    assert.equal(screen.getByTestId('docx-editor'), mountedEditor);
+    assert.equal(vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT').length, 0);
+
+    fireEvent.click(screen.getByTestId('identity-trigger'));
+    await act(async () => { await Promise.resolve(); });
+    assert.equal(opened.at(-1)?.detail.consultation.text, 'Société Exemple SAS');
+
+    act(() => opened.at(-1)?.detail.onClose());
+    await screen.findByRole('button', { name: 'Commentaires' });
+    assert.equal(screen.queryByRole('status'), null);
+    assert.equal(editorFocus.mock.calls.length, 1);
+    assert.equal(screen.getByTestId('docx-editor'), mountedEditor);
+    assert.equal(vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT').length, 0);
+  } finally {
+    window.removeEventListener('piecemaker:identity-open', onOpen);
+  }
+});
+
+test('clears the identity consultation when the DOCX changes', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  vi.mocked(documentTargetFromEvent).mockReturnValueOnce({ kind: 'identity', text: 'Jean Dupont', offset: 4, part: 'body' });
+  const view = render(<DocxDocumentViewer file={{ name: 'document-a.docx', path: '/case/document-a.docx' }} projectId="project-fictif" isSidebar onClose={() => undefined} />);
+  await screen.findByRole('button', { name: 'document-a.docx' });
+  fireEvent.click(screen.getByTestId('identity-trigger'));
+  await screen.findByRole('status');
+
+  view.rerender(<DocxDocumentViewer file={{ name: 'document-b.docx', path: '/case/document-b.docx' }} projectId="project-fictif" isSidebar onClose={() => undefined} />);
+
+  assert.equal(screen.queryByRole('status'), null);
+});
+
+test('saves one pending edit once when the identity consultation opens', async () => {
+  vi.mocked(authenticatedFetch).mockImplementation(async (_url, options) => (
+    options?.method === 'PUT'
+      ? new Response(JSON.stringify({ version: 2 }), { status: 200 })
+      : new Response(JSON.stringify({ version: 1 }), { status: 200 })
+  ));
+  vi.mocked(documentTargetFromEvent).mockReturnValueOnce({ kind: 'identity', text: 'Jean Dupont', offset: 4, part: 'body' });
+  render(<DocxDocumentViewer file={{ name: 'document-fictif.docx', path: '/case/document-fictif.docx' }} projectId="project-fictif" isSidebar onClose={() => undefined} />);
+  await screen.findByRole('button', { name: 'document-fictif.docx' });
+  vi.useFakeTimers();
+
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'document-fictif.docx' }));
+  fireEvent.click(screen.getByRole('button', { name: 'document-fictif.docx' }));
+  fireEvent.click(screen.getByTestId('identity-trigger'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+
+  assert.equal(vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT').length, 1);
 });
 
 test('opens and saves a DOCX linked through an encoded Markdown href', async () => {

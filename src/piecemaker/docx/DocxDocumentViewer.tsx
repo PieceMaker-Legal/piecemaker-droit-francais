@@ -4,6 +4,7 @@ import { parseDocx, type Document as DocxModel } from '@eigenpal/docx-editor-cor
 import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
 import { acceptChange, acceptChangeById, rejectChange, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
 import { extractTrackedChanges } from '@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges';
+import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
 import { ListTree, MessageSquare } from 'lucide-react';
 import type { EditorView } from 'prosemirror-view';
 import '@eigenpal/docx-editor-react/styles.css';
@@ -19,6 +20,8 @@ import { api, authenticatedFetch } from '@/shared/api';
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
 import { DocxReviewPanel } from '@/modules/docx-review';
+import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
+import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import type { CodeEditorFile } from '@/shared/types';
 
 const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -52,6 +55,8 @@ function isSelectorTarget(target: EventTarget | null, selector: string) {
 type TrackedChangeEntry = ReturnType<typeof extractTrackedChanges>['entries'][number];
 type PagedEditorHandle = NonNullable<ReturnType<DocxEditorRef['getEditorRef']>>;
 type TrackedChangeRange = { from: number; to: number };
+type IdentityTarget = Extract<DocumentTarget, { kind: 'identity' }>;
+type IdentityLookupState = { projectId?: string; filePath: string; target: IdentityTarget | null };
 
 function addRevisionId(raw: unknown, into: Set<number | string>) {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
@@ -217,6 +222,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const registerSave = useContext(DocxSaveContext);
   const editorRef = useRef<DocxEditorRef>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const renderedDomContextRef = useRef<RenderedDomContext | null>(null);
   const lastLayoutRef = useRef('');
   const zoomAtClickRef = useRef(1);
   const versionRef = useRef<number | null>(null);
@@ -240,6 +246,9 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const passage = useCitationPassage(file.path);
   const commentsOpenFromClickRef = useRef(false);
   const [revisionHint, setRevisionHint] = useState<{ x: number; y: number } | null>(null);
+  const [identityLookup, setIdentityLookup] = useState<IdentityLookupState>(() => ({ projectId, filePath: file.path, target: null }));
+  if (identityLookup.projectId !== projectId || identityLookup.filePath !== file.path) setIdentityLookup({ projectId, filePath: file.path, target: null });
+  const currentIdentityTarget = identityLookup.projectId === projectId && identityLookup.filePath === file.path ? identityLookup.target : null;
 
   const fetchVersion = useCallback(async (includeArtifact = false) => {
     const epoch = documentEpochRef.current;
@@ -545,6 +554,21 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     markCommentOpenGesture(event);
   };
 
+  const openIdentityFromClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!projectId) return;
+    const editor = editorRef.current;
+    const view = editor?.getEditorRef()?.getView();
+    const context = renderedDomContextRef.current;
+    if (!editor || !view || !context) return;
+    const target = documentTargetFromEvent(event.nativeEvent, view, view, { ...context, zoom: editor.getZoom() });
+    if (target?.kind === 'identity') setIdentityLookup({ projectId, filePath: file.path, target });
+  };
+
+  const closeIdentity = () => {
+    setIdentityLookup({ projectId, filePath: file.path, target: null });
+    editorRef.current?.getEditorRef()?.getView()?.focus();
+  };
+
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
     markCommentOpenGesture(event);
   };
@@ -585,6 +609,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       onKeyDownCapture={markUserEditing}
       onPointerDownCapture={handlePointerDown}
       onMouseDownCapture={handleMouseDown}
+      onClickCapture={openIdentityFromClick}
       onPointerOverCapture={handlePointerOver}
       onPointerMoveCapture={handlePointerMove}
       onPointerOutCapture={handlePointerOut}
@@ -609,6 +634,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           i18n={fr}
           author={user?.username}
           onChange={scheduleSave}
+          onRenderedDomContextReady={(context) => { renderedDomContextRef.current = context; }}
           showOutline={outlineOpen}
           showOutlineButton={false}
           commentsSidebarOpen={commentsOpen}
@@ -631,6 +657,14 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           )}
           style={{ flex: 1, minHeight: 0 }}
         />
+        {projectId && currentIdentityTarget && <aside aria-label="Fiche de pseudonymisation" className="w-80 shrink-0 border-l border-border">
+          <IdentityTab
+            mode="open"
+            text={currentIdentityTarget.text}
+            consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }}
+            onClose={closeIdentity}
+          />
+        </aside>}
         {projectId && <DocxReviewPanel key={`${projectId}:${loaded.filePath}`} projectId={projectId} path={loaded.filePath} beforeChange={flush} onChanged={() => load()}
           onView={(edit) => { const id = edit.ins_w_id ?? edit.del_w_id; if (id) editorRef.current?.getEditorRef()?.scrollToChangeId(Number(id)); }} />}
         </div>
