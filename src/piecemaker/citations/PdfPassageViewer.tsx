@@ -38,7 +38,7 @@ async function findPassagePage(pdf: PdfDocument, quote: string, preferred?: numb
 }
 
 /** Used by FileDocumentEditor to show a cited PDF page with the quoted passage marked. */
-export function PdfPassageViewer({ file, projectId, passage, isSidebar }: PdfPassageViewerProps) {
+export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose }: PdfPassageViewerProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pdfRef = useRef<PdfDocument | null>(null);
@@ -138,6 +138,7 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar }: PdfPas
             <button type="button" disabled={pageNumber >= pageCount} onClick={() => setPageNumber((current) => current + 1)} aria-label="Page suivante">›</button>
           </span>
         )}
+        <button type="button" onClick={onClose} aria-label="Fermer le PDF">Fermer</button>
       </header>
       {(error || !projectId) && <p role="alert" className="piecemaker-file-document-error">{error ?? 'Dossier indisponible.'}</p>}
       <div ref={frameRef} className="piecemaker-file-document-body piecemaker-pdf-passage-frame">

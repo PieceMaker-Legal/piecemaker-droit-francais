@@ -62,6 +62,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
     state: { selection: { $from: emptyMarks }, storedMarks: null },
     dispatch: vi.fn(),
     focus: editorFocus,
+    dom: null as HTMLElement | null,
   };
   return {
     DocxEditor: React.forwardRef<
@@ -106,6 +107,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           {props.commentsSidebarOpen && <aside aria-label="Commentaires Word" />}
           <button type="button" onClick={props.onChange}>{props.documentName}</button>
           <span data-testid="identity-trigger">texte surligné</span>
+          <div ref={(element) => { view.dom = element; }} data-testid="eigenpal-body-view"><span data-testid="note-trigger">note native</span></div>
           <button type="button" onClick={() => props.onCommentsChange([{ id: 1 }, { id: 2 }, { id: 3, parentId: 1 }])}>emit-comments</button>
           <button type="button" onClick={() => props.onCommentReply?.({ id: 2, parentId: 1, content: [] }, { id: 1, content: [] })}>reply-comment</button>
           <span
@@ -192,6 +194,20 @@ test('clears the identity consultation when the DOCX changes', async () => {
   view.rerender(<DocxDocumentViewer file={{ name: 'document-b.docx', path: '/case/document-b.docx' }} projectId="project-fictif" isSidebar onClose={() => undefined} />);
 
   assert.equal(screen.queryByRole('status'), null);
+});
+
+test('opens the note source panel from the keyboard without changing the document', async () => {
+  vi.mocked(authenticatedFetch).mockImplementation(async () => new Response(JSON.stringify({ status: 'ordinary', sources: [] }), { status: 200 }));
+  vi.mocked(documentTargetFromEvent).mockReturnValueOnce({ kind: 'note', part: 'body', type: 'footnote', id: 7 });
+  render(<DocxDocumentViewer file={{ name: 'document-fictif.docx', path: '/case/document-fictif.docx' }} projectId="project-fictif" isSidebar onClose={() => undefined} />);
+  await screen.findByRole('button', { name: 'document-fictif.docx' });
+
+  fireEvent.keyDown(screen.getByTestId('note-trigger'), { key: 'Enter' });
+
+  await screen.findByText('Aucune source associée à cette note.');
+  assert.equal(vi.mocked(documentTargetFromEvent).mock.calls[0][0] instanceof KeyboardEvent, true);
+  assert.equal(screen.getByTestId('docx-editor') !== null, true);
+  assert.equal(vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT').length, 0);
 });
 
 test('saves one pending edit once when the identity consultation opens', async () => {

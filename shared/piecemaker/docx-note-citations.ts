@@ -12,6 +12,7 @@ export type DocxNoteCitationSource = {
   requestedDate?: string;
   officialUrl?: string;
   sourceOrigin?: 'tool-result' | 'decision-cache';
+  text?: string;
   missingAnnexes?: string[];
   documentPath?: string;
   ambiguous?: boolean;

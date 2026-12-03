@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 
 import JSZip from 'jszip';
 
-import { DocxNoteCitationError, readDocxNoteCitations, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
+import { DocxNoteCitationError, readDocxNoteCitations, resolveDocxNoteSource, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
 
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
@@ -88,7 +88,8 @@ test('preserves evidence after renumbering and marks changed or reused notes sta
   await writeFile(path.join(root, 'acte.docx'), await docx('texte modifié', 7));
   assert.equal((await readDocxNoteCitations(root, 'acte.docx', 'footnote', 7)).status, 'stale');
   await writeFile(path.join(root, 'acte.docx'), await docx('texte modifié', 7, false));
-  assert.equal((await readDocxNoteCitations(root, 'acte.docx', 'footnote', 7)).status, 'unavailable');
+  const resolved = await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 7, 'source-1');
+  assert.deepEqual(resolved, { kind: 'unavailable', message: 'La note a changé depuis sa liaison.' });
 });
 
 test('rejects document and source paths outside the project, including symlinks', async (t) => {
@@ -128,8 +129,70 @@ test('does not expose source paths outside the project after the stored source i
   await writeFile(outside, 'source fictive');
   await symlink(outside, sourcePath);
 
-  assert.equal((await readDocxNoteCitations(root, 'acte.docx', 'footnote', 7)).status, 'unavailable');
+  const listed = await readDocxNoteCitations(root, 'acte.docx', 'footnote', 7);
+  assert.equal(listed.status, 'verified');
+  assert.equal((await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 7, 'source-1')).kind, 'unavailable');
   await rm(outside, { force: true });
+});
+
+test('composes a verified piece source from the note registry', async (t) => {
+  const root = await project(t);
+  await writeFile(path.join(root, 'source.txt'), 'Début. Passage fictif. Fin.');
+  const fingerprint = digest('Début. Passage fictif. Fin.');
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 7, [{
+    ...source('source-piece', 'source.txt', fingerprint),
+    quotes: [{ quote: 'Passage fictif', start: 7, end: 21 }],
+  }]);
+
+  const resolved = await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 7, 'source-piece');
+
+  assert.equal(resolved.kind, 'piece');
+  assert.equal(resolved.result.status, 'verified');
+  assert.equal(resolved.result.excerpt, 'Début. Passage fictif. Fin.');
+});
+
+test('composes the saved full legal copy and flags a missing copy', async (t) => {
+  const root = await project(t);
+  const text = 'Texte officiel fictif, passage vérifié.';
+  const legal = {
+    id: 'source-legal', kind: 'article', reference: 'LEGIARTI000000000001', title: 'Article fictif',
+    fingerprint: digest(text), provenance: 'Réponse officielle fictive', completeness: 'complete', text,
+    quotes: [{ quote: 'passage vérifié', start: 25, end: 40 }],
+  };
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 7, [legal]);
+
+  const listed = await readDocxNoteCitations(root, 'acte.docx', 'footnote', 7);
+  const resolved = await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 7, 'source-legal');
+  const unavailable = await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 7, 'absent');
+
+  assert.equal('text' in listed.sources[0], false);
+  assert.equal(resolved.kind, 'legal');
+  assert.equal(resolved.result.status, 'verified');
+  assert.equal(resolved.result.text, text);
+  assert.deepEqual(unavailable, { kind: 'unavailable', message: 'Source citée indisponible.' });
+});
+
+test('composes the selected XLSX sheet and cell from the note registry', async (t) => {
+  const root = await project(t);
+  const workbook = new JSZip();
+  workbook.file('xl/workbook.xml', '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Alpha" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  workbook.file('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+  workbook.file('xl/worksheets/sheet1.xml', '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="2"><c r="B2" t="inlineStr"><is><t>texte fictif</t></is></c></row></sheetData></worksheet>');
+  const workbookBytes = await workbook.generateAsync({ type: 'nodebuffer' });
+  const fingerprint = digest(workbookBytes);
+  await writeFile(path.join(root, 'tableau-fictif.xlsx'), workbookBytes);
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 7, [{
+    id: 'source-xlsx', kind: 'xlsx', reference: 'tableau-fictif.xlsx', documentPath: 'tableau-fictif.xlsx',
+    fingerprint, provenance: 'Classeur fictif', completeness: 'complete',
+    quotes: [{ quote: 'texte fictif', start: 0, end: 12, sheet: 'Alpha', cell: 'B2' }],
+  }]);
+
+  const resolved = await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 7, 'source-xlsx');
+
+  assert.equal(resolved.kind, 'spreadsheet');
+  assert.equal(resolved.result.status, 'verified');
+  assert.equal(resolved.result.sheet, 'Alpha');
+  assert.equal(resolved.result.cells[0].value, 'texte fictif');
 });
 
 test('rejects a note registry redirected outside the project', async (t) => {

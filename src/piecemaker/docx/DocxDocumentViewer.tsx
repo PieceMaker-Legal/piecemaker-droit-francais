@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { DocxEditor, type DocxEditorRef } from '@eigenpal/docx-editor-react';
 import { parseDocx, type Document as DocxModel } from '@eigenpal/docx-editor-core';
 import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
@@ -22,6 +22,7 @@ import { useTheme } from '@/shared/context/ThemeContext';
 import { DocxReviewPanel } from '@/modules/docx-review';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
+import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
 import type { CodeEditorFile } from '@/shared/types';
 
 const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -56,7 +57,9 @@ type TrackedChangeEntry = ReturnType<typeof extractTrackedChanges>['entries'][nu
 type PagedEditorHandle = NonNullable<ReturnType<DocxEditorRef['getEditorRef']>>;
 type TrackedChangeRange = { from: number; to: number };
 type IdentityTarget = Extract<DocumentTarget, { kind: 'identity' }>;
-type IdentityLookupState = { projectId?: string; filePath: string; target: IdentityTarget | null };
+type NoteTarget = Extract<DocumentTarget, { kind: 'note' }> & { documentPath: string };
+type ViewerTarget = IdentityTarget | NoteTarget;
+type IdentityLookupState = { projectId?: string; filePath: string; target: ViewerTarget | null };
 
 function addRevisionId(raw: unknown, into: Set<number | string>) {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
@@ -554,17 +557,26 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     markCommentOpenGesture(event);
   };
 
-  const openIdentityFromClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+  const openSourceFromEvent = (event: MouseEvent | KeyboardEvent) => {
     if (!projectId) return;
     const editor = editorRef.current;
     const view = editor?.getEditorRef()?.getView();
     const context = renderedDomContextRef.current;
     if (!editor || !view || !context) return;
-    const target = documentTargetFromEvent(event.nativeEvent, view, view, { ...context, zoom: editor.getZoom() });
+    if (event instanceof KeyboardEvent && (!(event.target instanceof Node) || !view.dom.contains(event.target))) return;
+    const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() });
     if (target?.kind === 'identity') setIdentityLookup({ projectId, filePath: file.path, target });
+    if (target?.kind === 'note' && loaded) setIdentityLookup({ projectId, filePath: file.path, target: { ...target, documentPath: loaded.filePath } });
   };
 
-  const closeIdentity = () => {
+  const openSourceFromClick = (event: ReactMouseEvent<HTMLDivElement>) => openSourceFromEvent(event.nativeEvent);
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    markUserEditing();
+    if (event.key === 'Enter' || event.key === ' ') openSourceFromEvent(event.nativeEvent);
+  };
+
+  const closeSidePanel = () => {
     setIdentityLookup({ projectId, filePath: file.path, target: null });
     editorRef.current?.getEditorRef()?.getView()?.focus();
   };
@@ -606,10 +618,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     <div
       ref={containerRef}
       className={`piecemaker-docx-viewer relative flex flex-col bg-background ${isSidebar ? 'h-full w-full' : 'fixed inset-0 z-[9999]'}`}
-      onKeyDownCapture={markUserEditing}
+      onKeyDownCapture={handleKeyDown}
       onPointerDownCapture={handlePointerDown}
       onMouseDownCapture={handleMouseDown}
-      onClickCapture={openIdentityFromClick}
+      onClickCapture={openSourceFromClick}
       onPointerOverCapture={handlePointerOver}
       onPointerMoveCapture={handlePointerMove}
       onPointerOutCapture={handlePointerOut}
@@ -657,13 +669,16 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           )}
           style={{ flex: 1, minHeight: 0 }}
         />
-        {projectId && currentIdentityTarget && <aside aria-label="Fiche de pseudonymisation" className="w-80 shrink-0 border-l border-border">
+        {projectId && currentIdentityTarget?.kind === 'identity' && <aside aria-label="Fiche de pseudonymisation" className="w-80 shrink-0 border-l border-border">
           <IdentityTab
             mode="open"
             text={currentIdentityTarget.text}
             consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }}
-            onClose={closeIdentity}
+            onClose={closeSidePanel}
           />
+        </aside>}
+        {projectId && currentIdentityTarget?.kind === 'note' && <aside aria-label="Sources Word" className="w-80 shrink-0 border-l border-border">
+          <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />
         </aside>}
         {projectId && <DocxReviewPanel key={`${projectId}:${loaded.filePath}`} projectId={projectId} path={loaded.filePath} beforeChange={flush} onChanged={() => load()}
           onView={(edit) => { const id = edit.ins_w_id ?? edit.del_w_id; if (id) editorRef.current?.getEditorRef()?.scrollToChangeId(Number(id)); }} />}

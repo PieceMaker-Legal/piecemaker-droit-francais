@@ -70,6 +70,7 @@ export function resolveLegalNoteSource(input: Input): LegalNoteSourceResult {
     ...(input.requestedDate ? { requestedDate: input.requestedDate } : {}),
     ...(officialUrl(input.id) ? { officialUrl: officialUrl(input.id) } : {}),
     ...(input.sourceOrigin ? { sourceOrigin: input.sourceOrigin } : {}),
+    ...(text ? { text } : {}),
     ...(missingAnnexes.length ? { missingAnnexes } : {}),
     quotes: matches.map((match) => ({ quote: match.quote, start: match.start, end: match.end })),
   };
