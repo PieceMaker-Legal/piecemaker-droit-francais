@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 import { acceptChangeById, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
 import { extractTrackedChanges } from '@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges';
@@ -453,6 +453,18 @@ test('the panel opens on the stacked comment list and a click goes to the commen
   assert.equal(threads.length, 2);
   fireEvent.click(threads[1]);
   assert.deepEqual(scrollToCommentId.mock.calls.at(-1), [2]);
+});
+
+test('a narrow viewer opens with the panel closed so the page stays readable', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500);
+  try {
+    render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+    const commentsButton = await screen.findByRole('button', { name: 'Commentaires' });
+    await waitFor(() => assert.equal(commentsButton.getAttribute('aria-pressed'), 'false'));
+  } finally {
+    width.mockRestore();
+  }
 });
 
 test('unmounting with a pending edit still saves its snapshot', async () => {

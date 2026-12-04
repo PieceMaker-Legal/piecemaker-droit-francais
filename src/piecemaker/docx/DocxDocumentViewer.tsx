@@ -37,6 +37,7 @@ const MISSING_FILE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 800;
 const COMMENTS_SIDEBAR_RESERVED_PX = 248;
 const REVISION_MARK_SELECTOR = '.docx-insertion, .docx-deletion, [data-revision-id]';
+const NARROW_VIEWER_WIDTH = 800;
 const COMMENT_MARK_SELECTOR = '[data-comment-id]';
 const MARKUP_MARK_SELECTOR = `${REVISION_MARK_SELECTOR}, ${COMMENT_MARK_SELECTOR}`;
 const ADD_COMMENT_BUTTON_SELECTOR = 'button[style*="translate(-50%, -50%)"]';
@@ -524,6 +525,12 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       await save();
     } catch (saveError) { setError(String(saveError)); }
   };
+
+  const loadedPath = loaded?.filePath;
+  useEffect(() => {
+    const width = containerRef.current?.clientWidth ?? 0;
+    if (loadedPath && width > 0 && width < NARROW_VIEWER_WIDTH) setPanelOpen(false);
+  }, [loadedPath]);
 
   useEffect(() => {
     const container = containerRef.current;
