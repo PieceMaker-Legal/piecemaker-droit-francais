@@ -101,10 +101,16 @@ ouvert par défaut. `DocxSidePanel.tsx` y affiche cinq onglets :
   (souris ou clavier) émet `piecemaker:chat-pick` (nature « Passage », texte
   complet en note). La pastille s'ajoute au champ du chat du volet, grâce à
   `data-chat-picks-target`.
-- Commentaires : la liste lit `getComments()` ; un clic fait défiler jusqu'au
-  passage. Répondre et résoudre passent par l'API Eigenpal, puis enregistrent.
-  La marge native reste fermée ; elle s'ouvre seulement pour saisir un
-  nouveau commentaire, puis le volet passe sur Commentaires.
+- Commentaires : tous passent par le volet, jamais par la marge. Les
+  commentaires sont contrôlés (`comments` / `onCommentsChange`) ; `save()`
+  sérialise cette liste. La bulle native d'ajout est interceptée au
+  `mousedown` : elle pose la marque en attente sur la sélection et ouvre un
+  brouillon « Nouveau commentaire » en tête de l'onglet. « Commenter » donne
+  l'identifiant à la marque (`createComment` du core, allocateur propre
+  réamorcé à chaque création), ajoute le fil et enregistre. Répondre et
+  résoudre modifient la liste puis enregistrent. ⌘/Ctrl-clic sur un passage
+  commenté cible son fil. La marge ne s'ouvre plus que pour les révisions ;
+  ses cartes et marqueurs de commentaire sont masqués par CSS.
 
 ### Consultation depuis une note native
 
@@ -141,15 +147,15 @@ ouvert par défaut. `DocxSidePanel.tsx` y affiche cinq onglets :
 
 ### Question à l'assistant depuis un commentaire
 
-Une case « Envoyer à Claude / Codex / Mistral » s'ajoute au formulaire de
-commentaire quand le chat affiche le même dossier. Le choix est mémorisé.
+La case « Envoyer mes commentaires à Claude / Codex / Mistral » de l'onglet
+Commentaires apparaît quand le chat affiche le même dossier. La réponse en
+cours s'affiche dans le fil, puis s'y ajoute comme réponse. Le choix est mémorisé.
 Le fournisseur est celui de la session ouverte ; sans session, celui choisi
 pour la nouvelle conversation. La question démarre alors cette conversation,
 et la session créée est rattachée à la question au sondage suivant.
 
 | Fichier | Rôle |
 | --- | --- |
-| `src/piecemaker/docx/CommentQuestionSlots.tsx` | Case et réponse en cours, par portail dans le DOM de la librairie |
 | `src/piecemaker/docx/useCommentQuestions.ts` | Envoi, suivi du tour, réponse dans le fil |
 | `src/piecemaker/docx/commentQuestions.ts` | Stockage local, prompt, lecture du tour |
 | `src/piecemaker/chat/useDocxCommentQuestions.ts` | Passage par le composeur du chat |

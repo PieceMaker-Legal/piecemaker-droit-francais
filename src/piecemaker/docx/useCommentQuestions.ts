@@ -31,6 +31,7 @@ type UseCommentQuestionsOptions = {
   filePath?: string;
   documentName: string;
   editorRef: RefObject<DocxEditorRef>;
+  addReply: (commentId: number, text: string, author: string) => boolean;
   onAnswered: () => void;
 };
 
@@ -63,7 +64,7 @@ function commentedPassage(editor: DocxEditorRef | null, commentId: number) {
   return { passage, paragraphs: [...paragraphs].join('\n') };
 }
 
-export function useCommentQuestions({ projectId, filePath, documentName, editorRef, onAnswered }: UseCommentQuestionsOptions) {
+export function useCommentQuestions({ projectId, filePath, documentName, editorRef, addReply, onAnswered }: UseCommentQuestionsOptions) {
   const mainState = useOptionalProjectMainState();
   const chosenProvider = useSelectedProvider();
   const selectedSession = mainState?.selectedSession?.__projectId === projectId ? mainState?.selectedSession : null;
@@ -78,6 +79,8 @@ export function useCommentQuestions({ projectId, filePath, documentName, editorR
   const polling = useRef(false);
   const answered = useRef(onAnswered);
   answered.current = onAnswered;
+  const reply = useRef(addReply);
+  reply.current = addReply;
 
   useEffect(() => {
     setQuestions(projectId && filePath ? readDocumentQuestions(projectId, filePath) : []);
@@ -179,7 +182,7 @@ export function useCommentQuestions({ projectId, filePath, documentName, editorR
         finish(question.token);
         return;
       }
-      if (editor.replyToComment(question.commentId, turn, question.providerLabel) !== null) answered.current();
+      if (reply.current(question.commentId, turn, question.providerLabel)) answered.current();
       else setNotice(`${question.providerLabel} a répondu dans le chat, mais la réponse n’a pas pu être copiée dans le commentaire.`);
       finish(question.token);
     };

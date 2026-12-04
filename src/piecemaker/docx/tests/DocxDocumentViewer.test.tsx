@@ -61,7 +61,13 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
   const React = await import('react');
   const emptyMarks = { marks: () => [], nodeAfter: null, nodeBefore: null };
   const view = {
-    state: { selection: { $from: emptyMarks, from: 1, to: 9 }, storedMarks: null, doc: { textBetween: () => selectedText.value } },
+    state: {
+      selection: { $from: emptyMarks, from: 1, to: 9 },
+      storedMarks: null,
+      doc: { textBetween: () => selectedText.value, descendants: () => undefined },
+      schema: { marks: { comment: { create: (attrs: unknown) => attrs } } },
+      tr: { addMark() { return this; } },
+    },
     dispatch: vi.fn(),
     focus: editorFocus,
     dom: null as HTMLElement | null,
@@ -73,9 +79,8 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         documentName: string;
         commentsSidebarOpen?: boolean;
         onChange: () => void;
-        onCommentsChange: (comments: { id: number; parentId?: number }[]) => void;
+        onCommentsChange: (comments: { id: number; parentId?: number; content: [] }[]) => void;
         onCommentsSidebarOpenChange?: (open: boolean) => void;
-        onCommentReply?: (reply: { id: number; parentId: number; content: [] }, parent: { id: number; content: [] }) => void;
         renderLogo: () => React.ReactNode;
         renderTitleBarRight: () => React.ReactNode;
         onRenderedDomContextReady?: (context: RenderedDomContext) => void;
@@ -111,8 +116,8 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           <button type="button" onClick={props.onChange}>{props.documentName}</button>
           <span data-testid="identity-trigger">texte surligné</span>
           <div ref={(element) => { view.dom = element; }} data-testid="eigenpal-body-view"><span data-testid="note-trigger">note native</span></div>
-          <button type="button" onClick={() => props.onCommentsChange([{ id: 1 }, { id: 2 }, { id: 3, parentId: 1 }])}>emit-comments</button>
-          <button type="button" onClick={() => props.onCommentReply?.({ id: 2, parentId: 1, content: [] }, { id: 1, content: [] })}>reply-comment</button>
+          <button type="button" onClick={() => props.onCommentsChange([{ id: 1, content: [] }, { id: 2, content: [] }, { id: 3, parentId: 1, content: [] }])}>emit-comments</button>
+          <button type="button" style={{ transform: 'translate(-50%, -50%)' }} onMouseDown={() => props.onCommentsSidebarOpenChange?.(true)}>add-comment</button>
           <span
             className="docx-insertion"
             data-revision-id="7"
@@ -421,12 +426,17 @@ test('closing before the debounce saves before closing the document', async () =
   assert.equal(onClose.mock.calls.length, 1);
 });
 
-test('a reply in a comment thread is saved', async () => {
+test('a reply typed in the panel is saved', async () => {
   vi.mocked(authenticatedFetch).mockImplementation(async () => new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'sample.docx' });
+  fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
   vi.useFakeTimers();
-  fireEvent.click(screen.getByRole('button', { name: 'reply-comment' }));
+  const reply = screen.getAllByRole('textbox', { name: 'Répondre au commentaire' })[0];
+  fireEvent.change(reply, { target: { value: 'Accord.' } });
+  fireEvent.keyDown(reply, { key: 'Enter' });
+  assert.ok(screen.getByText('Accord.'));
   await act(async () => { await vi.advanceTimersByTimeAsync(800); });
   assert.equal(vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT').length, 1);
 });
@@ -642,5 +652,22 @@ test('sends the text selected in the document to the panel chat', async () => {
   } finally {
     selectedText.value = '';
     window.removeEventListener('piecemaker:chat-pick', onPick);
+  }
+});
+
+test('the add-comment button opens a new comment in the panel, never the Word margin', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  selectedText.value = 'Jean Dupont cède ses parts.';
+  try {
+    render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+    const add = await screen.findByRole('button', { name: 'add-comment' });
+    fireEvent.pointerDown(add);
+    fireEvent.mouseDown(add);
+    assert.equal(screen.queryByRole('complementary', { name: 'Commentaires Word' }), null);
+    assert.ok(screen.getByRole('tab', { name: /Commentaires/, selected: true }));
+    assert.ok(screen.getByRole('textbox', { name: 'Nouveau commentaire' }));
+    assert.ok(screen.getByText('Jean Dupont cède ses parts.'));
+  } finally {
+    selectedText.value = '';
   }
 });

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCommentText } from '@eigenpal/docx-editor-core/utils/comments';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
 
+import { CommentAuthor } from '@/piecemaker/docx/CommentAuthorLogo';
 import { CommentMarkdown } from '@/piecemaker/docx/CommentMarkdown';
 import type { CommentQuestion } from '@/piecemaker/docx/commentQuestions';
 
@@ -15,7 +16,40 @@ type DocxCommentsTabProps = {
   onSelect: (commentId: number) => void;
   onReply: (parent: Comment, text: string) => void;
   onResolve: (commentId: number) => void;
+  draftQuote: string | null;
+  onCreate: (text: string) => void;
+  onCancelDraft: () => void;
+  focusedId: number | null;
 };
+
+function NewComment({ quote, onCreate, onCancel }: { quote: string; onCreate: (text: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState('');
+  const send = () => {
+    if (text.trim()) onCreate(text.trim());
+  };
+  return (
+    <section aria-label="Nouveau commentaire" className="rounded-lg border border-primary p-2.5 text-sm">
+      <blockquote className="mb-2 line-clamp-3 border-l-2 border-primary pl-2 text-xs text-muted-foreground">{quote}</blockquote>
+      <textarea
+        autoFocus
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); }
+          if (event.key === 'Escape') onCancel();
+        }}
+        rows={2}
+        placeholder="Votre commentaire…"
+        aria-label="Nouveau commentaire"
+        className="w-full resize-y rounded-md border border-border bg-background px-2 py-1 text-sm"
+      />
+      <div className="mt-1.5 flex justify-end gap-1.5">
+        <button type="button" onClick={onCancel} className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted">Annuler</button>
+        <button type="button" onClick={send} disabled={!text.trim()} className="rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-50">Commenter</button>
+      </div>
+    </section>
+  );
+}
 
 function Reply({ parent, onReply }: { parent: Comment; onReply: (parent: Comment, text: string) => void }) {
   const [text, setText] = useState('');
@@ -40,7 +74,11 @@ function Reply({ parent, onReply }: { parent: Comment; onReply: (parent: Comment
   );
 }
 
-export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve }: DocxCommentsTabProps) {
+export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId }: DocxCommentsTabProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusedId !== null) listRef.current?.querySelector(`[data-docx-comment="${focusedId}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [focusedId]);
   const threads = comments.filter((comment) => comment.parentId === undefined || comment.parentId === null);
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -50,20 +88,21 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
           Envoyer mes commentaires à {providerLabel}
         </label>
       )}
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {threads.length === 0 && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
+      <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+        {draftQuote !== null && <NewComment key={draftQuote} quote={draftQuote} onCreate={onCreate} onCancel={onCancelDraft} />}
+        {threads.length === 0 && draftQuote === null && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
         {threads.map((thread) => {
           const replies = comments.filter((comment) => comment.parentId === thread.id);
           const pending = questions.filter((question) => question.commentId === thread.id);
           return (
-            <article key={thread.id} data-docx-comment={thread.id} className={`rounded-lg border border-border p-2.5 text-sm ${thread.done ? 'opacity-60' : ''}`}>
+            <article key={thread.id} data-docx-comment={thread.id} className={`rounded-lg border p-2.5 text-sm ${thread.id === focusedId ? 'border-primary' : 'border-border'} ${thread.done ? 'opacity-60' : ''}`}>
               <button type="button" onClick={() => onSelect(thread.id)} className="block w-full text-left" title="Voir dans le document">
-                <strong className="text-xs">{thread.author || 'Inconnu'}</strong>
+                <CommentAuthor author={thread.author || 'Inconnu'} />
                 <CommentMarkdown>{getCommentText(thread.content)}</CommentMarkdown>
               </button>
               {replies.map((reply) => (
                 <div key={reply.id} className="mt-2 border-l-2 border-border pl-2">
-                  <strong className="text-xs">{reply.author || 'Inconnu'}</strong>
+                  <CommentAuthor author={reply.author || 'Inconnu'} />
                   <CommentMarkdown>{getCommentText(reply.content)}</CommentMarkdown>
                 </div>
               ))}

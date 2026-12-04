@@ -5,7 +5,8 @@ import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
 import { acceptChange, acceptChangeById, rejectChange, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
 import { extractTrackedChanges } from '@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges';
 import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
-import { getCommentText } from '@eigenpal/docx-editor-core/utils/comments';
+import { createComment } from '@eigenpal/docx-editor-core/prosemirror/commentOps';
+import { createCommentIdAllocator, PENDING_COMMENT_ID, seedCommentAllocator } from '@eigenpal/docx-editor-core/prosemirror/commentIdAllocator';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
 import { ListTree, MessageSquare, PanelRight } from 'lucide-react';
 import type { EditorView } from 'prosemirror-view';
@@ -14,7 +15,6 @@ import fr from '@eigenpal/docx-editor-i18n/fr';
 import './docxDocumentViewer.css';
 
 import { useAuth } from '@/modules/auth';
-import { CommentQuestionSlots } from '@/piecemaker/docx/CommentQuestionSlots';
 import { useCommentQuestions } from '@/piecemaker/docx/useCommentQuestions';
 import { useCitationPassage } from '@/piecemaker/citations/citationPassage';
 import { clearDocxCitationHighlight, highlightCitationInDocx } from '@/piecemaker/citations/docxPassage';
@@ -37,7 +37,8 @@ const MISSING_FILE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 800;
 const COMMENTS_SIDEBAR_RESERVED_PX = 248;
 const REVISION_MARK_SELECTOR = '.docx-insertion, .docx-deletion, [data-revision-id]';
-const MARKUP_MARK_SELECTOR = `${REVISION_MARK_SELECTOR}, [data-comment-id]`;
+const COMMENT_MARK_SELECTOR = '[data-comment-id]';
+const MARKUP_MARK_SELECTOR = `${REVISION_MARK_SELECTOR}, ${COMMENT_MARK_SELECTOR}`;
 const ADD_COMMENT_BUTTON_SELECTOR = 'button[style*="translate(-50%, -50%)"]';
 const SELECTION_RECT_SELECTOR = '[data-testid="selection-overlay"] > div';
 const ADD_COMMENT_BUTTON_GAP_PX = 18;
@@ -171,13 +172,6 @@ function fitPageWidth(container: HTMLElement, editor: DocxEditorRef | null, last
   window.setTimeout(() => { scroller.scrollTop = previousScrollTop * nextZoom / previousZoom; }, 300);
 }
 
-function alignNewCommentCard(container: HTMLElement, zoomAtClick: number) {
-  const card = container.querySelector('.docx-unified-sidebar textarea')?.closest<HTMLElement>('[style*="position: absolute"]');
-  if (!card || card.dataset.alignedTop === card.style.top) return;
-  card.style.top = `${parseFloat(card.style.top) / zoomAtClick}px`;
-  card.dataset.alignedTop = card.style.top;
-}
-
 function placeAddCommentButtonAboveSelection(container: HTMLElement) {
   const button = container.querySelector<HTMLElement>(ADD_COMMENT_BUTTON_SELECTOR);
   const origin = button?.offsetParent;
@@ -217,8 +211,20 @@ function countThreads(comments: { parentId?: number | null }[]) {
   return comments.filter((comment) => comment.parentId == null).length;
 }
 
-function commentsSignature(comments: Comment[]) {
-  return comments.map((comment) => `${comment.id}:${comment.parentId ?? ''}:${comment.done ? 1 : 0}:${getCommentText(comment.content).length}`).join('|');
+function markPendingComment(view: EditorView, commentId: number | null) {
+  const type = view.state.schema.marks.comment;
+  if (!type) return false;
+  const tr = view.state.tr;
+  let found = false;
+  view.state.doc.descendants((node, position) => {
+    const pending = node.marks.find((mark) => mark.type === type && mark.attrs.commentId === PENDING_COMMENT_ID);
+    if (!node.isText || !pending) return;
+    found = true;
+    tr.removeMark(position, position + node.nodeSize, pending);
+    if (commentId !== null) tr.addMark(position, position + node.nodeSize, type.create({ commentId }));
+  });
+  if (found) view.dispatch(tr);
+  return found;
 }
 
 const PASSAGE_TITLE_LENGTH = 60;
@@ -239,7 +245,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const containerRef = useRef<HTMLDivElement>(null);
   const renderedDomContextRef = useRef<RenderedDomContext | null>(null);
   const lastLayoutRef = useRef('');
-  const zoomAtClickRef = useRef(1);
   const versionRef = useRef<number | null>(null);
   const userEditingRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
@@ -258,6 +263,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<Comment[]>([]);
+  const commentsRef = useRef(comments);
+  commentsRef.current = comments;
+  const commentIdsRef = useRef(createCommentIdAllocator());
+  const [commentDraft, setCommentDraft] = useState<string | null>(null);
+  const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<DocxPanelTab>('chat');
@@ -460,9 +470,27 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     saveTimerRef.current = window.setTimeout(() => { void save(); }, SAVE_DEBOUNCE_MS);
   }, [save]);
 
-  const syncComments = useCallback((next: Comment[]) => {
-    setComments((current) => commentsSignature(current) === commentsSignature(next) ? current : next);
+  const changeComments = useCallback((next: Comment[]) => {
+    commentsRef.current = next;
+    setComments(next);
   }, []);
+
+  const newComment = (text: string, author: string, parentId?: number) => {
+    seedCommentAllocator(commentIdsRef.current, commentsRef.current, editorRef.current?.getEditorRef()?.getView() ?? null);
+    return createComment(commentIdsRef.current, text, author, parentId);
+  };
+
+  const storeComment = (comment: Comment) => {
+    changeComments([...commentsRef.current, comment]);
+    userEditingRef.current = true;
+    scheduleSave();
+  };
+
+  const addReply = (commentId: number, text: string, author: string) => {
+    if (!commentsRef.current.some((comment) => comment.id === commentId)) return false;
+    storeComment(newComment(text, author, commentId));
+    return true;
+  };
 
   const openPanel = (tab: DocxPanelTab) => {
     setPanelTab(tab);
@@ -474,6 +502,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     filePath: loaded?.filePath,
     documentName: loaded?.filePath.split(/[\\/]/).pop() || file.name,
     editorRef,
+    addReply,
     onAnswered: () => {
       userEditingRef.current = true;
       openPanel('comments');
@@ -504,8 +533,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const resizeObserver = new ResizeObserver(fit);
     const mutationObserver = new MutationObserver(() => {
       fit();
-      syncComments(editorRef.current?.getComments() ?? []);
-      alignNewCommentCard(container, zoomAtClickRef.current);
       placeAddCommentButtonAboveSelection(container);
     });
     resizeObserver.observe(container);
@@ -515,7 +542,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       resizeObserver.disconnect();
       mutationObserver.disconnect();
     };
-  }, [loaded, syncComments]);
+  }, [loaded]);
 
   useEffect(() => {
     if (!loaded || !passage?.quote) return undefined;
@@ -574,8 +601,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const markUserEditing = () => { userEditingRef.current = true; };
 
   const markCommentOpenGesture = (event: { target: EventTarget | null; metaKey: boolean; ctrlKey: boolean }) => {
-    commentsOpenFromClickRef.current = isSelectorTarget(event.target, ADD_COMMENT_BUTTON_SELECTOR)
-      || (isSelectorTarget(event.target, MARKUP_MARK_SELECTOR) && isCommentOpenModifier(event));
+    commentsOpenFromClickRef.current = isSelectorTarget(event.target, REVISION_MARK_SELECTOR) && isCommentOpenModifier(event);
   };
 
   const revisionHintPosition = (event: { clientX: number; clientY: number }) => {
@@ -590,7 +616,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     markUserEditing();
-    zoomAtClickRef.current = editorRef.current?.getZoom() ?? 1;
     markCommentOpenGesture(event);
   };
 
@@ -612,7 +637,19 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     }
   };
 
-  const openSourceFromClick = (event: ReactMouseEvent<HTMLDivElement>) => openSourceFromEvent(event.nativeEvent);
+  const openCommentFromClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!isCommentOpenModifier(event) || !(event.target instanceof Element)) return false;
+    const id = Number(event.target.closest(COMMENT_MARK_SELECTOR)?.getAttribute('data-comment-id'));
+    if (!Number.isFinite(id) || id === PENDING_COMMENT_ID) return false;
+    setFocusedCommentId(id);
+    openPanel('comments');
+    return true;
+  };
+
+  const handleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (openCommentFromClick(event)) return;
+    openSourceFromEvent(event.nativeEvent);
+  };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     markUserEditing();
@@ -636,23 +673,46 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     window.dispatchEvent(new CustomEvent('piecemaker:chat-pick', { detail: { titre, nature: 'Passage', fichier: loaded.filePath, note: text } }));
   };
 
+  const startCommentDraft = () => {
+    const view = editorRef.current?.getEditorRef()?.getView();
+    const type = view?.state.schema.marks.comment;
+    if (!view || !type) return;
+    const { from, to } = view.state.selection;
+    if (from === to) return;
+    markPendingComment(view, null);
+    const quote = view.state.doc.textBetween(from, to, '\n').trim();
+    view.dispatch(view.state.tr.addMark(from, to, type.create({ commentId: PENDING_COMMENT_ID })));
+    setCommentDraft(quote);
+    openPanel('comments');
+  };
+
+  const cancelCommentDraft = () => {
+    const view = editorRef.current?.getEditorRef()?.getView();
+    if (view) markPendingComment(view, null);
+    setCommentDraft(null);
+  };
+
+  const createDraftComment = (text: string) => {
+    const view = editorRef.current?.getEditorRef()?.getView();
+    if (!view) return;
+    const comment = newComment(text, user?.username ?? 'Utilisateur');
+    if (!markPendingComment(view, comment.id)) return;
+    storeComment(comment);
+    setCommentDraft(null);
+    setFocusedCommentId(comment.id);
+    commentQuestions.askComment(comment);
+  };
+
   const replyToComment = (parent: Comment, text: string) => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    markUserEditing();
-    const id = editor.replyToComment(parent.id, text, user?.username ?? 'Utilisateur');
-    scheduleSave();
-    const all = editor.getComments();
-    syncComments(all);
-    const reply = all.find((comment) => comment.id === id);
-    if (reply) commentQuestions.askReply(reply, parent);
+    const reply = newComment(text, user?.username ?? 'Utilisateur', parent.id);
+    storeComment(reply);
+    commentQuestions.askReply(reply, parent);
   };
 
   const resolveComment = (commentId: number) => {
-    markUserEditing();
-    editorRef.current?.resolveComment(commentId);
+    changeComments(commentsRef.current.map((comment) => comment.id === commentId ? { ...comment, done: true } : comment));
+    userEditingRef.current = true;
     scheduleSave();
-    syncComments(editorRef.current?.getComments() ?? []);
   };
 
   const panelContent = () => {
@@ -666,9 +726,13 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         onAskEnabledChange={commentQuestions.changeAskEnabled}
         questions={commentQuestions.questions}
         partialAnswers={commentQuestions.partialAnswers}
-        onSelect={(id) => editorRef.current?.scrollToCommentId(id)}
+        onSelect={(id) => { setFocusedCommentId(id); editorRef.current?.scrollToCommentId(id); }}
         onReply={replyToComment}
         onResolve={resolveComment}
+        draftQuote={commentDraft}
+        onCreate={createDraftComment}
+        onCancelDraft={cancelCommentDraft}
+        focusedId={focusedCommentId}
       />
     );
     if (panelTab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
@@ -682,24 +746,30 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isSelectorTarget(event.target, ADD_COMMENT_BUTTON_SELECTOR)) {
+      event.preventDefault();
+      event.stopPropagation();
+      startCommentDraft();
+      return;
+    }
     markCommentOpenGesture(event);
   };
 
   const handlePointerOver = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!isSelectorTarget(event.target, REVISION_MARK_SELECTOR)) return;
+    if (!isSelectorTarget(event.target, MARKUP_MARK_SELECTOR)) return;
     const nextHint = revisionHintPosition(event);
     if (nextHint) setRevisionHint(nextHint);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!revisionHint || !isSelectorTarget(event.target, REVISION_MARK_SELECTOR)) return;
+    if (!revisionHint || !isSelectorTarget(event.target, MARKUP_MARK_SELECTOR)) return;
     const nextHint = revisionHintPosition(event);
     if (nextHint) setRevisionHint(nextHint);
   };
 
   const handlePointerOut = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (isSelectorTarget(event.relatedTarget, REVISION_MARK_SELECTOR)) return;
-    if (isSelectorTarget(event.target, REVISION_MARK_SELECTOR)) setRevisionHint(null);
+    if (isSelectorTarget(event.relatedTarget, MARKUP_MARK_SELECTOR)) return;
+    if (isSelectorTarget(event.target, MARKUP_MARK_SELECTOR)) setRevisionHint(null);
   };
 
   const handleCommentsSidebarOpenChange = (open: boolean) => {
@@ -721,7 +791,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       onKeyDownCapture={handleKeyDown}
       onPointerDownCapture={handlePointerDown}
       onMouseDownCapture={handleMouseDown}
-      onClickCapture={openSourceFromClick}
+      onClickCapture={handleClick}
       onPointerOverCapture={handlePointerOver}
       onPointerMoveCapture={handlePointerMove}
       onPointerOutCapture={handlePointerOut}
@@ -753,9 +823,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           showOutlineButton={false}
           commentsSidebarOpen={commentsOpen}
           onCommentsSidebarOpenChange={handleCommentsSidebarOpenChange}
-          onCommentsChange={syncComments}
-          onCommentAdd={(comment) => { setCommentsOpen(false); openPanel('comments'); commentQuestions.askComment(comment); }}
-          onCommentReply={(reply, parent) => { markUserEditing(); scheduleSave(); commentQuestions.askReply(reply, parent); }}
+          comments={comments}
+          onCommentsChange={changeComments}
           onCommentDelete={commentQuestions.forgetComment}
           renderLogo={() => (
             <div className="flex items-center gap-1">
@@ -785,16 +854,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{error ? file.path : 'Chargement…'}</div>
-      )}
-      {loaded && (
-        <CommentQuestionSlots
-          containerRef={containerRef}
-          providerLabel={commentQuestions.providerLabel}
-          askEnabled={commentQuestions.askEnabled}
-          onAskEnabledChange={commentQuestions.changeAskEnabled}
-          questions={commentQuestions.questions}
-          partialAnswers={commentQuestions.partialAnswers}
-        />
       )}
       {revisionHint && (
         <div className="docx-revision-shortcut-hint" style={{ left: revisionHint.x, top: revisionHint.y }} role="tooltip">

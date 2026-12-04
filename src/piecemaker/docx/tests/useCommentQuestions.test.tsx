@@ -36,12 +36,13 @@ function commentOf(id: number, text: string, extra: Partial<Comment> = {}) {
 }
 
 function renderQuestions(comments: Comment[] = [COMMENT]) {
-  const editor = { getComments: () => comments, replyToComment, getEditorRef: () => null } as unknown as DocxEditorRef;
+  const editor = { getComments: () => comments, getEditorRef: () => null } as unknown as DocxEditorRef;
   return renderHook(() => useCommentQuestions({
     projectId: 'projet-1',
     filePath: '/dossier/acte.docx',
     documentName: 'acte.docx',
     editorRef: { current: editor },
+    addReply: (commentId: number, text: string, author: string) => replyToComment(commentId, text, author) !== null,
     onAnswered: vi.fn(),
   }));
 }
