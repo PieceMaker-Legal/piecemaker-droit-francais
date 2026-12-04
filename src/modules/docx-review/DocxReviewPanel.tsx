@@ -38,8 +38,8 @@ export function DocxReviewPanel({ projectId, path, beforeChange, onChanged, onVi
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Décision impossible.'); }
     finally { setBusy(null); }
   };
-  if (!review?.versions.length) return null;
-  return <aside className="w-72 shrink-0 overflow-y-auto border-l border-border p-3" aria-label="Propositions Word">
+  if (!review?.versions.length) return <p className="p-3 text-center text-sm text-muted-foreground">Aucune proposition de modification.</p>;
+  return <aside className="h-full overflow-y-auto p-3" aria-label="Propositions Word">
     <label className="block text-sm">Versions<select aria-label="Versions Word" className="my-2 w-full rounded-md bg-muted p-2 text-sm" value={review.current_version_id ?? ''} onChange={(event) => {
       const id = event.target.value;
       if (id === review.current_version_id) return;

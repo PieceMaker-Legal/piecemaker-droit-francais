@@ -14,6 +14,7 @@ import { api, artifactsApi, authenticatedFetch } from '@/shared/api';
 
 const docxSave = vi.hoisted(() => vi.fn<() => Promise<ArrayBuffer>>());
 const editorFocus = vi.hoisted(() => vi.fn());
+const selectedText = vi.hoisted(() => ({ value: '' }));
 
 vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
 
@@ -60,7 +61,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
   const React = await import('react');
   const emptyMarks = { marks: () => [], nodeAfter: null, nodeBefore: null };
   const view = {
-    state: { selection: { $from: emptyMarks }, storedMarks: null },
+    state: { selection: { $from: emptyMarks, from: 1, to: 9 }, storedMarks: null, doc: { textBetween: () => selectedText.value } },
     dispatch: vi.fn(),
     focus: editorFocus,
     dom: null as HTMLElement | null,
@@ -78,6 +79,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         renderLogo: () => React.ReactNode;
         renderTitleBarRight: () => React.ReactNode;
         onRenderedDomContextReady?: (context: RenderedDomContext) => void;
+        agentPanel?: { open?: boolean; render: (ctx: { close: () => void }) => React.ReactNode };
       }
     >((props, ref) => {
       const renderedDomContext = React.useMemo(() => ({
@@ -126,6 +128,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
             <span>"ajout"</span>
           </div>
           </section>
+          {props.agentPanel?.open && <aside aria-label="Volet Word">{props.agentPanel.render({ close: () => undefined })}</aside>}
         </>
       );
     }),
@@ -325,19 +328,19 @@ test('a plain click on a tracked change does not open comments; modifier click d
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
 
-  const commentsButton = await screen.findByRole('button', { name: 'Commentaires' });
+  await screen.findByRole('button', { name: 'Commentaires' });
   const revision = screen.getByText('ajout');
 
   fireEvent.pointerDown(revision);
   fireEvent.mouseDown(revision);
   fireEvent.click(revision);
-  assert.equal(commentsButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(screen.queryByRole('complementary', { name: 'Commentaires Word' }), null);
 
   const modifier = isMac ? { metaKey: true } : { ctrlKey: true };
   fireEvent.pointerDown(revision, modifier);
   fireEvent.mouseDown(revision, modifier);
   fireEvent.click(revision);
-  assert.equal(commentsButton.getAttribute('aria-pressed'), 'true');
+  assert.ok(screen.getByRole('complementary', { name: 'Commentaires Word' }));
 });
 
 test('hovering a tracked change shows the comment-open shortcut', async () => {
@@ -610,7 +613,7 @@ test('opens the complete Word viewer beside the source session and flushes an ed
   assert.ok(viewer.getByText('Artéfact'));
   assert.ok(viewer.getByRole('button', { name: 'Table des matières' }));
   fireEvent.click(viewer.getByRole('button', { name: 'Commentaires' }));
-  assert.ok(viewer.getByRole('complementary', { name: 'Commentaires Word' }));
+  assert.ok(viewer.getByRole('tab', { name: 'Commentaires', selected: true }));
   await within(viewer.getByRole('complementary', { name: 'Session de création' })).findByText('Session session-fictive');
 
   fireEvent.pointerDown(editor);
@@ -620,4 +623,24 @@ test('opens the complete Word viewer beside the source session and flushes an ed
   assert.equal(writes.length, 1);
   assert.equal(new URL(writes[0][0], 'http://localhost').searchParams.get('path'), path);
   assert.equal(onClose.mock.calls.length, 1);
+});
+
+test('sends the text selected in the document to the panel chat', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  const picks: CustomEvent[] = [];
+  const onPick = (event: Event) => { picks.push(event as CustomEvent); };
+  window.addEventListener('piecemaker:chat-pick', onPick);
+  try {
+    render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+    await screen.findByRole('tab', { name: 'Chat', selected: true });
+    selectedText.value = 'Jean Dupont cède ses parts à Société Exemple SAS.';
+    fireEvent.mouseUp(screen.getByTestId('eigenpal-body-view'));
+    fireEvent.mouseUp(screen.getByTestId('eigenpal-body-view'));
+    assert.equal(picks.length, 1);
+    assert.equal(picks[0].detail.note, 'Jean Dupont cède ses parts à Société Exemple SAS.');
+    assert.equal(picks[0].detail.fichier, '/case/note.docx');
+  } finally {
+    selectedText.value = '';
+    window.removeEventListener('piecemaker:chat-pick', onPick);
+  }
 });

@@ -5,7 +5,9 @@ import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
 import { acceptChange, acceptChangeById, rejectChange, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
 import { extractTrackedChanges } from '@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges';
 import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
-import { ListTree, MessageSquare } from 'lucide-react';
+import { getCommentText } from '@eigenpal/docx-editor-core/utils/comments';
+import type { Comment } from '@eigenpal/docx-editor-core/types/content';
+import { ListTree, MessageSquare, PanelRight } from 'lucide-react';
 import type { EditorView } from 'prosemirror-view';
 import '@eigenpal/docx-editor-react/styles.css';
 import fr from '@eigenpal/docx-editor-i18n/fr';
@@ -24,6 +26,9 @@ import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
 import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
+import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
+import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
+import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
 import type { CodeEditorFile } from '@/shared/types';
 
 const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -212,6 +217,12 @@ function countThreads(comments: { parentId?: number | null }[]) {
   return comments.filter((comment) => comment.parentId == null).length;
 }
 
+function commentsSignature(comments: Comment[]) {
+  return comments.map((comment) => `${comment.id}:${comment.parentId ?? ''}:${comment.done ? 1 : 0}:${getCommentText(comment.content).length}`).join('|');
+}
+
+const PASSAGE_TITLE_LENGTH = 60;
+
 function decodeDocumentPath(filePath: string): string {
   try {
     return decodeURIComponent(filePath);
@@ -246,7 +257,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [conflict, setConflict] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [commentCount, setCommentCount] = useState(0);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const commentCount = countThreads(comments);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelTab, setPanelTab] = useState<DocxPanelTab>('chat');
+  const lastPickedRef = useRef('');
   const passage = useCitationPassage(file.path);
   const commentsOpenFromClickRef = useRef(false);
   const [revisionHint, setRevisionHint] = useState<{ x: number; y: number } | null>(null);
@@ -445,6 +460,15 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     saveTimerRef.current = window.setTimeout(() => { void save(); }, SAVE_DEBOUNCE_MS);
   }, [save]);
 
+  const syncComments = useCallback((next: Comment[]) => {
+    setComments((current) => commentsSignature(current) === commentsSignature(next) ? current : next);
+  }, []);
+
+  const openPanel = (tab: DocxPanelTab) => {
+    setPanelTab(tab);
+    setPanelOpen(true);
+  };
+
   const commentQuestions = useCommentQuestions({
     projectId,
     filePath: loaded?.filePath,
@@ -452,7 +476,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     editorRef,
     onAnswered: () => {
       userEditingRef.current = true;
-      setCommentsOpen(true);
+      openPanel('comments');
       scheduleSave();
     },
   });
@@ -480,7 +504,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const resizeObserver = new ResizeObserver(fit);
     const mutationObserver = new MutationObserver(() => {
       fit();
-      setCommentCount(countThreads(editorRef.current?.getComments() ?? []));
+      syncComments(editorRef.current?.getComments() ?? []);
       alignNewCommentCard(container, zoomAtClickRef.current);
       placeAddCommentButtonAboveSelection(container);
     });
@@ -491,7 +515,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       resizeObserver.disconnect();
       mutationObserver.disconnect();
     };
-  }, [loaded]);
+  }, [loaded, syncComments]);
 
   useEffect(() => {
     if (!loaded || !passage?.quote) return undefined;
@@ -578,8 +602,14 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (!editor || !view || !context) return;
     if (event instanceof KeyboardEvent && (!(event.target instanceof Node) || !view.dom.contains(event.target))) return;
     const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() }, caseIdentityTerms.projectId === projectId ? caseIdentityTerms.terms : []);
-    if (target?.kind === 'identity') setIdentityLookup({ projectId, filePath: file.path, target });
-    if (target?.kind === 'note' && loaded) setIdentityLookup({ projectId, filePath: file.path, target: { ...target, documentPath: loaded.filePath } });
+    if (target?.kind === 'identity') {
+      setIdentityLookup({ projectId, filePath: file.path, target });
+      openPanel('fiche');
+    }
+    if (target?.kind === 'note' && loaded) {
+      setIdentityLookup({ projectId, filePath: file.path, target: { ...target, documentPath: loaded.filePath } });
+      openPanel('sources');
+    }
   };
 
   const openSourceFromClick = (event: ReactMouseEvent<HTMLDivElement>) => openSourceFromEvent(event.nativeEvent);
@@ -592,6 +622,63 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const closeSidePanel = () => {
     setIdentityLookup({ projectId, filePath: file.path, target: null });
     editorRef.current?.getEditorRef()?.getView()?.focus();
+  };
+
+  const pickSelection = (event: { target: EventTarget | null }) => {
+    if (!panelOpen || panelTab !== 'chat' || !loaded || isSelectorTarget(event.target, '[data-docx-side-panel]')) return;
+    const view = editorRef.current?.getEditorRef()?.getView();
+    if (!view) return;
+    const { from, to } = view.state.selection;
+    const text = view.state.doc.textBetween(from, to, '\n').trim();
+    if (!text || text === lastPickedRef.current) return;
+    lastPickedRef.current = text;
+    const titre = text.length > PASSAGE_TITLE_LENGTH ? `${text.slice(0, PASSAGE_TITLE_LENGTH)}…` : text;
+    window.dispatchEvent(new CustomEvent('piecemaker:chat-pick', { detail: { titre, nature: 'Passage', fichier: loaded.filePath, note: text } }));
+  };
+
+  const replyToComment = (parent: Comment, text: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    markUserEditing();
+    const id = editor.replyToComment(parent.id, text, user?.username ?? 'Utilisateur');
+    scheduleSave();
+    const all = editor.getComments();
+    syncComments(all);
+    const reply = all.find((comment) => comment.id === id);
+    if (reply) commentQuestions.askReply(reply, parent);
+  };
+
+  const resolveComment = (commentId: number) => {
+    markUserEditing();
+    editorRef.current?.resolveComment(commentId);
+    scheduleSave();
+    syncComments(editorRef.current?.getComments() ?? []);
+  };
+
+  const panelContent = () => {
+    if (!loaded) return null;
+    if (panelTab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} /> : null;
+    if (panelTab === 'comments') return (
+      <DocxCommentsTab
+        comments={comments}
+        providerLabel={commentQuestions.providerLabel}
+        askEnabled={commentQuestions.askEnabled}
+        onAskEnabledChange={commentQuestions.changeAskEnabled}
+        questions={commentQuestions.questions}
+        partialAnswers={commentQuestions.partialAnswers}
+        onSelect={(id) => editorRef.current?.scrollToCommentId(id)}
+        onReply={replyToComment}
+        onResolve={resolveComment}
+      />
+    );
+    if (panelTab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
+      ? <IdentityTab mode="open" text={currentIdentityTarget.text} consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }} onClose={closeSidePanel} />
+      : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un nom surligné dans le document pour afficher sa fiche.</p>;
+    if (panelTab === 'sources') return projectId && currentIdentityTarget?.kind === 'note'
+      ? <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />
+      : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un appel de note dans le document pour afficher ses sources.</p>;
+    return projectId ? <DocxReviewPanel key={`${projectId}:${loaded.filePath}`} projectId={projectId} path={loaded.filePath} beforeChange={flush} onChanged={() => load()}
+      onView={(edit) => { const id = edit.ins_w_id ?? edit.del_w_id; if (id) editorRef.current?.getEditorRef()?.scrollToChangeId(Number(id)); }} /> : null;
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -638,6 +725,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       onPointerOverCapture={handlePointerOver}
       onPointerMoveCapture={handlePointerMove}
       onPointerOutCapture={handlePointerOut}
+      onMouseUp={pickSelection}
+      onKeyUp={pickSelection}
     >
       {conflict && <div role="alert" className="border-b border-border px-3 py-2 text-sm">
         <p>Le document a été modifié ailleurs. Vos modifications restent dans l’éditeur.</p>
@@ -664,14 +753,14 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           showOutlineButton={false}
           commentsSidebarOpen={commentsOpen}
           onCommentsSidebarOpenChange={handleCommentsSidebarOpenChange}
-          onCommentsChange={(comments) => setCommentCount(countThreads(comments))}
-          onCommentAdd={commentQuestions.askComment}
+          onCommentsChange={syncComments}
+          onCommentAdd={(comment) => { setCommentsOpen(false); openPanel('comments'); commentQuestions.askComment(comment); }}
           onCommentReply={(reply, parent) => { markUserEditing(); scheduleSave(); commentQuestions.askReply(reply, parent); }}
           onCommentDelete={commentQuestions.forgetComment}
           renderLogo={() => (
             <div className="flex items-center gap-1">
               <button type="button" onClick={() => setOutlineOpen((open) => !open)} className={panelButtonClass(outlineOpen)} aria-pressed={outlineOpen} aria-label="Table des matières" title="Table des matières"><ListTree className="h-4 w-4" /></button>
-              <button type="button" onClick={() => setCommentsOpen((open) => !open)} className={panelButtonClass(commentsOpen)} aria-pressed={commentsOpen} aria-label="Commentaires" title="Commentaires"><MessageSquare className="h-4 w-4" />{commentCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">{commentCount}</span>}</button>
+              <button type="button" onClick={() => openPanel('comments')} className={panelButtonClass(panelOpen && panelTab === 'comments')} aria-pressed={panelOpen && panelTab === 'comments'} aria-label="Commentaires" title="Commentaires"><MessageSquare className="h-4 w-4" />{commentCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">{commentCount}</span>}</button>
             </div>
           )}
           renderTitleBarRight={() => (
@@ -680,21 +769,19 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
               <button type="button" onClick={() => { void close(); }} className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted" aria-label="Fermer">✕</button>
             </div>
           )}
+          agentPanel={{
+            open: panelOpen,
+            onOpenChange: setPanelOpen,
+            title: 'Document',
+            icon: <PanelRight className="h-4 w-4" />,
+            render: () => (
+              <DocxSidePanel tab={panelTab} onTab={setPanelTab} counts={{ comments: commentCount }}>
+                {panelContent()}
+              </DocxSidePanel>
+            ),
+          }}
           style={{ flex: 1, minHeight: 0 }}
         />
-        {projectId && currentIdentityTarget?.kind === 'identity' && <aside aria-label="Fiche de pseudonymisation" className="absolute inset-y-0 right-0 z-20 w-80 max-w-full overflow-auto border-l border-border bg-background shadow-lg">
-          <IdentityTab
-            mode="open"
-            text={currentIdentityTarget.text}
-            consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }}
-            onClose={closeSidePanel}
-          />
-        </aside>}
-        {projectId && currentIdentityTarget?.kind === 'note' && <aside aria-label="Sources Word" className="absolute inset-y-0 right-0 z-20 w-80 max-w-full overflow-auto border-l border-border bg-background shadow-lg">
-          <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />
-        </aside>}
-        {projectId && <DocxReviewPanel key={`${projectId}:${loaded.filePath}`} projectId={projectId} path={loaded.filePath} beforeChange={flush} onChanged={() => load()}
-          onView={(edit) => { const id = edit.ins_w_id ?? edit.del_w_id; if (id) editorRef.current?.getEditorRef()?.scrollToChangeId(Number(id)); }} />}
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{error ? file.path : 'Chargement…'}</div>

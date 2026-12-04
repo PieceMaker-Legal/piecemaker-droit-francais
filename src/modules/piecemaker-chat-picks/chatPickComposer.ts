@@ -52,14 +52,15 @@ export function startChatPickComposer(): () => void {
   row.className = 'pmc-picks';
   row.hidden = true;
 
-  const field = () => document.querySelector<HTMLTextAreaElement>(`${FORM} ${FIELD}`);
+  const form = () => document.querySelector(`[data-chat-picks-target] ${FORM}`) ?? document.querySelector(FORM);
+  const field = () => form()?.querySelector<HTMLTextAreaElement>(FIELD) ?? null;
   const write = (target: HTMLTextAreaElement, value: string) => {
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(target, value);
     target.dispatchEvent(new window.Event('input', { bubbles: true }));
   };
   const attach = () => {
-    const form = document.querySelector(FORM);
-    if (form && row.parentElement !== form) form.prepend(row);
+    const target = form();
+    if (target && row.parentElement !== target) target.prepend(row);
   };
   const paint = () => {
     row.hidden = !cards.length;

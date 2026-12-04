@@ -285,11 +285,6 @@ export function inject(): () => void {
       body.innerHTML = `<div class="pmd-empty">${consultation ? 'Aucune identité correspondante dans ce dossier.' : current ? 'Ce pseudonyme n’existe plus dans le mapping.' : 'Aucun pseudonyme sélectionné.'}</div>`;
       return;
     }
-    if (consultation) {
-      const code = graph.mappings.find((entry) => entry.nodeId === node.id)?.masked || nodeCode(node);
-      body.innerHTML = `<section class="pmd-profile-editor" data-identity-read-only><header class="pmd-profile-identity"><strong data-profile-name>${escapeHtml(node.label)}</strong><span class="pmd-profile-kind">${escapeHtml(kindLabels[node.kind])}</span></header><section class="pmd-form-section pmd-profile-section"><h3>Anonymisation</h3><dl><dt>Nom principal</dt><dd>${escapeHtml(node.label)}</dd><dt>Code anonymisé</dt><dd>${escapeHtml(code || '—')}</dd><dt>Variantes</dt><dd>${escapeHtml(nodeVariants(node, graph.mappings).join(', ') || '—')}</dd></dl></section></section>`;
-      return;
-    }
     body.replaceChildren();
     nodeEditor(body, { graph }, node, async (operations) => {
       await save(current.projectId, operations);

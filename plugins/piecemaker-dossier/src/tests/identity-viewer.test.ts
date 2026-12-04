@@ -139,24 +139,23 @@ describe('identity consultation from a document', () => {
       { projectId: 'dossier-a', name: 'Dossier A', mappings: 2 },
       { projectId: 'dossier-b', name: 'Dossier B', mappings: 1 },
     ] });
-    vi.spyOn(knowledgeApi, 'graph').mockResolvedValue(graphs().get(projectId)!);
+    vi.spyOn(knowledgeApi, 'graph').mockResolvedValue({ ...graphs().get(projectId)!, citations: [] });
     container = dom.window.document.getElementById('viewer')!;
     dispose = inject();
   });
 
   afterEach(() => { dispose(); dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  it('reads only the requested dossier graph and shows a read-only identity fiche', async () => {
+  it('reads only the requested dossier graph and shows the existing party fiche', async () => {
     const update = vi.spyOn(knowledgeApi, 'update');
     dom.window.dispatchEvent(new dom.window.CustomEvent('piecemaker:identity-open', { detail: {
       text: 'Jean Dupont', container, onClose: vi.fn(),
       consultation: { projectId, text: 'Jean Dupont', offset: 4, part: 'body' },
     } }));
 
-    await vi.waitFor(() => expect(container.querySelector('[data-identity-read-only]')).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector('[data-node-form]')).not.toBeNull());
     expect(knowledgeApi.projects).not.toHaveBeenCalled();
     expect(knowledgeApi.graph).toHaveBeenCalledExactlyOnceWith(projectId);
-    expect(container.querySelector('[data-identity-read-only] button')).toBeNull();
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -171,7 +170,7 @@ describe('identity consultation from a document', () => {
   });
 
   it('asks the user to choose when the same name maps to two identities in one dossier', async () => {
-    const graph = graphs().get(projectId)!;
+    const graph = { ...graphs().get(projectId)!, citations: [] };
     const secondNode = node(projectId, 'entity:Madame Claire Reynaud', 'PERSONNE_02');
     vi.mocked(knowledgeApi.graph).mockResolvedValue({
       ...graph,
@@ -190,11 +189,11 @@ describe('identity consultation from a document', () => {
       choice.value = '1';
       choice.dispatchEvent(new dom.window.Event('change'));
     }
-    await vi.waitFor(() => expect(container.querySelector('[data-identity-read-only] [data-profile-name]')?.textContent).toBe('PERSONNE_02'));
+    await vi.waitFor(() => expect(container.querySelector('[data-node-form] [data-profile-name]')?.textContent).toBe('PERSONNE_02'));
   });
 
   it('matches accented names and replaces the fiche after close and reopen', async () => {
-    const graph = graphs().get(projectId)!;
+    const graph = { ...graphs().get(projectId)!, citations: [] };
     const accentedNode = node(projectId, 'entity:patients', 'École Fictive');
     vi.mocked(knowledgeApi.graph).mockResolvedValue({
       ...graph,
@@ -206,12 +205,12 @@ describe('identity consultation from a document', () => {
       text, container, onClose, consultation: { projectId, text, offset: 1, part: 'body' },
     } }));
     open('ÉCOLE FICTIVE');
-    await vi.waitFor(() => expect(container.querySelector('[data-identity-read-only] [data-profile-name]')?.textContent).toBe('École Fictive'));
+    await vi.waitFor(() => expect(container.querySelector('[data-node-form] [data-profile-name]')?.textContent).toBe('École Fictive'));
     container.querySelector<HTMLButtonElement>('[data-identity-close]')!.click();
     dom.window.dispatchEvent(new dom.window.Event('piecemaker:identity-close'));
     vi.mocked(knowledgeApi.graph).mockResolvedValue(graph);
     open('Jean Dupont');
-    await vi.waitFor(() => expect(container.querySelector('[data-identity-read-only] [data-profile-name]')?.textContent).toBe('Jean Dupont'));
+    await vi.waitFor(() => expect(container.querySelector('[data-node-form] [data-profile-name]')?.textContent).toBe('Jean Dupont'));
     expect(knowledgeApi.graph).toHaveBeenNthCalledWith(1, projectId);
     expect(knowledgeApi.graph).toHaveBeenNthCalledWith(2, projectId);
   });

@@ -79,6 +79,33 @@ Fonctionnement :
   `.docx`, chemin résolu contre la racine du projet (même contrôle lexical que
   le file-tree CloudCLI).
 
+### Volet du document
+
+Un seul volet, à droite du document, regroupe tout. C'est le volet latéral
+natif d'Eigenpal (`agentPanel` : en-tête, fermeture, largeur réglable). Il est
+ouvert par défaut. `DocxSidePanel.tsx` y affiche cinq onglets :
+
+| Onglet | Contenu |
+| --- | --- |
+| Chat | Conversation annexe du document (`DocxChatTab.tsx`) |
+| Commentaires | Fils, réponses, résolution, case « Envoyer mes commentaires à … » (`DocxCommentsTab.tsx`) |
+| Fiche | Fiche partie existante, ouverte par un clic sur un nom surligné |
+| Sources | `DocxSourcesPanel.tsx`, ouvert par un clic sur un appel de note |
+| Propositions | `DocxReviewPanel` (versions et modifications proposées) |
+
+- Chat : le bouton « Démarrer la conversation » bifurque la session ouverte du
+  dossier, comme une conversation annexe (`forkSideConversation`), puis affiche
+  `SessionTab`. La session est mémorisée par document (`localStorage`).
+  « Nouvelle » l'oublie.
+- Quand l'onglet Chat est affiché, une sélection de texte dans le document
+  (souris ou clavier) émet `piecemaker:chat-pick` (nature « Passage », texte
+  complet en note). La pastille s'ajoute au champ du chat du volet, grâce à
+  `data-chat-picks-target`.
+- Commentaires : la liste lit `getComments()` ; un clic fait défiler jusqu'au
+  passage. Répondre et résoudre passent par l'API Eigenpal, puis enregistrent.
+  La marge native reste fermée ; elle s'ouvre seulement pour saisir un
+  nouveau commentaire, puis le volet passe sur Commentaires.
+
 ### Consultation depuis une note native
 
 - `documentTarget.ts` lit la cible dans le contexte paginé public d’Eigenpal.
@@ -92,9 +119,9 @@ Fonctionnement :
   (API CSS Custom Highlight, sans toucher au DOM d’Eigenpal), paragraphe par
   paragraphe : un nom réparti sur plusieurs runs est trouvé ; un nom coupé
   entre deux pages ne l’est pas.
-- La fiche d’identité et le volet Sources s’affichent par-dessus le bord droit
-  du document : le visualiseur reste lisible dans une colonne étroite. Un
-  changement de fichier écarte la cible précédente.
+- La fiche d’identité et les sources s’affichent dans les onglets Fiche et
+  Sources du volet du document. Un changement de fichier écarte la cible
+  précédente.
 - `DocxSourcesPanel.tsx` lit d’abord l’état et la liste des sources avec
   `/api/piecemaker/docx-note-citations`. Il appelle le résolveur seulement
   après le choix d’une source, ou automatiquement s’il n’y en a qu’une.

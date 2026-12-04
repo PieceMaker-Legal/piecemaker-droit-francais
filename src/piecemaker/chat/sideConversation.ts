@@ -12,15 +12,20 @@ export function chatSessionId(chat: Element): string | null {
   return encodedId ? decodeURIComponent(encodedId) : null;
 }
 
+export async function forkSideConversation(sourceSessionId: string): Promise<string> {
+  const response = await api.forkSession(sourceSessionId);
+  const payload = await response.json();
+  const forkedSessionId = payload?.data?.sessionId;
+  if (!response.ok || typeof forkedSessionId !== 'string') {
+    throw new Error(payload?.message || `HTTP ${response.status}`);
+  }
+  inheritSessionPermissionMode(sourceSessionId, forkedSessionId);
+  return forkedSessionId;
+}
+
 export async function startSideConversation(sourceSessionId: string, quote: string): Promise<void> {
   try {
-    const response = await api.forkSession(sourceSessionId);
-    const payload = await response.json();
-    const forkedSessionId = payload?.data?.sessionId;
-    if (!response.ok || typeof forkedSessionId !== 'string') {
-      throw new Error(payload?.message || `HTTP ${response.status}`);
-    }
-    inheritSessionPermissionMode(sourceSessionId, forkedSessionId);
+    const forkedSessionId = await forkSideConversation(sourceSessionId);
     writeDraftText(forkedSessionId, `> ${quote}\n\n`);
     openInEditor(sessionPath(forkedSessionId));
   } catch (error) {
