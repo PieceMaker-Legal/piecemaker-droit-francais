@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 
 import type { CitationPassage } from '@/piecemaker/citations/citationPassage';
 import '@/piecemaker/citations/citations.css';
@@ -138,7 +139,7 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose 
             <button type="button" disabled={pageNumber >= pageCount} onClick={() => setPageNumber((current) => current + 1)} aria-label="Page suivante">›</button>
           </span>
         )}
-        <button type="button" onClick={onClose} aria-label="Fermer le PDF">Fermer</button>
+        <button type="button" onClick={onClose} aria-label="Fermer le PDF" title="Fermer"><X /></button>
       </header>
       {(error || !projectId) && <p role="alert" className="piecemaker-file-document-error">{error ?? 'Dossier indisponible.'}</p>}
       <div ref={frameRef} className="piecemaker-file-document-body piecemaker-pdf-passage-frame">
