@@ -88,8 +88,13 @@ Fonctionnement :
   l’ouverture du document ; la plus longue occurrence sous le clic gagne, en
   mots entiers et sans casse. Les commentaires, liens et révisions restent
   natifs. Les notes natives ouvrent le volet Sources sans démonter l’éditeur.
-- Le volet partage la colonne latérale avec la fiche d’identité et le panneau
-  de révision. Un changement de fichier écarte la cible précédente.
+- `identityHighlights.ts` souligne en orange les mêmes termes dans les pages
+  (API CSS Custom Highlight, sans toucher au DOM d’Eigenpal), paragraphe par
+  paragraphe : un nom réparti sur plusieurs runs est trouvé ; un nom coupé
+  entre deux pages ne l’est pas.
+- La fiche d’identité et le volet Sources s’affichent par-dessus le bord droit
+  du document : le visualiseur reste lisible dans une colonne étroite. Un
+  changement de fichier écarte la cible précédente.
 - `DocxSourcesPanel.tsx` lit d’abord l’état et la liste des sources avec
   `/api/piecemaker/docx-note-citations`. Il appelle le résolveur seulement
   après le choix d’une source, ou automatiquement s’il n’y en a qu’une.

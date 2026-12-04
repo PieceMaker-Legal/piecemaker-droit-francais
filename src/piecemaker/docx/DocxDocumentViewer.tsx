@@ -21,6 +21,7 @@ import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
 import { DocxReviewPanel } from '@/modules/docx-review';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
+import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
 import type { CodeEditorFile } from '@/shared/types';
@@ -259,6 +260,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     identityTerms(projectId).then((terms) => { if (active) setCaseIdentityTerms({ projectId, terms }); }, () => undefined);
     return () => { active = false; };
   }, [projectId, file.path]);
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root || !loaded || caseIdentityTerms.projectId !== projectId) return undefined;
+    return highlightIdentities(root, caseIdentityTerms.terms);
+  }, [loaded, caseIdentityTerms, projectId]);
 
   const fetchVersion = useCallback(async (includeArtifact = false) => {
     const epoch = documentEpochRef.current;
@@ -641,7 +647,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       {error && <p className="border-b border-border px-3 py-1.5 text-xs text-destructive">{error}</p>}
       {commentQuestions.notice && <p role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">{commentQuestions.notice}</p>}
       {loaded ? (
-        <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
         <DocxEditor
           ref={editorRef}
           documentBuffer={loaded.buffer}
@@ -676,7 +682,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           )}
           style={{ flex: 1, minHeight: 0 }}
         />
-        {projectId && currentIdentityTarget?.kind === 'identity' && <aside aria-label="Fiche de pseudonymisation" className="w-80 shrink-0 border-l border-border">
+        {projectId && currentIdentityTarget?.kind === 'identity' && <aside aria-label="Fiche de pseudonymisation" className="absolute inset-y-0 right-0 z-20 w-80 max-w-full overflow-auto border-l border-border bg-background shadow-lg">
           <IdentityTab
             mode="open"
             text={currentIdentityTarget.text}
@@ -684,7 +690,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
             onClose={closeSidePanel}
           />
         </aside>}
-        {projectId && currentIdentityTarget?.kind === 'note' && <aside aria-label="Sources Word" className="w-80 shrink-0 border-l border-border">
+        {projectId && currentIdentityTarget?.kind === 'note' && <aside aria-label="Sources Word" className="absolute inset-y-0 right-0 z-20 w-80 max-w-full overflow-auto border-l border-border bg-background shadow-lg">
           <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />
         </aside>}
         {projectId && <DocxReviewPanel key={`${projectId}:${loaded.filePath}`} projectId={projectId} path={loaded.filePath} beforeChange={flush} onChanged={() => load()}

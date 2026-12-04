@@ -25,7 +25,7 @@ function noteAt(view: EditorView, position: number): NoteTarget | undefined {
 
 const IGNORED_MARKS = ['comment', 'hyperlink', 'insertion', 'deletion', 'footnoteRef', 'endnoteRef'];
 
-function termPattern(term: string) {
+export function termPattern(term: string) {
   const body = term.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   return new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${body}(?![\\p{L}\\p{N}\\p{M}])`, 'giu');
 }

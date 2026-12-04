@@ -231,3 +231,8 @@
   width: 70%;
   height: 70%;
 }
+
+::highlight(piecemaker-docx-identity) {
+  background-color: rgb(249 115 22 / 0.18);
+  text-decoration: underline dotted rgb(249 115 22 / 0.6);
+}
