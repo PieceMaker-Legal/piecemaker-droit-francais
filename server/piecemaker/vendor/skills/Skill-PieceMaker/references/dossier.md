@@ -62,3 +62,13 @@ pm dossier sql "UPDATE piecemaker_nodes SET doc_date = '2024-03-01', label = '20
 ```
 
 Une écriture ouvre l’index.
+
+## Sources des notes Word
+
+Après avoir rédigé une note de bas de page qui cite une pièce du dossier, reliez-la à l’extrait cité. N est le numéro affiché de la note. L’extrait est recopié mot pour mot depuis la pièce :
+
+```
+pm docx note "Actes/Assignation.docx" 3 --piece "Pièces/Contrat.pdf" --extrait "texte cité mot pour mot" [--contexte "phrase autour"] [--type endnote]
+```
+
+Un clic de l’avocat sur la note ouvre alors le passage dans la pièce. Si l’extrait figure à plusieurs endroits, relancez avec `--contexte`.

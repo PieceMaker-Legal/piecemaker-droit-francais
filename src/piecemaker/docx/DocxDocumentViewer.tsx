@@ -16,7 +16,7 @@ import { CommentQuestionSlots } from '@/piecemaker/docx/CommentQuestionSlots';
 import { useCommentQuestions } from '@/piecemaker/docx/useCommentQuestions';
 import { useCitationPassage } from '@/piecemaker/citations/citationPassage';
 import { clearDocxCitationHighlight, highlightCitationInDocx } from '@/piecemaker/citations/docxPassage';
-import { api, authenticatedFetch } from '@/shared/api';
+import { api, authenticatedFetch, identityTerms } from '@/shared/api';
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
 import { DocxReviewPanel } from '@/modules/docx-review';
@@ -252,6 +252,13 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [identityLookup, setIdentityLookup] = useState<IdentityLookupState>(() => ({ projectId, filePath: file.path, target: null }));
   if (identityLookup.projectId !== projectId || identityLookup.filePath !== file.path) setIdentityLookup({ projectId, filePath: file.path, target: null });
   const currentIdentityTarget = identityLookup.projectId === projectId && identityLookup.filePath === file.path ? identityLookup.target : null;
+  const [caseIdentityTerms, setCaseIdentityTerms] = useState<{ projectId?: string; terms: string[] }>({ terms: [] });
+  useEffect(() => {
+    if (!projectId) return;
+    let active = true;
+    identityTerms(projectId).then((terms) => { if (active) setCaseIdentityTerms({ projectId, terms }); }, () => undefined);
+    return () => { active = false; };
+  }, [projectId, file.path]);
 
   const fetchVersion = useCallback(async (includeArtifact = false) => {
     const epoch = documentEpochRef.current;
@@ -564,7 +571,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const context = renderedDomContextRef.current;
     if (!editor || !view || !context) return;
     if (event instanceof KeyboardEvent && (!(event.target instanceof Node) || !view.dom.contains(event.target))) return;
-    const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() });
+    const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() }, caseIdentityTerms.projectId === projectId ? caseIdentityTerms.terms : []);
     if (target?.kind === 'identity') setIdentityLookup({ projectId, filePath: file.path, target });
     if (target?.kind === 'note' && loaded) setIdentityLookup({ projectId, filePath: file.path, target: { ...target, documentPath: loaded.filePath } });
   };

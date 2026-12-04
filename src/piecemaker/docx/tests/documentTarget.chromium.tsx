@@ -73,7 +73,7 @@ export function BrowserHost() {
         const rect = range.getBoundingClientRect();
         const event = new MouseEvent('click', { button: 0, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 });
         Object.defineProperty(event, 'target', { value: document.elementFromPoint(event.clientX, event.clientY) });
-        return documentTargetFromEvent(event, view, view, { ...domContext, zoom });
+        return documentTargetFromEvent(event, view, view, { ...domContext, zoom }, ['ZETABIO']);
       };
       handle.setZoom(1);
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

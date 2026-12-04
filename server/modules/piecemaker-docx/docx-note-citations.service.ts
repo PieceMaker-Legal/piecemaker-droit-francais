@@ -227,6 +227,28 @@ export function writeDocxNoteCitations(project: string, filename: string, type: 
   });
 }
 
+async function noteIdAt(file: string, type: NoteType, number: number) {
+  if (!Number.isSafeInteger(number) || number < 1) throw new DocxNoteCitationError('Numéro de note invalide.');
+  let archive: JSZip;
+  try { archive = await JSZip.loadAsync(await readFile(file)); } catch { throw new DocxNoteCitationError('Document Word illisible.'); }
+  const documentXml = await archive.file('word/document.xml')?.async('string');
+  if (!documentXml) throw new DocxNoteCitationError('Document Word illisible.');
+  const ids = [...new Set([...parseXml(documentXml).getElementsByTagNameNS(WORD_NAMESPACE, type === 'footnote' ? 'footnoteReference' : 'endnoteReference')]
+    .map((element) => Number(element.getAttributeNS(WORD_NAMESPACE, 'id'))))];
+  const id = ids[number - 1];
+  if (id === undefined) throw new DocxNoteCitationError(`Le document compte ${ids.length} note(s) ${type === 'footnote' ? 'de bas de page' : 'de fin'} : la note ${number} n’existe pas.`, 404);
+  return id;
+}
+
+export async function linkDocxNotePiece(project: string, filename: string, type: NoteType, number: number, piece: { reference: string; quote: string; context?: string }): Promise<DocxNoteCitation> {
+  const target = await location(project, filename);
+  const id = await noteIdAt(target.file, type, number);
+  let resolved: Awaited<ReturnType<typeof resolvePieceNoteSource>>;
+  try { resolved = await resolvePieceNoteSource({ project, ...piece }); } catch (error) { throw new DocxNoteCitationError(error instanceof Error ? error.message : 'Pièce illisible.'); }
+  if (resolved.status === 'stale' || !resolved.source.quotes.length) throw new DocxNoteCitationError('Extrait introuvable mot pour mot dans la pièce.', 422);
+  return writeDocxNoteCitations(project, filename, type, id, [resolved.source]);
+}
+
 export async function resolveDocxNoteSource(project: string, filename: string, type: NoteType, id: number, sourceId: string): Promise<DocxNoteSourceResult> {
   const citation = await readDocxNoteCitations(project, filename, type, id);
   if (!citation.note || citation.status === 'stale' || citation.status === 'unavailable') return { kind: 'unavailable', message: 'La note a changé depuis sa liaison.' };

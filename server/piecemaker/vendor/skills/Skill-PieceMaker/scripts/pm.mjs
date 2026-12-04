@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATALA_COMMANDS, listPrograms, runCatala } from './catala.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TOOLS = ['check', 'tab', 'dossier', 'tabular_review', 'bordereau', 'suivi_dossiers', 'memoire', 'catala', 'okf'];
+const TOOLS = ['check', 'tab', 'dossier', 'tabular_review', 'bordereau', 'suivi_dossiers', 'memoire', 'catala', 'okf', 'docx'];
 const TAB_COMMANDS = ['lister', 'afficher', 'fermer'];
 const TAB_TARGETS = ['dossier', 'index', 'tabular_review', 'bordereau', 'suivi_dossiers', 'catala', 'artifacts', 'fichier'];
 // `index` : ancien nom de `case-index`, gardé comme alias.
@@ -101,6 +101,10 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       lit un document du Matter board (ex. projects/cabinet/requests)
   suivi_dossiers ecrire <chemin> --json '{...}'
       écrit un document du Matter board
+
+  docx note <document.docx> <N> --piece CHEMIN --extrait "TEXTE" [--contexte "TEXTE"] [--type footnote|endnote]
+      relie la note N du document (numéro affiché, 1 = première note) à l’extrait
+      mot pour mot d’une pièce du dossier ; l’avocat le voit en cliquant la note
 
   memoire verifier [--memoire NOM]
       mémoire d'un projet : .piecemaker/memoires/NOM.md, récit sans frontmatter,
@@ -302,6 +306,7 @@ async function defaultDeps(cwd) {
     catalaCitations: client.verifyCatalaCitations,
     suiviFn: client.runSuivi,
     okfFn: client.runOkf,
+    docxNoteFn: client.linkDocxNote,
     tabularFn: client.runTabularReview,
     stampFn: client.runStamping,
     execFn: (args, dir, signal) => spawnPiecemaker(cliPath, args, dir, signal),
@@ -833,6 +838,23 @@ async function suiviDossiers(api, positional, flags, resolved) {
   return api.suiviFn({ commande, chemin, donnees, cwd });
 }
 
+async function docx(api, positional, flags, resolved) {
+  const [, commande, document, numero] = positional;
+  if (commande !== 'note') usage('docx attend note.');
+  if (!document || !numero) usage('docx note attend <document.docx> <N>.');
+  if (!value(flags.piece) || !value(flags.extrait)) usage('docx note attend --piece et --extrait.');
+  if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) usage('--type : footnote ou endnote.');
+  const folder = path.resolve(resolved);
+  const relative = path.relative(folder, path.resolve(folder, document));
+  const { status, sources = [] } = await api.docxNoteFn({
+    folder, document: relative, note: Number(numero), type: flags.type ? String(flags.type) : 'footnote',
+    piece: path.relative(folder, path.resolve(folder, String(flags.piece))), extrait: String(flags.extrait),
+    ...(value(flags.contexte) ? { contexte: String(flags.contexte) } : {}),
+  });
+  const etat = status === 'ambiguous' ? 'extrait présent à plusieurs endroits : précisez --contexte' : 'source vérifiée';
+  return `Note ${numero} de ${relative} : ${sources.length} source(s), ${etat}.`;
+}
+
 function memoire(positional, flags, resolved) {
   if (positional[1] !== 'verifier') usage('memoire attend verifier.');
   if (flags.memoire === true) usage('Indiquez une valeur pour --memoire.');
@@ -896,6 +918,7 @@ export async function run(argv, { cwd = process.cwd(), deps } = {}) {
   if (tool === 'catala') return catala(api, positional, flags, resolved);
   if (tool === 'okf') return okf(api, positional, flags, resolved);
   if (tool === 'memoire') return memoire(positional, flags, resolved);
+  if (tool === 'docx') return docx(api, positional, flags, resolved);
 
   if (tool === 'bordereau') {
     const pieces = positional.slice(1);

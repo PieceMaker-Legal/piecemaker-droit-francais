@@ -82,8 +82,12 @@ Fonctionnement :
 ### Consultation depuis une note native
 
 - `documentTarget.ts` lit la cible dans le contexte paginé public d’Eigenpal.
-  Les surlignages ouvrent la fiche d’identité du dossier. Les notes natives
-  ouvrent le volet Sources sans démonter l’éditeur.
+  Un clic sur un nom connu de la base du dossier ouvre sa fiche d’identité,
+  sans surlignage Word. Le lecteur charge les valeurs réelles et masquées des
+  mappings (`identityTerms`, `/api/piecemaker/knowledge/graph`) à
+  l’ouverture du document ; la plus longue occurrence sous le clic gagne, en
+  mots entiers et sans casse. Les commentaires, liens et révisions restent
+  natifs. Les notes natives ouvrent le volet Sources sans démonter l’éditeur.
 - Le volet partage la colonne latérale avec la fiche d’identité et le panneau
   de révision. Un changement de fichier écarte la cible précédente.
 - `DocxSourcesPanel.tsx` lit d’abord l’état et la liste des sources avec
@@ -93,6 +97,12 @@ Fonctionnement :
   DOCX, juridique ou XLSX. Les lecteurs restent en consultation.
 - Les copies juridiques complètes sont stockées avec leur source et bornées à
   20 Mo par copie et 32 Mo par registre. Une copie modifiée reste périmée.
+- L’agent relie une note à une pièce avec `pm docx note <document> <N>
+  --piece <chemin> --extrait "…"` (Feature `link_note_source`). N est le
+  numéro affiché ; le serveur le traduit en `w:id`, vérifie l’extrait mot pour
+  mot avec le résolveur de pièce, puis écrit le registre
+  (POST local `/api/piecemaker/local/docx-note-citations`, boucle locale
+  seulement). Les sources juridiques et XLSX n’ont pas encore de commande.
 - Une note sans source garde le comportement natif d’Eigenpal. Le sélecteur
   permet de choisir entre plusieurs sources. Fermer le volet rend le focus à
   l’acte.

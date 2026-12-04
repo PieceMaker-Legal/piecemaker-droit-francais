@@ -33,44 +33,52 @@ function makeView(content: ReturnType<typeof schema.node>) {
   return view;
 }
 
-function click(view: EditorView, position: number, target = document.createElement('span')) {
+function click(view: EditorView, position: number, target = document.createElement('span'), terms: string[] = ['ZETABIO', 'Jean Dupont', 'Dupont', 'Société Exemple SAS']) {
   vi.mocked(clickToPositionDom).mockReturnValue(position);
   const event = new MouseEvent('click', { button: 0, clientX: 20, clientY: 20 });
   Object.defineProperty(event, 'target', { value: target });
   return documentTargetFromEvent(event, view, view, {
     pagesContainer: document.createElement('div'), zoom: 1,
     getCoordinatesForPosition: () => null, findElementsForRange: () => [], getRectsForRange: () => [], getContainerOffset: () => ({ x: 0, y: 0 }),
-  });
+  }, terms);
 }
 
-test('joins highlighted text runs and returns the clicked character offset', () => {
-  const highlight = schema.marks.highlight.create();
+test('opens the case identity covering the click across formatted runs, without any highlight', () => {
   const strong = schema.marks.strong.create();
   const doc = schema.node('doc', null, [schema.node('paragraph', null, [
-    schema.text('ZETA', [highlight, strong]),
-    schema.text('BIO', [highlight]),
+    schema.text('Signé par ZETA', [strong]),
+    schema.text('BIO et jean  dupont.'),
   ])]);
   const editor = makeView(doc);
 
-  assert.deepEqual(click(editor, 6), { kind: 'identity', text: 'ZETABIO', offset: 5, part: 'body' });
+  assert.deepEqual(click(editor, 17), { kind: 'identity', text: 'ZETABIO', offset: 6, part: 'body' });
+  assert.deepEqual(click(editor, 28), { kind: 'identity', text: 'jean dupont', offset: 6, part: 'body' });
+  assert.deepEqual(click(editor, 22), { kind: 'identity', text: 'jean dupont', offset: 0, part: 'body' });
 });
 
-test('does not open identity lookup for ordinary shading, comments, links, or selected text', () => {
-  const highlight = schema.marks.highlight.create();
-  const yellow = schema.marks.highlight.create({ color: '#FFFF00' });
+test('ignores words absent from the case base and partial words', () => {
+  const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('Dupontel signe pour Société Exemple SAS')])]);
+  const editor = makeView(doc);
+
+  assert.equal(click(editor, 3), undefined);
+  assert.equal(click(editor, 11), undefined);
+  assert.deepEqual(click(editor, 25), { kind: 'identity', text: 'Société Exemple SAS', offset: 4, part: 'body' });
+  assert.equal(click(editor, 25, document.createElement('span'), []), undefined);
+});
+
+test('does not open identity lookup for comments, links, or selected text', () => {
   const comment = schema.marks.comment.create();
-  const doc = schema.node('doc', null, [schema.node('paragraph', { _originalRunBoundaries: [{ text: 'ombre', formatting: { shading: { fill: { rgb: 'FFFF00' } } } }] }, [
-    schema.text('ombre', [yellow]),
-    schema.text('commenté', [highlight, comment]),
-    schema.text('lié', [highlight]),
+  const doc = schema.node('doc', null, [schema.node('paragraph', null, [
+    schema.text('Dupont', [comment]),
+    schema.text(' et Dupont'),
   ])]);
   const editor = makeView(doc);
 
-  assert.equal(click(editor, 2), undefined);
-  assert.equal(click(editor, 7), undefined);
+  assert.equal(click(editor, 3), undefined);
   assert.equal(click(editor, 12, Object.assign(document.createElement('a'), { href: '#' })), undefined);
+  assert.deepEqual(click(editor, 12), { kind: 'identity', text: 'Dupont', offset: 1, part: 'body' });
   editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 3)));
-  assert.equal(click(editor, 2), undefined);
+  assert.equal(click(editor, 12), undefined);
 });
 
 test('opens the native footnote from the keyboard with its OOXML identifier', () => {

@@ -1,8 +1,9 @@
 import express from 'express';
 
-import { DocxNoteCitationError, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
+import { DocxNoteCitationError, linkDocxNotePiece, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
 
 type Projects = { getProjectPathById(id: string): string | null };
+type LocalProjects = { getProjectPath(projectPath: string): { project_path: string } | null };
 
 export function createDocxNoteCitationsRouter(projects: Projects) {
   const router = express.Router();
@@ -25,6 +26,33 @@ export function createDocxNoteCitationsRouter(projects: Projects) {
     }).then((result) => response.json(result)).catch((error: unknown) => {
       response.status(error instanceof DocxNoteCitationError ? error.status : 500)
         .json({ error: error instanceof DocxNoteCitationError ? error.message : 'Lecture des sources Word impossible.' });
+    });
+  });
+  return router;
+}
+
+export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLoopback: (request: express.Request) => boolean) {
+  const router = express.Router();
+  router.post('/docx-note-citations', express.json({ limit: '1mb' }), (request, response) => {
+    if (!isLoopback(request)) {
+      response.status(403).json({ error: 'Sources Word réservées aux appels locaux.' });
+      return;
+    }
+    void Promise.resolve().then(async () => {
+      const body = request.body ?? {};
+      const project = projects.getProjectPath(String(body.folder ?? '').trim());
+      if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404);
+      const type = body.type ?? 'footnote';
+      if (typeof body.document !== 'string' || !body.document || !['footnote', 'endnote'].includes(type)
+        || typeof body.piece !== 'string' || typeof body.extrait !== 'string' || (body.contexte !== undefined && typeof body.contexte !== 'string')) {
+        throw new DocxNoteCitationError('Attendu : document, note, piece, extrait, et éventuellement type et contexte.');
+      }
+      return linkDocxNotePiece(project.project_path, body.document, type, Number(body.note), {
+        reference: body.piece, quote: body.extrait, ...(body.contexte ? { context: body.contexte } : {}),
+      });
+    }).then((resultat) => response.json({ resultat })).catch((error: unknown) => {
+      response.status(error instanceof DocxNoteCitationError ? error.status : 500)
+        .json({ error: error instanceof DocxNoteCitationError ? error.message : 'Enregistrement des sources Word impossible.' });
     });
   });
   return router;

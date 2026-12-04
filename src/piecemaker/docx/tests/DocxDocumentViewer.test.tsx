@@ -22,6 +22,7 @@ vi.mock('@/shared/api', () => ({
   artifactsApi: { creator: vi.fn(), detail: vi.fn() },
   authenticatedFetch: vi.fn(),
   docxReviewRequest: vi.fn(async () => ({ versions: [], annotations: [] })),
+  identityTerms: vi.fn(async () => []),
 }));
 
 

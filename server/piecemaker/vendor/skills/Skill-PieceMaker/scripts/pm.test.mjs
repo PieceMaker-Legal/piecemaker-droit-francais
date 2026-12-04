@@ -485,3 +485,15 @@ test('pm catala section transmet fichier, source, extrait et titre au wrapper Ca
   assert.deepEqual(seen[0].flags, { fichier: 'prime.catala_fr', source: 'LEGIARTI000000000001', extrait: 'Texte fictif', titre: 'Article 1', dossier: '/tmp/dossier' });
   assert.match((await run(['--help'], { deps })) ?? '', /catala section --fichier F --source ID --extrait/);
 });
+
+test('docx note relie une note affichée à un extrait de pièce', async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-docx-note-'));
+  const calls = [];
+  const deps = { docxNoteFn: async (input) => { calls.push(input); return { status: 'ambiguous', sources: [{ id: 's' }] }; } };
+  const text = await run(['docx', 'note', 'Actes/acte.docx', '2', '--piece', 'Pièces/contrat.pdf', '--extrait', 'Jean Dupont livre', '--dossier', dossier], { deps });
+  assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx'), note: 2, type: 'footnote', piece: path.join('Pièces', 'contrat.pdf'), extrait: 'Jean Dupont livre' }]);
+  assert.match(text, /Note 2 de .*acte\.docx : 1 source\(s\), extrait présent à plusieurs endroits/);
+  await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--dossier', dossier], { deps }), /--extrait/);
+  await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--extrait', 'x', '--type', 'autre', '--dossier', dossier], { deps }), /--type/);
+  fs.rmSync(dossier, { recursive: true, force: true });
+});

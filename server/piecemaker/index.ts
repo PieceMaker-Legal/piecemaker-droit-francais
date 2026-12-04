@@ -51,7 +51,7 @@ import { catalaScriptPath, createCatalaCitationCheck, createCatalaRouter, create
 import { createSessionDossierRouter } from './session-dossier/session-dossier-routes.js';
 import { createBodaccSearchRouter } from './bodacc-search.js';
 import { createDocxDocumentRouter } from './docx-document.js';
-import { createDocxNoteCitationsRouter } from './docx-note-citations.js';
+import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter } from './docx-note-citations.js';
 import { createDocxReviewRouter } from './docx-review.js';
 import { createArtifactFrameRouter, createArtifactsRouter } from './artifacts.js';
 import { openArtifacts } from './vendor/mcp/artifacts/artifacts.mjs';
@@ -307,6 +307,7 @@ localRouter.use(knowledge.localRouter);
 localRouter.use(createOrchestratorLocalRouter(orchestrator, isLoopback));
 localRouter.use(createSuiviLocalRouter(suivi, isLoopback, board));
 localRouter.use(createSessionDossierRouter(sessionsDb, isLoopback));
+localRouter.use(createDocxNoteCitationsLocalRouter(projectsDb, isLoopback));
 localRouter.use(createOpenPanelRequestsRouter());
 localRouter.use(createArtifactFrameRouter());
 localRouter.use(createCatalaUpdatedRouter(isLoopback, () => projectsDb.getProjectPaths().map((row) => row.project_path), createCatalaCitationCheck(catalaScriptPath(applicationRoot), catalaCitations)));

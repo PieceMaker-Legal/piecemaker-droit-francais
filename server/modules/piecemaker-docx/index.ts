@@ -1,5 +1,5 @@
 export { DocxDocumentConflictError, readDocxDocumentVersion, saveDocxDocument } from './docx-document.service.js';
-export { DocxNoteCitationError, readDocxNoteCitations, resolveDocxNoteSource, writeDocxNoteCitations } from './docx-note-citations.service.js';
+export { DocxNoteCitationError, linkDocxNotePiece, readDocxNoteCitations, resolveDocxNoteSource, writeDocxNoteCitations } from './docx-note-citations.service.js';
 export { resolvePieceNoteSource } from './piece-note-source.js';
 export { resolveLegalNoteSource } from './legal-note-source.js';
 export { resolveSpreadsheetNoteSource } from './spreadsheet-note-source.js';

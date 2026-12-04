@@ -224,6 +224,22 @@
           "parametres": {
             "questions": "--questions"
           }
+        },
+        {
+          "nom": "link_note_source",
+          "pm": [
+            "docx",
+            "note"
+          ],
+          "role": "Link a footnote of a case Word document (displayed number, 1 = first note) to a verbatim quote from a case document; the lawyer sees it by clicking the note.",
+          "parametres": {
+            "document": "#",
+            "note": "#",
+            "piece": "--piece",
+            "quote": "--extrait",
+            "context": "--contexte",
+            "type": "--type"
+          }
         }
       ]
     },
