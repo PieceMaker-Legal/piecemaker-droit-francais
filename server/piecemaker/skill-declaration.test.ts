@@ -52,12 +52,15 @@ test('un second passage ne réécrit aucun fichier', () => {
   const folder = temporaryFolder();
   declareBundledSkills(folder);
   const skill = skillPath(folder, 'docx-cli');
+  const marker = path.join(folder, '.piecemaker', 'bundled-skills.json');
   const old = new Date('2020-01-01T00:00:00Z');
   fs.utimesSync(skill, old, old);
+  fs.utimesSync(marker, old, old);
   const before = { content: fs.readFileSync(skill, 'utf8'), mtimeMs: fs.statSync(skill).mtimeMs };
   declareBundledSkills(folder);
   assert.equal(fs.readFileSync(skill, 'utf8'), before.content);
   assert.equal(fs.statSync(skill).mtimeMs, before.mtimeMs);
+  assert.equal(fs.statSync(marker).mtimeMs, old.getTime());
 });
 
 test('une copie personnelle n’est pas écrasée', () => {
@@ -139,6 +142,30 @@ test('un dossier inexistant est journalisé sans lever d’erreur', (context) =>
   const warn = context.mock.method(console, 'warn', () => undefined);
   declareBundledSkills(path.join(temporaryFolder(), 'absent'));
   assert.equal(warn.mock.callCount(), 7);
+});
+
+test('un dossier en lecture seule ou un skill personnel ne sont pas journalisés à chaque démarrage', (context) => {
+  const warn = context.mock.method(console, 'warn', () => undefined);
+  const readOnly = temporaryFolder();
+  fs.mkdirSync(path.join(readOnly, '.agents'), { mode: 0o555 });
+  declareBundledSkills(readOnly);
+  const personal = temporaryFolder();
+  fs.mkdirSync(path.dirname(skillPath(personal, 'docx-cli')), { recursive: true });
+  fs.writeFileSync(skillPath(personal, 'docx-cli'), '---\nname: docx-cli\ndescription: perso\n---\n');
+  declareBundledSkills(personal);
+  assert.equal(warn.mock.callCount(), 0);
+});
+
+test('un dossier provider qui est un lien vers .agents/skills ne fait pas réinstaller le skill', (context) => {
+  const warn = context.mock.method(console, 'warn', () => undefined);
+  const folder = temporaryFolder();
+  fs.mkdirSync(path.join(folder, '.agents', 'skills'), { recursive: true });
+  fs.mkdirSync(path.join(folder, '.claude'));
+  fs.symlinkSync('../.agents/skills', path.join(folder, '.claude', 'skills'));
+  declareBundledSkills(folder);
+  assert.equal(warn.mock.callCount(), 0);
+  assert.match(fs.readFileSync(skillPath(folder, 'docx-cli'), 'utf8'), /^---\nname: docx-cli\n/);
+  assert.equal(fs.lstatSync(path.join(folder, '.cursor', 'skills', 'docx-cli')).isSymbolicLink(), true);
 });
 
 const AGENT_FILES = ['.claude/agents/research-maker.md', '.codex/agents/research-maker.toml', '.vibe/agents/research-maker.toml', '.opencode/agent/research-maker.md', '.grok/agents/research-maker.md'];

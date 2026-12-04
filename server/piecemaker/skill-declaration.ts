@@ -195,33 +195,64 @@ function declareAgent(workspace: string, slug: string): void {
   writeMarker(workspace, key, hashes);
 }
 
+const SETTLED_CODES = ['EACCES', 'EPERM', 'EROFS'];
+
+function warnUnexpected(action: string, workspace: string, error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (SETTLED_CODES.includes((error as NodeJS.ErrnoException)?.code ?? '') || message.startsWith('Composant personnel préservé')) return false;
+  console.warn(`[piecemaker] ${action} impossible dans ${workspace} : ${message}`);
+  return true;
+}
+
+const BUNDLE_KEY = 'bundle';
+let fingerprint: string | undefined;
+
+function bundleFingerprint(): string {
+  fingerprint ??= digest(Buffer.from(JSON.stringify([
+    BUNDLED_SKILLS.map((skill) => fs.existsSync(skillSource(skill)) ? workspaceHashes(skill.slug, walkFiles(skillSource(skill))) : null),
+    BUNDLED_AGENTS.map((slug) => agentComponent(slug)),
+    RETIRED_BUNDLED_SKILLS,
+    RETIRED_BUNDLED_AGENTS,
+  ])));
+  return fingerprint;
+}
+
+function upToDate(workspace: string): boolean {
+  return readMarker(workspace, BUNDLE_KEY)?.empreinte === bundleFingerprint()
+    && BUNDLED_SKILLS.every((skill) => !readMarker(workspace, skill.slug) || linksReady(workspace, skill.slug))
+    && BUNDLED_AGENTS.every((slug) => Object.keys(readMarker(workspace, `agent:${slug}`) ?? {}).every((relative) => fs.existsSync(path.join(workspace, relative))));
+}
+
 export function declareBundledSkills(workspace: string): void {
+  if (upToDate(workspace)) return;
+  let failed = false;
   for (const slug of RETIRED_BUNDLED_SKILLS) {
     try {
       retireSkill(workspace, slug);
     } catch (error) {
-      console.warn(`[piecemaker] retrait du skill ${slug} impossible dans ${workspace} : ${error instanceof Error ? error.message : String(error)}`);
+      failed = warnUnexpected(`retrait du skill ${slug}`, workspace, error) || failed;
     }
   }
   for (const skill of BUNDLED_SKILLS) {
     try {
       declareSkill(workspace, skill);
     } catch (error) {
-      console.warn(`[piecemaker] déclaration du skill ${skill.slug} impossible dans ${workspace} : ${error instanceof Error ? error.message : String(error)}`);
+      failed = warnUnexpected(`déclaration du skill ${skill.slug}`, workspace, error) || failed;
     }
   }
   for (const slug of RETIRED_BUNDLED_AGENTS) {
     try {
       retireAgent(workspace, slug);
     } catch (error) {
-      console.warn(`[piecemaker] retrait du sous-agent ${slug} impossible dans ${workspace} : ${error instanceof Error ? error.message : String(error)}`);
+      failed = warnUnexpected(`retrait du sous-agent ${slug}`, workspace, error) || failed;
     }
   }
   for (const slug of BUNDLED_AGENTS) {
     try {
       declareAgent(workspace, slug);
     } catch (error) {
-      console.warn(`[piecemaker] déclaration du sous-agent ${slug} impossible dans ${workspace} : ${error instanceof Error ? error.message : String(error)}`);
+      failed = warnUnexpected(`déclaration du sous-agent ${slug}`, workspace, error) || failed;
     }
   }
+  if (!failed) writeMarker(workspace, BUNDLE_KEY, { empreinte: bundleFingerprint() });
 }

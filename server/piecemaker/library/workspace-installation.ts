@@ -85,11 +85,17 @@ export function manifestVariant(entry: LibraryManifestEntry): InstallVariant {
   return { skipClaude: entry.skipClaude, claudeOnly: entry.claudeOnly === true };
 }
 
-function componentShape(kind: LibraryManifestEntry['kind'], slug: string, variant: InstallVariant) {
+function sameParent(workspace: string, first: string, second: string) {
+  try { return fs.realpathSync(path.dirname(path.join(workspace, first))) === fs.realpathSync(path.dirname(path.join(workspace, second))); }
+  catch { return false; }
+}
+
+function componentShape(workspace: string, kind: LibraryManifestEntry['kind'], slug: string, variant: InstallVariant) {
   if (kind !== 'skill') return { root: null, links: [] as string[] };
+  const root = skillRoot(slug, variant.claudeOnly);
   return {
-    root: skillRoot(slug, variant.claudeOnly),
-    links: variant.claudeOnly ? [] : SKILL_LINK_PROVIDERS.filter((provider) => !(variant.skipClaude && provider === '.claude')).map((provider) => path.posix.join(provider, 'skills', slug)),
+    root,
+    links: variant.claudeOnly ? [] : SKILL_LINK_PROVIDERS.filter((provider) => !(variant.skipClaude && provider === '.claude')).map((provider) => path.posix.join(provider, 'skills', slug)).filter((link) => !sameParent(workspace, link, root)),
   };
 }
 
@@ -137,8 +143,8 @@ export function prepareWorkspaceInstallation(
   previous: LibraryManifestEntry | undefined,
   next: { component: LibraryComponent; variant: InstallVariant } | null,
 ) {
-  const before = previous ? componentShape(previous.kind, previous.slug, manifestVariant(previous)) : null;
-  const after = next ? componentShape(next.component.kind, next.component.slug, next.variant) : null;
+  const before = previous ? componentShape(workspace, previous.kind, previous.slug, manifestVariant(previous)) : null;
+  const after = next ? componentShape(workspace, next.component.kind, next.component.slug, next.variant) : null;
   const nextFiles = next ? componentFiles(workspace, next.component, next.variant) : {};
   const owned = previous?.files ?? {};
 
