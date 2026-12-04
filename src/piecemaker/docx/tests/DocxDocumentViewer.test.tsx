@@ -15,6 +15,7 @@ import { api, artifactsApi, authenticatedFetch } from '@/shared/api';
 const docxSave = vi.hoisted(() => vi.fn<() => Promise<ArrayBuffer>>());
 const editorFocus = vi.hoisted(() => vi.fn());
 const selectedText = vi.hoisted(() => ({ value: '' }));
+const selectedCommentId = vi.hoisted(() => ({ value: null as number | null }));
 const scrollToCommentId = vi.hoisted(() => vi.fn());
 
 vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
@@ -61,12 +62,17 @@ vi.mock('@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges', ()
 vi.mock('@eigenpal/docx-editor-react', async () => {
   const React = await import('react');
   const emptyMarks = { marks: () => [], nodeAfter: null, nodeBefore: null };
+  const commentType = { create: (attrs: unknown) => attrs };
   const view = {
     state: {
       selection: { $from: emptyMarks, from: 1, to: 9 },
       storedMarks: null,
-      doc: { textBetween: () => selectedText.value, descendants: () => undefined },
-      schema: { marks: { comment: { create: (attrs: unknown) => attrs } } },
+      doc: {
+        textBetween: () => selectedText.value,
+        descendants: () => undefined,
+        nodesBetween: (_from: number, _to: number, visit: (node: { marks: unknown[] }) => void) => visit({ marks: selectedCommentId.value === null ? [] : [{ type: commentType, attrs: { commentId: selectedCommentId.value } }] }),
+      },
+      schema: { marks: { comment: commentType } },
       tr: { addMark() { return this; } },
     },
     dispatch: vi.fn(),
@@ -710,6 +716,39 @@ test('the add-comment button opens a new comment in the panel, never the Word ma
     assert.ok(screen.getByRole('tab', { name: /Commentaires/, selected: true }));
     assert.ok(screen.getByRole('textbox', { name: 'Nouveau commentaire' }));
     assert.ok(screen.getByText('Jean Dupont cède ses parts.'));
+  } finally {
+    selectedText.value = '';
+  }
+});
+
+test('the add-comment button on an already commented passage opens that comment instead of replacing it', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  Element.prototype.scrollIntoView = vi.fn();
+  selectedText.value = 'Jean Dupont cède ses parts.';
+  selectedCommentId.value = 2;
+  try {
+    render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'emit-comments' }));
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'add-comment' }));
+    assert.equal(screen.queryByRole('textbox', { name: 'Nouveau commentaire' }), null);
+    assert.equal(screen.getAllByTitle('Voir dans le document').length, 2);
+    assert.match(document.querySelector('[data-docx-comment="2"]')?.className ?? '', /border-primary/);
+  } finally {
+    selectedText.value = '';
+    selectedCommentId.value = null;
+  }
+});
+
+test('leaving the comments tab cancels the new comment draft', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  selectedText.value = 'Jean Dupont cède ses parts.';
+  try {
+    render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+    fireEvent.mouseDown(await screen.findByRole('button', { name: 'add-comment' }));
+    assert.ok(screen.getByRole('textbox', { name: 'Nouveau commentaire' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Plan' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
+    assert.equal(screen.queryByRole('textbox', { name: 'Nouveau commentaire' }), null);
   } finally {
     selectedText.value = '';
   }

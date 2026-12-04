@@ -87,7 +87,9 @@ ouvert par défaut sur Commentaires : les fils sont empilés, et un clic amène 
 la ligne commentée (`scrollToCommentId`). Dans une visionneuse de moins de
 800 px, il s'ouvre fermé pour laisser la page lisible. Le bouton « Volet » de la
 barre d'outils l'ouvre et le ferme. Le bouton « Table des matières » ouvre
-l'onglet Plan. `DocxSidePanel.tsx` affiche six onglets :
+l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
+`DocxSidePanel.tsx` affiche six onglets, qui passent à la ligne si le volet est
+étroit :
 
 | Onglet | Contenu |
 | --- | --- |
@@ -114,7 +116,10 @@ l'onglet Plan. `DocxSidePanel.tsx` affiche six onglets :
   l'identifiant à la marque (`createComment` du core, allocateur propre
   réamorcé à chaque création), ajoute le fil et enregistre. Répondre et
   résoudre modifient la liste puis enregistrent. ⌘/Ctrl-clic sur un passage
-  commenté cible son fil. La marge ne s'ouvre plus que pour les révisions ;
+  commenté cible son fil. La bulle sur un passage déjà commenté ouvre son fil
+  au lieu d'écraser la marque (une seule marque `comment` par passage). Quitter
+  l'onglet Commentaires annule le brouillon. Un fil résolu porte « Résolu ».
+  Le Plan affiche les titres en entier. La marge ne s'ouvre plus que pour les révisions ;
   ses cartes et marqueurs de commentaire sont masqués par CSS.
 
 ### Consultation depuis une note native

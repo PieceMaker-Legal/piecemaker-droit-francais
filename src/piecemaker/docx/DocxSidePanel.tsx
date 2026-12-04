@@ -14,7 +14,7 @@ const TABS: { id: DocxPanelTab; label: string }[] = [
 export function DocxSidePanel({ tab, onTab, counts, children }: { tab: DocxPanelTab; onTab: (tab: DocxPanelTab) => void; counts: Partial<Record<DocxPanelTab, number>>; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" data-docx-side-panel>
-      <div role="tablist" aria-label="Volet du document" className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-border px-1.5 py-1">
+      <div role="tablist" aria-label="Volet du document" className="flex shrink-0 flex-wrap gap-0.5 border-b border-border px-1.5 py-1">
         {TABS.map(({ id, label }) => (
           <button
             key={id}

@@ -112,6 +112,7 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
                   {partialAnswers[question.token] && <CommentMarkdown>{partialAnswers[question.token]}</CommentMarkdown>}
                 </div>
               ))}
+              {thread.done && <p className="mt-1.5 text-xs font-medium text-muted-foreground">Résolu</p>}
               {!thread.done && <Reply parent={thread} onReply={onReply} />}
               {!thread.done && <button type="button" onClick={() => onResolve(thread.id)} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground">Marquer comme résolu</button>}
             </article>

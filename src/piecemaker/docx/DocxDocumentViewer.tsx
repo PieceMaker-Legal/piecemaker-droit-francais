@@ -36,6 +36,8 @@ const VERSION_POLL_MS = 1000;
 const MISSING_FILE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 800;
 const COMMENTS_SIDEBAR_RESERVED_PX = 248;
+const MIN_FIT_ZOOM = 0.6;
+const MAX_FIT_ZOOM = 1;
 const REVISION_MARK_SELECTOR = '.docx-insertion, .docx-deletion, [data-revision-id]';
 const NARROW_VIEWER_WIDTH = 800;
 const COMMENT_MARK_SELECTOR = '[data-comment-id]';
@@ -167,7 +169,7 @@ function fitPageWidth(container: HTMLElement, editor: DocxEditorRef | null, last
   if (availableWidth <= 0 || layout === lastLayout.current) return;
   lastLayout.current = layout;
   const previousZoom = editor.getZoom();
-  const nextZoom = availableWidth / page.offsetWidth;
+  const nextZoom = Math.min(MAX_FIT_ZOOM, Math.max(MIN_FIT_ZOOM, availableWidth / page.offsetWidth));
   const previousScrollTop = scroller.scrollTop;
   editor.setZoom(nextZoom);
   window.setTimeout(() => { scroller.scrollTop = previousScrollTop * nextZoom / previousZoom; }, 300);
@@ -704,6 +706,16 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (!view || !type) return;
     const { from, to } = view.state.selection;
     if (from === to) return;
+    let existingId: number | null = null;
+    view.state.doc.nodesBetween(from, to, (node) => {
+      const mark = node.marks.find((candidate) => candidate.type === type && candidate.attrs.commentId !== PENDING_COMMENT_ID);
+      if (mark && existingId === null) existingId = mark.attrs.commentId;
+    });
+    if (existingId !== null) {
+      setFocusedCommentId(existingId);
+      openPanel('comments');
+      return;
+    }
     markPendingComment(view, null);
     const quote = view.state.doc.textBetween(from, to, '\n').trim();
     view.dispatch(view.state.tr.addMark(from, to, type.create({ commentId: PENDING_COMMENT_ID })));
@@ -716,6 +728,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (view) markPendingComment(view, null);
     setCommentDraft(null);
   };
+
+  const commentsTabShown = panelOpen && panelTab === 'comments';
+  useEffect(() => {
+    if (!commentsTabShown && commentDraft !== null) cancelCommentDraft();
+  });
 
   const createDraftComment = (text: string) => {
     const view = editorRef.current?.getEditorRef()?.getView();

@@ -177,3 +177,7 @@
   background-color: rgb(249 115 22 / 0.18);
   text-decoration: underline dotted rgb(249 115 22 / 0.6);
 }
+
+.piecemaker-docx-viewer .docx-outline-nav .docx-outline-heading-btn {
+  white-space: normal !important;
+}

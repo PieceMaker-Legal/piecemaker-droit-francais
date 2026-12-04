@@ -130,7 +130,7 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose 
   return (
     <div className={`piecemaker-file-document piecemaker-pdf-passage ${isSidebar ? '' : 'fixed inset-0 z-[9999] bg-background'}`}>
       <header className="piecemaker-file-document-header">
-        <span className="truncate" title={file.path}>{file.name}</span>
+        <span className="min-w-0 truncate" title={file.path}>{file.name}</span>
         {pageCount > 1 && (
           <span className="piecemaker-pdf-passage-pager">
             <button type="button" disabled={pageNumber <= 1} onClick={() => setPageNumber((current) => current - 1)} aria-label="Page précédente">‹</button>

@@ -248,7 +248,7 @@ export function inject(): () => void {
           return `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
         });
         context.hidden = false;
-        context.innerHTML = `<span>« ${escapeHtml(consultation.text)} »</span>${options.length > 1 ? `<select class="pmd-select" data-identity-match aria-label="Identité">${options.join('')}</select>` : `<strong>${escapeHtml(caseName(consultation.projectId))}</strong>`}`;
+        context.innerHTML = `<span>« ${escapeHtml(consultation.text)} »</span>${options.length > 1 ? `<select class="pmd-select" data-identity-match aria-label="Identité">${options.join('')}</select>` : ''}`;
         context.querySelector<HTMLSelectElement>('[data-identity-match]')?.addEventListener('change', (event) => {
           focus = matches[Number((event.target as HTMLSelectElement).value)] || focus;
           render();
