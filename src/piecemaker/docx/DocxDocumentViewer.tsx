@@ -8,7 +8,6 @@ import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
 import { createComment } from '@eigenpal/docx-editor-core/prosemirror/commentOps';
 import { createCommentIdAllocator, PENDING_COMMENT_ID, seedCommentAllocator } from '@eigenpal/docx-editor-core/prosemirror/commentIdAllocator';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
-import { collectHeadings } from '@eigenpal/docx-editor-core/utils/headingCollector';
 import { ListTree, MessageSquare, PanelRight } from 'lucide-react';
 import type { EditorView } from 'prosemirror-view';
 import '@eigenpal/docx-editor-react/styles.css';
@@ -27,7 +26,6 @@ import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
 import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
-import { DocxOutlineTab } from '@/piecemaker/docx/DocxOutlineTab';
 import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
 import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
@@ -273,6 +271,25 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<DocxPanelTab>('comments');
+  const outlineShown = panelOpen && panelTab === 'outline';
+  const outlineHostRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = outlineHostRef.current;
+    const root = containerRef.current;
+    if (!outlineShown || !host || !root) return;
+    const place = () => {
+      const box = host.getBoundingClientRect();
+      root.style.setProperty('--docx-outline-top', `${box.top}px`);
+      root.style.setProperty('--docx-outline-left', `${box.left}px`);
+      root.style.setProperty('--docx-outline-width', `${box.width}px`);
+      root.style.setProperty('--docx-outline-height', `${box.height}px`);
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(host);
+    window.addEventListener('resize', place);
+    return () => { observer.disconnect(); window.removeEventListener('resize', place); };
+  }, [outlineShown]);
   const lastPickedRef = useRef('');
   const passage = useCitationPassage(file.path);
   const commentsOpenFromClickRef = useRef(false);
@@ -726,11 +743,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const panelContent = () => {
     if (!loaded) return null;
     if (panelTab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} /> : null;
-    if (panelTab === 'outline') {
-      const editor = editorRef.current?.getEditorRef();
-      const doc = editor?.getView()?.state.doc;
-      return <DocxOutlineTab headings={doc ? collectHeadings(doc) : []} onSelect={({ pmPos }) => { editor?.scrollToPosition(pmPos); editor?.setSelection(pmPos + 1); editor?.focus(); }} />;
-    }
+    if (panelTab === 'outline') return <div ref={outlineHostRef} className="h-full" />;
     if (panelTab === 'comments') return (
       <DocxCommentsTab
         comments={comments}
@@ -832,6 +845,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           author={user?.username}
           onChange={scheduleSave}
           onRenderedDomContextReady={(context) => { renderedDomContextRef.current = context; }}
+          showOutline={outlineShown}
           showOutlineButton={false}
           commentsSidebarOpen={commentsOpen}
           onCommentsSidebarOpenChange={handleCommentsSidebarOpenChange}

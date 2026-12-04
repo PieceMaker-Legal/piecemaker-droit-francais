@@ -16,7 +16,6 @@ const docxSave = vi.hoisted(() => vi.fn<() => Promise<ArrayBuffer>>());
 const editorFocus = vi.hoisted(() => vi.fn());
 const selectedText = vi.hoisted(() => ({ value: '' }));
 const scrollToCommentId = vi.hoisted(() => vi.fn());
-const scrollToPosition = vi.hoisted(() => vi.fn());
 
 vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
 
@@ -59,10 +58,6 @@ vi.mock('@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges', ()
   })),
 }));
 
-vi.mock('@eigenpal/docx-editor-core/utils/headingCollector', () => ({
-  collectHeadings: () => [{ text: 'I. Faits', level: 0, pmPos: 10 }, { text: 'A. Contrat', level: 1, pmPos: 40 }],
-}));
-
 vi.mock('@eigenpal/docx-editor-react', async () => {
   const React = await import('react');
   const emptyMarks = { marks: () => [], nodeAfter: null, nodeBefore: null };
@@ -84,6 +79,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
       {
         documentName: string;
         commentsSidebarOpen?: boolean;
+        showOutline?: boolean;
         onChange: () => void;
         onCommentsChange: (comments: { id: number; parentId?: number; content: [] }[]) => void;
         onCommentsSidebarOpenChange?: (open: boolean) => void;
@@ -111,9 +107,6 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           getView: () => view,
           getHfPmViews: () => new Map(),
           relayout: vi.fn(),
-          scrollToPosition,
-          setSelection: vi.fn(),
-          focus: vi.fn(),
         }),
       }));
       React.useEffect(() => { onRenderedDomContextReady?.(renderedDomContext); }, [onRenderedDomContextReady, renderedDomContext]);
@@ -123,6 +116,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           {props.renderLogo()}
           {props.renderTitleBarRight()}
           {props.commentsSidebarOpen && <aside aria-label="Commentaires Word" />}
+          {props.showOutline && <nav aria-label="Plan Eigenpal" />}
           <button type="button" onClick={props.onChange}>{props.documentName}</button>
           <span data-testid="identity-trigger">texte surligné</span>
           <div ref={(element) => { view.dom = element; }} data-testid="eigenpal-body-view"><span data-testid="note-trigger">note native</span></div>
@@ -463,7 +457,7 @@ test('the panel opens on the stacked comment list and a click goes to the commen
   assert.deepEqual(scrollToCommentId.mock.calls.at(-1), [2]);
 });
 
-test('the panel button closes and reopens the panel, and the outline goes to a heading', async () => {
+test('the panel button closes and reopens the panel, and the outline shows Eigenpal plan in the panel', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   const toggle = await screen.findByRole('button', { name: 'Volet' });
@@ -472,8 +466,9 @@ test('the panel button closes and reopens the panel, and the outline goes to a h
   assert.equal(screen.queryByRole('complementary', { name: 'Volet Word' }), null);
   fireEvent.click(screen.getByRole('button', { name: 'Table des matières' }));
   assert.ok(screen.getByRole('tab', { name: 'Plan', selected: true }));
-  fireEvent.click(screen.getByRole('button', { name: 'A. Contrat' }));
-  assert.deepEqual(scrollToPosition.mock.calls.at(-1), [40]);
+  assert.ok(screen.getByRole('navigation', { name: 'Plan Eigenpal' }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
+  assert.equal(screen.queryByRole('navigation', { name: 'Plan Eigenpal' }), null);
 });
 
 test('a narrow viewer opens with the panel closed so the page stays readable', async () => {

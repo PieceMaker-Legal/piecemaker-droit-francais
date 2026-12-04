@@ -12,20 +12,20 @@
   z-index: 0;
 }
 
-.piecemaker-docx-viewer:has(.docx-outline-nav) .docx-editor__scroll-container {
-  margin-left: 240px;
-}
-
 .piecemaker-docx-viewer .docx-outline-nav {
-  left: 0 !important;
-  width: 240px !important;
-  background-color: var(--doc-bg) !important;
-  border-right: 1px solid hsl(var(--border));
+  position: fixed !important;
+  top: var(--docx-outline-top) !important;
+  left: var(--docx-outline-left) !important;
+  width: var(--docx-outline-width) !important;
+  height: var(--docx-outline-height) !important;
+  bottom: auto !important;
+  padding-top: 0 !important;
+  background-color: hsl(var(--background)) !important;
   transform: none !important;
   transition: none !important;
 }
 
-.piecemaker-docx-viewer .docx-outline-nav > div:first-child > button {
+.piecemaker-docx-viewer .docx-outline-nav > div:first-child {
   display: none !important;
 }
 

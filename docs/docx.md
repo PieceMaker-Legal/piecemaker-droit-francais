@@ -91,7 +91,7 @@ l'onglet Plan. `DocxSidePanel.tsx` affiche six onglets :
 
 | Onglet | Contenu |
 | --- | --- |
-| Plan | Titres du document (`collectHeadings` d'Eigenpal) ; un clic amène au titre (`DocxOutlineTab.tsx`) |
+| Plan | Plan natif d'Eigenpal (`showOutline`), placé par CSS sur l'onglet (`docxDocumentViewer.css`) |
 | Chat | Conversation annexe du document (`DocxChatTab.tsx`) |
 | Commentaires | Fils, réponses, résolution, case « Envoyer mes commentaires à … » (`DocxCommentsTab.tsx`) |
 | Fiche | Fiche partie existante, ouverte par un clic sur un nom surligné |
