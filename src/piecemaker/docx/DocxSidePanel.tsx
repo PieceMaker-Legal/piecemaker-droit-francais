@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 export type DocxPanelTab = 'chat' | 'comments' | 'fiche' | 'sources' | 'proposals';
 
 const TABS: { id: DocxPanelTab; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
   { id: 'comments', label: 'Commentaires' },
+  { id: 'chat', label: 'Chat' },
   { id: 'fiche', label: 'Fiche' },
   { id: 'sources', label: 'Sources' },
   { id: 'proposals', label: 'Propositions' },

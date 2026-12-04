@@ -83,7 +83,9 @@ Fonctionnement :
 
 Un seul volet, à droite du document, regroupe tout. C'est le volet latéral
 natif d'Eigenpal (`agentPanel` : en-tête, fermeture, largeur réglable). Il est
-ouvert par défaut. `DocxSidePanel.tsx` y affiche cinq onglets :
+ouvert par défaut sur Commentaires : les fils sont empilés, et un clic amène à
+la ligne commentée (`scrollToCommentId`). `DocxSidePanel.tsx` affiche cinq
+onglets :
 
 | Onglet | Contenu |
 | --- | --- |

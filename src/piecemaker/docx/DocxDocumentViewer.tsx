@@ -270,7 +270,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
-  const [panelTab, setPanelTab] = useState<DocxPanelTab>('chat');
+  const [panelTab, setPanelTab] = useState<DocxPanelTab>('comments');
   const lastPickedRef = useRef('');
   const passage = useCitationPassage(file.path);
   const commentsOpenFromClickRef = useRef(false);

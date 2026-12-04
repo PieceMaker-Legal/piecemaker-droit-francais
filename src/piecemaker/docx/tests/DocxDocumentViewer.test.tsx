@@ -15,6 +15,7 @@ import { api, artifactsApi, authenticatedFetch } from '@/shared/api';
 const docxSave = vi.hoisted(() => vi.fn<() => Promise<ArrayBuffer>>());
 const editorFocus = vi.hoisted(() => vi.fn());
 const selectedText = vi.hoisted(() => ({ value: '' }));
+const scrollToCommentId = vi.hoisted(() => vi.fn());
 
 vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
 
@@ -100,6 +101,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         save: docxSave,
         getZoom: () => 1,
         getComments: () => [],
+        scrollToCommentId,
         getEditorRef: () => ({
           getView: () => view,
           getHfPmViews: () => new Map(),
@@ -315,7 +317,7 @@ test('tracked insertions are muted blue without highlight; deletions are muted r
   assert.match(css, /\.docx-tracked-change-card button[\s\S]*pointer-events:\s*auto/);
 });
 
-test('shows the number of comment threads on the closed comments button', async () => {
+test('shows the number of comment threads on the comments button, active by default', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
@@ -324,7 +326,7 @@ test('shows the number of comment threads on the closed comments button', async 
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
 
   assert.equal(commentsButton.textContent, '2');
-  assert.equal(commentsButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(commentsButton.getAttribute('aria-pressed'), 'true');
 });
 
 test('a plain click on a tracked change does not open comments; modifier click does', async () => {
@@ -439,6 +441,18 @@ test('a reply typed in the panel is saved', async () => {
   assert.ok(screen.getByText('Accord.'));
   await act(async () => { await vi.advanceTimersByTimeAsync(800); });
   assert.equal(vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT').length, 1);
+});
+
+test('the panel opens on the stacked comment list and a click goes to the commented line', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+  Element.prototype.scrollIntoView = vi.fn();
+  await screen.findByRole('tab', { name: /Commentaires/, selected: true });
+  fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
+  const threads = screen.getAllByTitle('Voir dans le document');
+  assert.equal(threads.length, 2);
+  fireEvent.click(threads[1]);
+  assert.deepEqual(scrollToCommentId.mock.calls.at(-1), [2]);
 });
 
 test('unmounting with a pending edit still saves its snapshot', async () => {
@@ -642,7 +656,8 @@ test('sends the text selected in the document to the panel chat', async () => {
   window.addEventListener('piecemaker:chat-pick', onPick);
   try {
     render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
-    await screen.findByRole('tab', { name: 'Chat', selected: true });
+    await screen.findByRole('tab', { name: /Commentaires/, selected: true });
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
     selectedText.value = 'Jean Dupont cède ses parts à Société Exemple SAS.';
     fireEvent.mouseUp(screen.getByTestId('eigenpal-body-view'));
     fireEvent.mouseUp(screen.getByTestId('eigenpal-body-view'));
