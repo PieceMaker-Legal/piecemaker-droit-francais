@@ -8,6 +8,7 @@ import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
 import { createComment } from '@eigenpal/docx-editor-core/prosemirror/commentOps';
 import { createCommentIdAllocator, PENDING_COMMENT_ID, seedCommentAllocator } from '@eigenpal/docx-editor-core/prosemirror/commentIdAllocator';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
+import { collectHeadings } from '@eigenpal/docx-editor-core/utils/headingCollector';
 import { ListTree, MessageSquare, PanelRight } from 'lucide-react';
 import type { EditorView } from 'prosemirror-view';
 import '@eigenpal/docx-editor-react/styles.css';
@@ -26,6 +27,7 @@ import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
 import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
+import { DocxOutlineTab } from '@/piecemaker/docx/DocxOutlineTab';
 import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
 import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
@@ -261,7 +263,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [loaded, setLoaded] = useState<{ buffer: ArrayBuffer; version: number; filePath: string; artifact: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [outlineOpen, setOutlineOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<Comment[]>([]);
   const commentsRef = useRef(comments);
@@ -725,6 +726,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const panelContent = () => {
     if (!loaded) return null;
     if (panelTab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} /> : null;
+    if (panelTab === 'outline') {
+      const editor = editorRef.current?.getEditorRef();
+      const doc = editor?.getView()?.state.doc;
+      return <DocxOutlineTab headings={doc ? collectHeadings(doc) : []} onSelect={({ pmPos }) => { editor?.scrollToPosition(pmPos); editor?.setSelection(pmPos + 1); editor?.focus(); }} />;
+    }
     if (panelTab === 'comments') return (
       <DocxCommentsTab
         comments={comments}
@@ -826,7 +832,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           author={user?.username}
           onChange={scheduleSave}
           onRenderedDomContextReady={(context) => { renderedDomContextRef.current = context; }}
-          showOutline={outlineOpen}
           showOutlineButton={false}
           commentsSidebarOpen={commentsOpen}
           onCommentsSidebarOpenChange={handleCommentsSidebarOpenChange}
@@ -835,7 +840,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           onCommentDelete={commentQuestions.forgetComment}
           renderLogo={() => (
             <div className="flex items-center gap-1">
-              <button type="button" onClick={() => setOutlineOpen((open) => !open)} className={panelButtonClass(outlineOpen)} aria-pressed={outlineOpen} aria-label="Table des matières" title="Table des matières"><ListTree className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setPanelOpen((open) => !open)} className={panelButtonClass(panelOpen)} aria-pressed={panelOpen} aria-label="Volet" title="Ouvrir ou fermer le volet"><PanelRight className="h-4 w-4" /></button>
+              <button type="button" onClick={() => openPanel('outline')} className={panelButtonClass(panelOpen && panelTab === 'outline')} aria-pressed={panelOpen && panelTab === 'outline'} aria-label="Table des matières" title="Table des matières"><ListTree className="h-4 w-4" /></button>
               <button type="button" onClick={() => openPanel('comments')} className={panelButtonClass(panelOpen && panelTab === 'comments')} aria-pressed={panelOpen && panelTab === 'comments'} aria-label="Commentaires" title="Commentaires"><MessageSquare className="h-4 w-4" />{commentCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">{commentCount}</span>}</button>
             </div>
           )}

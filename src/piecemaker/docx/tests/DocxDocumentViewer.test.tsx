@@ -16,6 +16,7 @@ const docxSave = vi.hoisted(() => vi.fn<() => Promise<ArrayBuffer>>());
 const editorFocus = vi.hoisted(() => vi.fn());
 const selectedText = vi.hoisted(() => ({ value: '' }));
 const scrollToCommentId = vi.hoisted(() => vi.fn());
+const scrollToPosition = vi.hoisted(() => vi.fn());
 
 vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
 
@@ -56,6 +57,10 @@ vi.mock('@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges', ()
     entries: [{ type: 'insertion', text: 'ajout', author: 'Jean', revisionId: 7, from: 1, to: 6 }],
     commentToRevision: new Map(),
   })),
+}));
+
+vi.mock('@eigenpal/docx-editor-core/utils/headingCollector', () => ({
+  collectHeadings: () => [{ text: 'I. Faits', level: 0, pmPos: 10 }, { text: 'A. Contrat', level: 1, pmPos: 40 }],
 }));
 
 vi.mock('@eigenpal/docx-editor-react', async () => {
@@ -106,6 +111,9 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           getView: () => view,
           getHfPmViews: () => new Map(),
           relayout: vi.fn(),
+          scrollToPosition,
+          setSelection: vi.fn(),
+          focus: vi.fn(),
         }),
       }));
       React.useEffect(() => { onRenderedDomContextReady?.(renderedDomContext); }, [onRenderedDomContextReady, renderedDomContext]);
@@ -453,6 +461,19 @@ test('the panel opens on the stacked comment list and a click goes to the commen
   assert.equal(threads.length, 2);
   fireEvent.click(threads[1]);
   assert.deepEqual(scrollToCommentId.mock.calls.at(-1), [2]);
+});
+
+test('the panel button closes and reopens the panel, and the outline goes to a heading', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+  const toggle = await screen.findByRole('button', { name: 'Volet' });
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  fireEvent.click(toggle);
+  assert.equal(screen.queryByRole('complementary', { name: 'Volet Word' }), null);
+  fireEvent.click(screen.getByRole('button', { name: 'Table des matières' }));
+  assert.ok(screen.getByRole('tab', { name: 'Plan', selected: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'A. Contrat' }));
+  assert.deepEqual(scrollToPosition.mock.calls.at(-1), [40]);
 });
 
 test('a narrow viewer opens with the panel closed so the page stays readable', async () => {

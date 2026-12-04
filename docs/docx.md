@@ -85,11 +85,13 @@ Un seul volet, à droite du document, regroupe tout. C'est le volet latéral
 natif d'Eigenpal (`agentPanel` : en-tête, fermeture, largeur réglable). Il est
 ouvert par défaut sur Commentaires : les fils sont empilés, et un clic amène à
 la ligne commentée (`scrollToCommentId`). Dans une visionneuse de moins de
-800 px, il s'ouvre fermé pour laisser la page lisible. `DocxSidePanel.tsx` affiche cinq
-onglets :
+800 px, il s'ouvre fermé pour laisser la page lisible. Le bouton « Volet » de la
+barre d'outils l'ouvre et le ferme. Le bouton « Table des matières » ouvre
+l'onglet Plan. `DocxSidePanel.tsx` affiche six onglets :
 
 | Onglet | Contenu |
 | --- | --- |
+| Plan | Titres du document (`collectHeadings` d'Eigenpal) ; un clic amène au titre (`DocxOutlineTab.tsx`) |
 | Chat | Conversation annexe du document (`DocxChatTab.tsx`) |
 | Commentaires | Fils, réponses, résolution, case « Envoyer mes commentaires à … » (`DocxCommentsTab.tsx`) |
 | Fiche | Fiche partie existante, ouverte par un clic sur un nom surligné |
