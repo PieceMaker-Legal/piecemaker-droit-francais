@@ -43,6 +43,7 @@ const NARROW_VIEWER_WIDTH = 800;
 const COMMENT_MARK_SELECTOR = '[data-comment-id]';
 const MARKUP_MARK_SELECTOR = `${REVISION_MARK_SELECTOR}, ${COMMENT_MARK_SELECTOR}`;
 const ADD_COMMENT_BUTTON_SELECTOR = 'button[style*="translate(-50%, -50%)"]';
+const FOOTNOTE_AREA_SELECTOR = '.layout-footnote-area';
 const SELECTION_RECT_SELECTOR = '[data-testid="selection-overlay"] > div';
 const ADD_COMMENT_BUTTON_GAP_PX = 18;
 const ADD_COMMENT_BUTTON_HALF_PX = 14;
@@ -230,12 +231,41 @@ function markPendingComment(view: EditorView, commentId: number | null) {
   return found;
 }
 
-function markCommentRange(view: EditorView, range: { from: number; to: number }, quote: string | null, commentId: number) {
+function markCommentRange(view: EditorView, range: { from: number; to: number; text: string }, commentId: number) {
   const type = view.state.schema.marks.comment;
   const { from, to } = range;
-  if (!type || to > view.state.doc.content.size || view.state.doc.textBetween(from, to, '\n').trim() !== quote) return false;
+  if (!type || to > view.state.doc.content.size || view.state.doc.textBetween(from, to, '\n').trim() !== range.text) return false;
   view.dispatch(view.state.tr.addMark(from, to, type.create({ commentId })));
   return true;
+}
+
+function footnoteSelection(container: HTMLElement) {
+  const selection = window.getSelection();
+  const quote = selection?.toString().trim();
+  const anchor = selection?.anchorNode;
+  const content = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest('.layout-footnote-content');
+  if (!selection || !quote || !content || !container.contains(content)) return null;
+  const number = Number(content.textContent?.match(/^\s*(\d+)/)?.[1]);
+  return Number.isInteger(number) ? { quote, number, rect: selection.getRangeAt(0).getBoundingClientRect() } : null;
+}
+
+function selectFootnoteText(start: { x: number; y: number }, end: { x: number; y: number }) {
+  const from = document.caretRangeFromPoint?.(start.x, start.y);
+  const to = document.caretRangeFromPoint?.(end.x, end.y);
+  if (!from || !to || window.getSelection()?.toString()) return;
+  window.getSelection()?.setBaseAndExtent(from.startContainer, from.startOffset, to.startContainer, to.startOffset);
+}
+
+function footnoteRefRange(view: EditorView, number: number) {
+  const ids: unknown[] = [];
+  let range = null as { from: number; to: number } | null;
+  view.state.doc.descendants((node, position) => {
+    const mark = node.marks.find((candidate) => candidate.type.name === 'footnoteRef' && candidate.attrs.noteType !== 'endnote');
+    if (range || !node.isText || !mark) return;
+    if (!ids.includes(mark.attrs.id)) ids.push(mark.attrs.id);
+    if (ids.length === number) range = { from: position, to: position + node.nodeSize };
+  });
+  return range;
 }
 
 const PASSAGE_TITLE_LENGTH = 60;
@@ -277,7 +307,9 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   commentsRef.current = comments;
   const commentIdsRef = useRef(createCommentIdAllocator());
   const [commentDraft, setCommentDraft] = useState<string | null>(null);
-  const commentDraftRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const commentDraftRangeRef = useRef<{ from: number; to: number; text: string } | null>(null);
+  const noteDragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [noteCommentAt, setNoteCommentAt] = useState<{ x: number; y: number } | null>(null);
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -651,6 +683,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (isSelectorTarget(event.target, FOOTNOTE_AREA_SELECTOR)) event.stopPropagation();
     markUserEditing();
     markCommentOpenGesture(event);
   };
@@ -711,10 +744,30 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const startCommentDraft = () => {
     const view = editorRef.current?.getEditorRef()?.getView();
-    const type = view?.state.schema.marks.comment;
-    if (!view || !type) return;
+    if (!view) return;
     const { from, to } = view.state.selection;
     if (from === to) return;
+    beginCommentDraft(view, from, to, view.state.doc.textBetween(from, to, '\n').trim());
+  };
+
+  const startNoteCommentDraft = () => {
+    const view = editorRef.current?.getEditorRef()?.getView();
+    const selected = containerRef.current && footnoteSelection(containerRef.current);
+    const range = view && selected && footnoteRefRange(view, selected.number);
+    setNoteCommentAt(null);
+    if (view && selected && range) beginCommentDraft(view, range.from, range.to, selected.quote);
+  };
+
+  const showNoteCommentButton = () => {
+    const container = containerRef.current;
+    const selected = container && footnoteSelection(container);
+    const origin = container?.getBoundingClientRect();
+    setNoteCommentAt(selected && origin ? { x: selected.rect.left - origin.left, y: selected.rect.top - origin.top - 32 } : null);
+  };
+
+  const beginCommentDraft = (view: EditorView, from: number, to: number, quote: string) => {
+    const type = view.state.schema.marks.comment;
+    if (!type) return;
     let existingId: number | null = null;
     view.state.doc.nodesBetween(from, to, (node) => {
       const mark = node.marks.find((candidate) => candidate.type === type && candidate.attrs.commentId !== PENDING_COMMENT_ID);
@@ -726,9 +779,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       return;
     }
     markPendingComment(view, null);
-    const quote = view.state.doc.textBetween(from, to, '\n').trim();
     view.dispatch(view.state.tr.addMark(from, to, type.create({ commentId: PENDING_COMMENT_ID })));
-    commentDraftRangeRef.current = { from, to };
+    commentDraftRangeRef.current = { from, to, text: view.state.doc.textBetween(from, to, '\n').trim() };
     setCommentDraft(quote);
     openPanel('comments');
   };
@@ -749,7 +801,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (!view) return;
     const comment = newComment(text, user?.username ?? 'Utilisateur');
     const range = commentDraftRangeRef.current;
-    if (!markPendingComment(view, comment.id) && !(range && markCommentRange(view, range, commentDraft, comment.id))) return;
+    if (!markPendingComment(view, comment.id) && !(range && markCommentRange(view, range, comment.id))) return;
     storeComment(comment);
     setCommentDraft(null);
     setFocusedCommentId(comment.id);
@@ -800,6 +852,12 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    noteDragStartRef.current = null;
+    if (isSelectorTarget(event.target, FOOTNOTE_AREA_SELECTOR)) {
+      event.stopPropagation();
+      noteDragStartRef.current = { x: event.clientX, y: event.clientY };
+      return;
+    }
     if (isSelectorTarget(event.target, ADD_COMMENT_BUTTON_SELECTOR)) {
       event.preventDefault();
       event.stopPropagation();
@@ -849,7 +907,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       onPointerOverCapture={handlePointerOver}
       onPointerMoveCapture={handlePointerMove}
       onPointerOutCapture={handlePointerOut}
-      onMouseUp={pickSelection}
+      onMouseUp={(event) => {
+        if (noteDragStartRef.current) selectFootnoteText(noteDragStartRef.current, { x: event.clientX, y: event.clientY });
+        pickSelection(event);
+        showNoteCommentButton();
+      }}
       onKeyUp={pickSelection}
     >
       {conflict && <div role="alert" className="border-b border-border px-3 py-2 text-sm">
@@ -909,6 +971,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{error ? file.path : 'Chargement…'}</div>
+      )}
+      {noteCommentAt && (
+        <button type="button" onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); startNoteCommentDraft(); }} className="absolute z-[90] rounded-md border border-border bg-background px-2 py-1 text-xs shadow-sm hover:bg-muted" style={{ left: noteCommentAt.x, top: noteCommentAt.y }}>
+          Commenter
+        </button>
       )}
       {revisionHint && (
         <div className="docx-revision-shortcut-hint" style={{ left: revisionHint.x, top: revisionHint.y }} role="tooltip">
