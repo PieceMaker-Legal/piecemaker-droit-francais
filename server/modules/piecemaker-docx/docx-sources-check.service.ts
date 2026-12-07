@@ -19,8 +19,11 @@ const LECTURE: Record<string, { statut: WorkflowStatut; raison: string }> = {
 
 type Appel = { type: 'footnote' | 'endnote'; id: number; phrase: string };
 
-function derniere(texte: string) {
-  return texte.trim().split(/(?<=[.!?;:])\s+/).at(-1) ?? '';
+const LONGUEUR_CIBLE = 160;
+
+function avantAppel(texte: string) {
+  const fin = texte.trim();
+  return fin.length <= LONGUEUR_CIBLE ? fin : fin.slice(-LONGUEUR_CIBLE).replace(/^\S*\s+/, '');
 }
 
 async function appels(file: string): Promise<Appel[]> {
@@ -36,7 +39,7 @@ async function appels(file: string): Promise<Appel[]> {
       if (element.localName !== 'footnoteReference' && element.localName !== 'endnoteReference') continue;
       const type = element.localName === 'footnoteReference' ? 'footnote' : 'endnote';
       const id = Number(element.getAttributeNS(WORD_NAMESPACE, 'id'));
-      if (!vus.has(`${type}:${id}`)) vus.set(`${type}:${id}`, { type, id, phrase: derniere(texte) });
+      if (!vus.has(`${type}:${id}`)) vus.set(`${type}:${id}`, { type, id, phrase: avantAppel(texte) });
     }
   }
   return [...vus.values()];

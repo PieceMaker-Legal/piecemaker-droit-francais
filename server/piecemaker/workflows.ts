@@ -21,10 +21,17 @@ function valide(entree: Partial<Workflow>): entree is Workflow {
     && (entree.commande === undefined || typeof entree.commande === 'string');
 }
 
-export async function lireWorkflows(fichier: string): Promise<Workflow[]> {
-  let personnels: Partial<Workflow>[] = [];
-  try { personnels = JSON.parse(await readFile(fichier, 'utf8')); } catch { personnels = []; }
-  return [...INTEGRES, ...(Array.isArray(personnels) ? personnels.filter(valide) : [])];
+export async function lireWorkflows(fichier: string): Promise<{ workflows: Workflow[]; erreur?: string }> {
+  let contenu: string;
+  try { contenu = await readFile(fichier, 'utf8'); } catch { return { workflows: INTEGRES }; }
+  try {
+    const lus: unknown = JSON.parse(contenu);
+    if (!Array.isArray(lus)) throw new Error();
+    const personnels = lus.filter(valide);
+    return { workflows: [...INTEGRES.filter((integre) => !personnels.some((entree) => entree.id === integre.id)), ...personnels] };
+  } catch {
+    return { workflows: INTEGRES, erreur: `${fichier} est illisible : seuls les workflows intégrés sont proposés.` };
+  }
 }
 
 export function argumentsPm(commande: string, valeurs: { document: string; ancre?: string }) {
@@ -36,9 +43,9 @@ export function lancerPm(script: string, args: string[], dossier: string): Promi
     execFile(process.execPath, [script, ...args, '--dossier', dossier], {
       cwd: dossier, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 600_000, maxBuffer: 16 * 1024 * 1024,
     }, (error, stdout, stderr) => {
-      if (error) return resolve({ ok: false, erreur: (stderr || error.message).trim() });
       const elements = (() => { try { return JSON.parse(stdout)?.elements; } catch { return undefined; } })();
-      resolve(Array.isArray(elements) ? { ok: true, elements } : { ok: true, texte: stdout.trim() });
+      if (Array.isArray(elements)) return resolve({ ok: true, elements });
+      resolve(error ? { ok: false, erreur: (stderr || error.message).trim() } : { ok: true, texte: stdout.trim() });
     });
   });
 }
@@ -46,12 +53,12 @@ export function lancerPm(script: string, args: string[], dossier: string): Promi
 export function createWorkflowsRouter(projects: Projects, fichier: string, pmScript: string) {
   const router = express.Router();
   router.get('/workflows', (_request, response) => {
-    void lireWorkflows(fichier).then((workflows) => response.json({ workflows }));
+    void lireWorkflows(fichier).then((lecture) => response.json(lecture));
   });
   router.post('/workflows/lancer', express.json(), (request, response) => {
     void Promise.resolve().then(async () => {
       const dossier = projects.getProjectPathById(String(request.body?.projectId ?? ''));
-      const workflow = (await lireWorkflows(fichier)).find((entree) => entree.id === request.body?.id);
+      const workflow = (await lireWorkflows(fichier)).workflows.find((entree) => entree.id === request.body?.id);
       const document = typeof request.body?.document === 'string' ? request.body.document : '';
       if (!dossier || !workflow || !document) return response.status(400).json({ ok: false, erreur: 'Dossier, workflow ou document introuvable.' });
       if (!workflow.commande) return response.json({ ok: false, erreur: 'Ce workflow n’a pas de commande pm.' });

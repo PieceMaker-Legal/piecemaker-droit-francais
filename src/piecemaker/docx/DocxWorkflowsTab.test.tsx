@@ -22,7 +22,7 @@ test('affiche le résultat coloré, centre le document au clic et confie le rest
       { statut: 'vert', titre: 'Note 1', explication: 'Pièce fictive : extrait retrouvé mot pour mot', cible: 'Jean Dupont a signé.' },
       { statut: 'rouge', titre: 'Note 2', explication: 'Aucune source liée à cette note.', cible: 'Le prix est dû.' },
     ] })));
-  const onCible = vi.fn();
+  const onCible = vi.fn(() => true);
   render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={onCible} />);
 
   fireEvent.click(await screen.findByText('Vérifier les sources'));
@@ -40,9 +40,21 @@ test('bascule vers l’IA quand la commande échoue', async () => {
   vi.mocked(authenticatedFetch)
     .mockResolvedValueOnce(new Response(JSON.stringify({ workflows: [workflow] })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ok: false, erreur: 'Document Word illisible.' })));
-  render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={vi.fn()} />);
+  render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={vi.fn(() => true)} />);
 
   fireEvent.click(await screen.findByText('Vérifier les sources'));
   await screen.findByText('Demande envoyée au chat.');
-  assert.match(vi.mocked(askOpenChat).mock.calls[0][2], /a échoué :\nDocument Word illisible\./);
+  assert.match(vi.mocked(askOpenChat).mock.calls[0][2], /`pm docx sources acte\.docx` a échoué :\nDocument Word illisible\./);
+});
+
+test('signale un passage introuvable et une liste personnelle illisible', async () => {
+  vi.mocked(authenticatedFetch)
+    .mockResolvedValueOnce(new Response(JSON.stringify({ workflows: [workflow], erreur: 'workflows.json est illisible.' })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, elements: [{ statut: 'rouge', titre: 'Note 1', explication: 'x', cible: 'Phrase disparue.' }] })));
+  render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={vi.fn(() => false)} />);
+
+  await screen.findByText('workflows.json est illisible.');
+  fireEvent.click(screen.getByText('Vérifier les sources'));
+  fireEvent.click(await screen.findByText('Note 1'));
+  await screen.findByText('Passage introuvable dans le document : relancez le workflow.');
 });

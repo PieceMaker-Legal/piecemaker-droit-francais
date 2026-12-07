@@ -11,12 +11,12 @@ Un workflow se définit par :
 
 `{document}` et `{ancre}` sont remplacés dans la commande et dans le prompt.
 
-Les workflows intégrés sont dans `server/piecemaker/workflows.ts`. Ceux de l’utilisateur sont dans `~/.piecemaker/workflows.json` (tableau des mêmes objets, avec un `id`) et servent pour tous les dossiers.
+Les workflows intégrés sont dans `server/piecemaker/workflows.ts`. Ceux de l’utilisateur sont dans `~/.piecemaker/workflows.json` (tableau des mêmes objets, avec un `id`) et servent pour tous les dossiers ; un workflow personnel remplace l’intégré de même `id`. Un fichier illisible est signalé dans l’onglet.
 
 ## Exécution
 
 1. Le serveur (`POST /api/piecemaker/workflows/lancer`) lance d’abord la commande `pm` dans le dossier.
-2. Si elle imprime `{ "elements": [{ "statut": "vert|jaune|rouge", "titre", "explication", "cible" }] }`, l’onglet affiche la liste colorée ; un clic centre le document sur `cible` (texte cherché dans le docx). Sinon l’onglet affiche le texte imprimé.
+2. Si elle imprime, même en échouant, `{ "elements": [{ "statut": "vert|jaune|rouge", "titre", "explication", "cible" }] }`, l’onglet affiche la liste colorée ; un clic centre le document sur `cible` (texte cherché dans le docx). Sinon l’onglet affiche le texte imprimé.
 3. Si la commande échoue, ou s’il n’y en a pas, l’onglet envoie le prompt au chat du dossier, avec l’erreur : l’agent règle le problème et relance la commande.
 4. S’il reste des lignes jaunes ou rouges, « Faire expliquer et corriger par l’IA » envoie le prompt et ces lignes au chat.
 
@@ -28,4 +28,4 @@ Les workflows intégrés sont dans `server/piecemaker/workflows.ts`. Ceux de l�
 - jaune : doute (extrait présent à plusieurs endroits, copie partielle, version postérieure à la date demandée) ;
 - rouge : à vérifier (aucune source liée, note modifiée depuis la liaison, source introuvable ou modifiée).
 
-La cible est la phrase qui porte l’appel de note.
+La cible est le texte du paragraphe qui précède l’appel de note (160 caractères au plus, coupés sur un mot).

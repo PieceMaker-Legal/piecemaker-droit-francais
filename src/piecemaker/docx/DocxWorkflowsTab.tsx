@@ -8,7 +8,7 @@ import { remplirWorkflow, type Workflow, type WorkflowElement, type WorkflowResu
 
 const PASTILLES = { vert: 'bg-emerald-500', jaune: 'bg-amber-400', rouge: 'bg-red-500' };
 
-type Props = { projectId: string; path: string; onCible: (texte: string) => void };
+type Props = { projectId: string; path: string; onCible: (texte: string) => boolean };
 
 export function DocxWorkflowsTab({ projectId, path, onCible }: Props) {
   const mainState = useOptionalProjectMainState();
@@ -22,7 +22,7 @@ export function DocxWorkflowsTab({ projectId, path, onCible }: Props) {
   useEffect(() => {
     void authenticatedFetch('/api/piecemaker/workflows')
       .then((response) => response.json())
-      .then((body: { workflows?: Workflow[] }) => setWorkflows(body.workflows ?? []))
+      .then((body: { workflows?: Workflow[]; erreur?: string }) => { setWorkflows(body.workflows ?? []); setAvis(body.erreur ?? ''); })
       .catch(() => setWorkflows([]));
   }, []);
 
@@ -49,7 +49,7 @@ export function DocxWorkflowsTab({ projectId, path, onCible }: Props) {
     }).then((response) => response.json()).catch(() => ({ ok: false, erreur: 'Serveur injoignable.' }));
     setEnCours(false);
     setResultat(reponse);
-    if (!reponse.ok) demanderIa(workflow, `La commande \`pm ${workflow.commande}\` a échoué :\n${reponse.erreur}`);
+    if (!reponse.ok) demanderIa(workflow, `La commande \`pm ${remplirWorkflow(workflow.commande, { document: path, ancre: workflow.ancre })}\` a échoué :\n${reponse.erreur}`);
   };
 
   const aRevoir = resultat?.ok && 'elements' in resultat ? resultat.elements.filter((element) => element.statut !== 'vert') : [];
@@ -73,7 +73,7 @@ export function DocxWorkflowsTab({ projectId, path, onCible }: Props) {
           {!resultat.elements.length && <li className="text-muted-foreground">Rien à vérifier.</li>}
           {resultat.elements.map((element, index) => (
             <li key={index}>
-              <button type="button" disabled={!element.cible} onClick={() => element.cible && onCible(element.cible)}
+              <button type="button" disabled={!element.cible} onClick={() => setAvis(element.cible && !onCible(element.cible) ? 'Passage introuvable dans le document : relancez le workflow.' : '')}
                 className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted disabled:cursor-default">
                 <span aria-label={element.statut} className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${PASTILLES[element.statut]}`} />
                 <span className="min-w-0">
