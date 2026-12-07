@@ -503,8 +503,9 @@ function ChatInterface({
         setStoredProviderModel(nextProvider, model);
       }}
       onDone={close}
+      onOpenSession={onNavigateToSession}
     />
-  ), [provider, selectedProject?.fullPath, setProvider, setStoredProviderModel, switchSessionId]);
+  ), [onNavigateToSession, provider, selectedProject?.fullPath, setProvider, setStoredProviderModel, switchSessionId]);
 
   const permissionContextValue = useMemo(() => ({
     pendingPermissionRequests,

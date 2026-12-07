@@ -15,11 +15,13 @@ type ProviderSwitchSectionProps = {
   projectPath: string | null;
   onPickForNewChat: (provider: LLMProvider, model: string) => void;
   onDone: () => void;
+  /** Opens the hand-off session where the chat lives (side pane, editor tab); defaults to the main route. */
+  onOpenSession?: (sessionId: string) => void;
 };
 
 const AGENT_PROVIDERS: LLMProvider[] = ['claude', 'codex', 'mistral'];
 
-export function ProviderSwitchSection({ provider, sessionId, projectPath, onPickForNewChat, onDone }: ProviderSwitchSectionProps) {
+export function ProviderSwitchSection({ provider, sessionId, projectPath, onPickForNewChat, onDone, onOpenSession }: ProviderSwitchSectionProps) {
   const navigate = useNavigate();
   const catalogs = useProviderCatalogs();
   const [agentSession, setAgentSession] = useState<boolean | null>(sessionId ? null : false);
@@ -55,7 +57,8 @@ export function ProviderSwitchSection({ provider, sessionId, projectPath, onPick
       } else {
         const nextSessionId = await handOffSession(sessionId, provider, entry, 'switch');
         onDone();
-        navigate(`/session/${nextSessionId}`);
+        if (onOpenSession) onOpenSession(nextSessionId);
+        else navigate(`/session/${nextSessionId}`);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

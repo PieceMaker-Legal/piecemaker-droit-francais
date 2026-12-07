@@ -38,6 +38,12 @@ export function DocxChatTab({ projectId, path }: { projectId: string; path: stri
     }
   };
 
+  // A model switch hands the conversation off to a new session: follow it here.
+  const follow = (id: string) => {
+    storeSession(projectId, path, id);
+    setSessionId(id);
+  };
+
   const forget = () => {
     storeSession(projectId, path, null);
     setSessionId(null);
@@ -50,7 +56,7 @@ export function DocxChatTab({ projectId, path }: { projectId: string; path: stri
           <span>Sélectionnez du texte : il s’ajoute à votre message.</span>
           <button type="button" onClick={forget} className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground">Nouvelle</button>
         </div>
-        <div className="min-h-0 flex-1"><SessionTab id={sessionId} /></div>
+        <div className="min-h-0 flex-1"><SessionTab id={sessionId} onNavigateToSession={follow} /></div>
       </div>
     );
   }
