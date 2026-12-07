@@ -85,6 +85,8 @@ type SessionDetails = {
   updatedAt: string | null;
   lastActivity: string | null;
   isArchived: boolean;
+  /** Set when the session is a fork: its transcript starts with a copy of the source's history. */
+  forkedFromSessionId: string | null;
   project: {
     projectId: string;
     path: string;
@@ -783,6 +785,7 @@ export const sessionsService = {
       updatedAt: session.updated_at ?? null,
       lastActivity: session.updated_at ?? session.created_at ?? null,
       isArchived: Boolean(session.isArchived),
+      forkedFromSessionId: session.forked_from_session_id ?? null,
       project: project && projectPath
         ? {
             projectId: project.project_id,

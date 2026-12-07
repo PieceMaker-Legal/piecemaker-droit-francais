@@ -4,6 +4,11 @@ import { useOptionalProjectMainState } from '@/modules/project-workspace/context
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
 import { forkSideConversation } from '@/piecemaker/chat/sideConversation';
 import { SessionTab } from '@/piecemaker/editor-tabs/SessionTab';
+import { ChatInterface } from '@/modules/chat';
+import { useProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
+import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
+import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+import { useWebSocket } from '@/shared/context/WebSocketContext';
 
 const storageKey = (projectId: string, path: string) => `piecemaker:docx-chat:${projectId}:${path}`;
 
@@ -21,6 +26,28 @@ function storeSession(projectId: string, path: string, id: string | null) {
 }
 
 const ESSAI_DEMANDE_MS = 300;
+
+/** A brand-new chat in the pane, for a dossier whose main chat has no conversation yet. */
+function NewDocxChat({ onEstablished }: { onEstablished: (id: string) => void }) {
+  const { selectedProject, openSettings } = useProjectMainState();
+  const { ws, sendMessage } = useWebSocket();
+  const { showRawParameters, showThinking, sendByCtrlEnter } = useUiPreferences();
+  return (
+    <ChatInterface
+      isActive
+      selectedProject={selectedProject}
+      selectedSession={null}
+      ws={ws}
+      sendMessage={sendMessage}
+      onFileOpen={(filePath) => { openInEditor(filePath); }}
+      onNavigateToSession={onEstablished}
+      onShowSettings={openSettings}
+      showRawParameters={showRawParameters}
+      showThinking={showThinking}
+      sendByCtrlEnter={sendByCtrlEnter}
+    />
+  );
+}
 
 export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee }: { projectId: string; path: string; demande?: string | null; onDemandeEnvoyee?: () => void }) {
   const mainState = useOptionalProjectMainState();
@@ -73,17 +100,17 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
     );
   }
 
+  if (!mainSession) {
+    return <div className="h-full min-h-0" data-chat-picks-target><NewDocxChat onEstablished={follow} /></div>;
+  }
+
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
-      {mainSession ? (
-        <>
-          <p>Discutez de ce document. La conversation reprend le contexte du chat du dossier.</p>
-          <button type="button" disabled={status === 'starting'} onClick={() => { void start(); }} className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-60">
-            {status === 'starting' ? 'Démarrage…' : 'Démarrer la conversation'}
-          </button>
-          {status === 'failed' && <p role="alert" className="text-destructive">La conversation n’a pas pu démarrer.</p>}
-        </>
-      ) : <p>Ouvrez d’abord une conversation dans le chat du dossier. Ce volet en reprend le contexte.</p>}
+      <p>Discutez de ce document. La conversation reprend le contexte du chat du dossier.</p>
+      <button type="button" disabled={status === 'starting'} onClick={() => { void start(); }} className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-60">
+        {status === 'starting' ? 'Démarrage…' : 'Démarrer la conversation'}
+      </button>
+      {status === 'failed' && <p role="alert" className="text-destructive">La conversation n’a pas pu démarrer.</p>}
     </div>
   );
 }

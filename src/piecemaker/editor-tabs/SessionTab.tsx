@@ -33,7 +33,8 @@ async function loadSession(id: string): Promise<SideConversation | null> {
       __provider: details.provider,
       __projectId: details.project?.projectId,
     },
-    historyEnd: Date.parse(details.createdAt) + FORK_COPY_MARGIN_MS,
+    // Only a fork starts with a copy of another session's history to hide.
+    historyEnd: details.forkedFromSessionId ? Date.parse(details.createdAt) + FORK_COPY_MARGIN_MS : 0,
   };
 }
 

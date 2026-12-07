@@ -30,7 +30,7 @@ async function setup(t: test.TestContext, messages: NormalizedMessage[]) {
   const sessions: Dependencies['sessions'] = {
     fetchHistory: async () => ({ messages, total: messages.length, hasMore: false, offset: 0, limit: null }),
     getSessionDetailsById: () => ({
-      sessionId: 'session', provider: 'claude', summary: '', createdAt: null, updatedAt: null, lastActivity: null, isArchived: false,
+      sessionId: 'session', provider: 'claude', summary: '', createdAt: null, updatedAt: null, lastActivity: null, isArchived: false, forkedFromSessionId: null,
       project: { projectId: 'project', path: cwd, fullPath: cwd, displayName: 'Dossier', isArchived: false, isStarred: false },
     }),
   };

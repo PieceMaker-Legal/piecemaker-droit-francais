@@ -42,7 +42,7 @@ async function harness(t: test.TestContext, provider: Provider, messages: Normal
   const sessions: Dependencies['sessions'] = {
     fetchHistory: async () => ({ messages, total: messages.length, hasMore: false, offset: 0, limit: null }),
     getSessionDetailsById: () => ({
-      sessionId: 'session', provider, summary: '', createdAt: null, updatedAt: null, lastActivity: null, isArchived: false,
+      sessionId: 'session', provider, summary: '', createdAt: null, updatedAt: null, lastActivity: null, isArchived: false, forkedFromSessionId: null,
       project: { projectId: 'project', path: cwd, fullPath: cwd, displayName: 'Dossier Exemple', isArchived: false, isStarred: false },
     }),
   };
