@@ -1,18 +1,14 @@
 import { useEffect, useState } from 'react';
 
-import { useOptionalProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
-import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
 import { authenticatedFetch } from '@/shared/api';
 
 import { remplirWorkflow, type Workflow, type WorkflowElement, type WorkflowResultat } from '../../../shared/piecemaker/workflows';
 
 const PASTILLES = { vert: 'bg-emerald-500', jaune: 'bg-amber-400', rouge: 'bg-red-500' };
 
-type Props = { projectId: string; path: string; onCible: (texte: string) => boolean };
+type Props = { projectId: string; path: string; onCible: (texte: string) => boolean; onDemanderIa: (prompt: string) => void };
 
-export function DocxWorkflowsTab({ projectId, path, onCible }: Props) {
-  const mainState = useOptionalProjectMainState();
-  const sessionId = mainState?.selectedSession?.__projectId === projectId ? mainState.selectedSession.id : null;
+export function DocxWorkflowsTab({ projectId, path, onCible, onDemanderIa }: Props) {
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [actif, setActif] = useState<Workflow | null>(null);
   const [resultat, setResultat] = useState<WorkflowResultat | null>(null);
@@ -27,10 +23,7 @@ export function DocxWorkflowsTab({ projectId, path, onCible }: Props) {
   }, []);
 
   const demanderIa = (workflow: Workflow, complement = '') => {
-    const prompt = [remplirWorkflow(workflow.prompt, { document: path, ancre: workflow.ancre }), complement].filter(Boolean).join('\n\n');
-    setAvis(askOpenChat(projectId, sessionId, prompt)
-      ? 'Demande envoyée au chat.'
-      : 'Le chat n’a pas reçu la demande : ouvrez-le, ou attendez la fin du travail en cours.');
+    onDemanderIa([remplirWorkflow(workflow.prompt, { document: path, ancre: workflow.ancre }), complement].filter(Boolean).join('\n\n'));
   };
 
   const lancer = async (workflow: Workflow) => {

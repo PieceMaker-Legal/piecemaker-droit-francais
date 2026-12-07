@@ -315,6 +315,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<DocxPanelTab>('comments');
+  const [demandeChat, setDemandeChat] = useState<string | null>(null);
   const outlineShown = panelOpen && panelTab === 'outline';
   const outlineHostRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -823,7 +824,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const panelContent = () => {
     if (!loaded) return null;
-    if (panelTab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} /> : null;
+    if (panelTab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} demande={demandeChat} onDemandeEnvoyee={() => setDemandeChat(null)} /> : null;
     if (panelTab === 'outline') return <div ref={outlineHostRef} className="h-full" />;
     if (panelTab === 'comments') return (
       <DocxCommentsTab
@@ -846,7 +847,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       ? <IdentityTab mode="open" text={currentIdentityTarget.text} consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }} onClose={closeSidePanel} />
       : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un nom surligné dans le document pour afficher sa fiche.</p>;
     if (panelTab === 'workflows') return projectId
-      ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={(texte) => highlightCitationInDocx(pagedEditorViews(editorRef.current?.getEditorRef() ?? null), texte)} />
+      ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={(texte) => highlightCitationInDocx(pagedEditorViews(editorRef.current?.getEditorRef() ?? null), texte)} onDemanderIa={(prompt) => { setDemandeChat(prompt); openPanel('chat'); }} />
       : null;
     if (panelTab === 'sources') return projectId && currentIdentityTarget?.kind === 'note'
       ? <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />

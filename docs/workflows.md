@@ -17,8 +17,8 @@ Les workflows intégrés sont dans `server/piecemaker/workflows.ts`. Ceux de l�
 
 1. Le serveur (`POST /api/piecemaker/workflows/lancer`) lance d’abord la commande `pm` dans le dossier.
 2. Si elle imprime, même en échouant, `{ "elements": [{ "statut": "vert|jaune|rouge", "titre", "explication", "cible" }] }`, l’onglet affiche la liste colorée ; un clic centre le document sur `cible` (texte cherché dans le docx). Sinon l’onglet affiche le texte imprimé.
-3. Si la commande échoue, ou s’il n’y en a pas, l’onglet envoie le prompt au chat du dossier, avec l’erreur : l’agent règle le problème et relance la commande.
-4. S’il reste des lignes jaunes ou rouges, « Faire expliquer et corriger par l’IA » envoie le prompt et ces lignes au chat.
+3. Si la commande échoue, ou s’il n’y en a pas, le prompt part avec l’erreur dans l’onglet Chat du volet (`DocxChatTab`), qui démarre sa conversation au besoin et envoie la demande dès qu’elle est libre : l’agent règle le problème et relance la commande.
+4. S’il reste des lignes jaunes ou rouges, « Faire expliquer et corriger par l’IA » envoie le prompt et ces lignes au même chat.
 
 ## Vérifier les sources
 
