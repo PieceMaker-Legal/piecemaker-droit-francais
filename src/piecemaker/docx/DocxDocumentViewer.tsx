@@ -37,6 +37,9 @@ const VERSION_POLL_MS = 1000;
 const MISSING_FILE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 800;
 const MIN_FIT_ZOOM = 0.6;
+const SAVE_RETRY_MS = 3000;
+const networkFailure = (error: unknown) => error instanceof TypeError && /Load failed|Failed to fetch|NetworkError/.test(error.message);
+const shownError = (error: unknown) => networkFailure(error) ? null : String(error);
 const MAX_FIT_ZOOM = 1;
 const REVISION_MARK_SELECTOR = '.docx-insertion, .docx-deletion, [data-revision-id]';
 const NARROW_VIEWER_WIDTH = 800;
@@ -404,7 +407,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     load().catch((loadError: unknown) => {
       if (epoch !== documentEpochRef.current) return;
       if (missing(loadError)) return;
-      setError(String(loadError));
+      setError(shownError(loadError));
     });
     const poll = window.setInterval(() => {
       if (savingRef.current) return;
@@ -467,7 +470,9 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         setError(null);
         return true;
       } catch (saveError) {
-        if (epoch === documentEpochRef.current) setError(String(saveError));
+        if (epoch !== documentEpochRef.current) return false;
+        setError(shownError(saveError));
+        if (networkFailure(saveError)) saveTimerRef.current = window.setTimeout(() => { void save(); }, SAVE_RETRY_MS);
         return false;
       }
     });
@@ -547,7 +552,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const reloadExternal = async () => {
     if (!window.confirm('Abandonner vos modifications locales et recharger le document du disque ?')) return;
-    try { await savePromiseRef.current; await load(true); } catch (loadError) { setError(String(loadError)); }
+    try { await savePromiseRef.current; await load(true); } catch (loadError) { setError(shownError(loadError)); }
   };
 
   const overwriteExternal = async () => {
@@ -555,7 +560,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     try {
       versionRef.current = (await fetchVersion()).version;
       await save();
-    } catch (saveError) { setError(String(saveError)); }
+    } catch (saveError) { setError(shownError(saveError)); }
   };
 
   const loadedPath = loaded?.filePath;

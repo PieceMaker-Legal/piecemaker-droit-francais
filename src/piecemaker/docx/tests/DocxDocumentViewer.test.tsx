@@ -771,3 +771,24 @@ test('a new comment is still created when reloading the document removed its dra
     selectedText.value = '';
   }
 });
+
+test('a network failure while saving shows no error and retries the save', async () => {
+  vi.useFakeTimers();
+  let offline = true;
+  vi.mocked(api.readFileBlob).mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } as Response);
+  vi.mocked(authenticatedFetch).mockImplementation(async (_url, options) => {
+    if (options?.method === 'PUT' && offline) throw new TypeError('Load failed');
+    return new Response(JSON.stringify({ version: 1 }), { status: 200 });
+  });
+  render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  const editor = screen.getByRole('button', { name: 'sample.docx' });
+  fireEvent.pointerDown(editor);
+  fireEvent.click(editor);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  assert.equal(screen.queryByText(/Load failed/), null);
+  offline = false;
+  await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
+  const puts = vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT');
+  assert.equal(puts.length, 2);
+});
