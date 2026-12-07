@@ -21,7 +21,6 @@ import { clearDocxCitationHighlight, highlightCitationInDocx } from '@/piecemake
 import { api, authenticatedFetch, identityTerms } from '@/shared/api';
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
-import { DocxReviewPanel } from '@/modules/docx-review';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
 import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
@@ -29,6 +28,7 @@ import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
 import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
 import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
+import { DocxProposalsTab } from '@/piecemaker/docx/DocxProposalsTab';
 import { DocxWorkflowsTab } from '@/piecemaker/docx/DocxWorkflowsTab';
 import type { CodeEditorFile } from '@/shared/types';
 
@@ -800,8 +800,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         onCreate={createDraftComment}
         onCancelDraft={cancelCommentDraft}
         focusedId={focusedCommentId}
-        trackedChanges={trackedChanges}
-        onResolveTrackedChange={resolveTrackedChange}
       />
     );
     if (panelTab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
@@ -813,8 +811,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (panelTab === 'sources') return projectId && currentIdentityTarget?.kind === 'note'
       ? <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />
       : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un appel de note dans le document pour afficher ses sources.</p>;
-    return projectId ? <DocxReviewPanel key={`${projectId}:${loaded.filePath}`} projectId={projectId} path={loaded.filePath} beforeChange={flush} onChanged={() => load()}
-      onView={(edit) => { const id = edit.ins_w_id ?? edit.del_w_id; if (id) editorRef.current?.getEditorRef()?.scrollToChangeId(Number(id)); }} /> : null;
+    return <DocxProposalsTab trackedChanges={trackedChanges} editorRef={editorRef} onResolve={resolveTrackedChange} />;
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {

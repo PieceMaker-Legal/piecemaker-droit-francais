@@ -17,6 +17,7 @@ const editorFocus = vi.hoisted(() => vi.fn());
 const selectedText = vi.hoisted(() => ({ value: '' }));
 const selectedCommentId = vi.hoisted(() => ({ value: null as number | null }));
 const scrollToCommentId = vi.hoisted(() => vi.fn());
+const scrollToChangeId = vi.hoisted(() => vi.fn());
 
 vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
 
@@ -24,7 +25,6 @@ vi.mock('@/shared/api', () => ({
   api: { readFileBlob: vi.fn() },
   artifactsApi: { creator: vi.fn(), detail: vi.fn() },
   authenticatedFetch: vi.fn(),
-  docxReviewRequest: vi.fn(async () => ({ versions: [], annotations: [] })),
   identityTerms: vi.fn(async () => []),
 }));
 
@@ -115,6 +115,8 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           getView: () => view,
           getHfPmViews: () => new Map(),
           relayout: vi.fn(),
+          scrollToChangeId,
+          highlightRange: vi.fn(),
         }),
       }));
       React.useEffect(() => { onRenderedDomContextReady?.(renderedDomContext); }, [onRenderedDomContextReady, renderedDomContext]);
@@ -160,6 +162,7 @@ beforeEach(() => {
     commentToRevision: new Map(),
   });
   vi.mocked(documentTargetFromEvent).mockReturnValue(undefined);
+  scrollToChangeId.mockImplementation(() => true);
 });
 
 afterEach(() => {
@@ -385,9 +388,10 @@ test('accepting a tracked change applies the revision and saves', async () => {
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'note.docx' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Propositions' }));
 
   vi.useFakeTimers();
-  fireEvent.click(screen.getByRole('button', { name: 'Accepter' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
 
   const acceptedIds = vi.mocked(acceptChangeById).mock.calls.map(([id]) => id);
   assert.ok(acceptedIds.includes(7));
@@ -403,6 +407,7 @@ test('rejecting a tracked change applies the revision', async () => {
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'note.docx' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Propositions' }));
 
   fireEvent.click(screen.getByRole('button', { name: 'Refuser' }));
 
@@ -410,21 +415,35 @@ test('rejecting a tracked change applies the revision', async () => {
   assert.ok(rejectedIds.includes(7));
 });
 
-for (const action of ['Accepter', 'Refuser']) {
+for (const action of ['Valider', 'Refuser']) {
   test(`${action} targets only the chosen revision when another mark is nearby`, async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async () => new Response(JSON.stringify({ version: 1 }), { status: 200 }));
     const view = render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
     await screen.findByRole('button', { name: 'sample.docx' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Propositions' }));
     const other = document.createElement('span');
     other.setAttribute('data-revision-id', '99');
     view.container.firstElementChild!.appendChild(other);
     fireEvent.click(screen.getByRole('button', { name: action }));
-    const command = action === 'Accepter' ? acceptChangeById : rejectChangeById;
+    const command = action === 'Valider' ? acceptChangeById : rejectChangeById;
     const ids = vi.mocked(command).mock.calls.map(([id]) => String(id));
     assert.ok(ids.includes('7'));
     assert.ok(!ids.includes('99'));
   });
 }
+
+test('a proposal card click centers the tracked change and Valider accepts it', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+  await screen.findByRole('button', { name: 'sample.docx' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Propositions' }));
+
+  fireEvent.click(screen.getByTitle('Voir dans le document'));
+  assert.deepEqual(scrollToChangeId.mock.calls.at(-1), [7]);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
+  assert.ok(vi.mocked(acceptChangeById).mock.calls.map(([id]) => id).includes(7));
+});
 
 test('closing before the debounce saves before closing the document', async () => {
   vi.mocked(authenticatedFetch).mockImplementation(async () => new Response(JSON.stringify({ version: 1 }), { status: 200 }));

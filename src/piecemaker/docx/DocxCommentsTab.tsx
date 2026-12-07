@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getCommentText } from '@eigenpal/docx-editor-core/utils/comments';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
-import type { TrackedChangeEntry } from '@eigenpal/docx-editor-core/utils/comments';
 
 import { CommentAuthor } from '@/piecemaker/docx/CommentAuthorLogo';
 import { CommentMarkdown } from '@/piecemaker/docx/CommentMarkdown';
@@ -21,16 +20,7 @@ type DocxCommentsTabProps = {
   onCreate: (text: string) => void;
   onCancelDraft: () => void;
   focusedId: number | null;
-  trackedChanges: TrackedChangeEntry[];
-  onResolveTrackedChange: (entry: TrackedChangeEntry, action: 'accept' | 'reject') => void;
 };
-
-function trackedChangeLabel(entry: TrackedChangeEntry) {
-  if (entry.type === 'insertion') return `Ajouté « ${entry.text} »`;
-  if (entry.type === 'deletion') return `Supprimé « ${entry.text} »`;
-  if (entry.type === 'replacement') return `Remplacé « ${entry.deletedText ?? ''} » par « ${entry.text} »`;
-  return `Mise en forme modifiée « ${entry.text.slice(0, 80)} »`;
-}
 
 function NewComment({ quote, onCreate, onCancel }: { quote: string; onCreate: (text: string) => void; onCancel: () => void }) {
   const [text, setText] = useState('');
@@ -84,7 +74,7 @@ function Reply({ parent, onReply }: { parent: Comment; onReply: (parent: Comment
   );
 }
 
-export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, trackedChanges, onResolveTrackedChange }: DocxCommentsTabProps) {
+export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId }: DocxCommentsTabProps) {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusedId !== null) listRef.current?.querySelector(`[data-docx-comment="${focusedId}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -100,17 +90,7 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
       )}
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {draftQuote !== null && <NewComment key={draftQuote} quote={draftQuote} onCreate={onCreate} onCancel={onCancelDraft} />}
-        {trackedChanges.map((entry) => (
-          <article key={`${entry.revisionId}:${entry.from}`} aria-label="Modification suivie" className="rounded-lg border border-border p-2.5 text-sm">
-            <CommentAuthor author={entry.author || 'Inconnu'} />
-            <p className="line-clamp-3">{trackedChangeLabel(entry)}</p>
-            <div className="mt-1.5 flex gap-3 text-xs text-muted-foreground">
-              <button type="button" onClick={() => onResolveTrackedChange(entry, 'accept')} className="hover:text-foreground">Accepter</button>
-              <button type="button" onClick={() => onResolveTrackedChange(entry, 'reject')} className="hover:text-foreground">Refuser</button>
-            </div>
-          </article>
-        ))}
-        {threads.length === 0 && trackedChanges.length === 0 && draftQuote === null && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
+        {threads.length === 0 && draftQuote === null && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
         {threads.map((thread) => {
           const replies = comments.filter((comment) => comment.parentId === thread.id);
           const pending = questions.filter((question) => question.commentId === thread.id);
