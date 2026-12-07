@@ -33,39 +33,13 @@
   padding-left: 16px !important;
 }
 
-.piecemaker-docx-viewer .docx-unified-sidebar {
-  left: auto !important;
-  right: 0;
-  width: 240px !important;
-  z-index: 80 !important;
-  pointer-events: auto !important;
-}
-
-.piecemaker-docx-viewer div:has(> .docx-unified-sidebar) {
-  width: 240px !important;
-  margin-left: auto;
-  pointer-events: none !important;
-}
-
-.piecemaker-docx-viewer .docx-tracked-change-card,
-.piecemaker-docx-viewer .docx-tracked-change-card button {
-  pointer-events: auto !important;
-  position: relative;
-  z-index: 81;
-}
-
-.piecemaker-docx-viewer:has(.docx-unified-sidebar) div[style*="translateX(-176px)"] {
-  translate: 52px 0;
-}
-
-.piecemaker-docx-viewer .docx-unified-sidebar .docx-comment-card,
+.piecemaker-docx-viewer .docx-unified-sidebar,
 .piecemaker-docx-viewer .docx-comment-margin-markers {
   display: none !important;
 }
 
-.piecemaker-docx-viewer .docx-unified-sidebar textarea {
-  background-color: var(--doc-surface) !important;
-  color: var(--doc-text, inherit) !important;
+.piecemaker-docx-viewer:has(.docx-unified-sidebar) div[style*="translateX(-176px)"] {
+  translate: 176px 0;
 }
 
 .piecemaker-docx-viewer .docx-comment-markdown > * + * {

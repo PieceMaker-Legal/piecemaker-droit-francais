@@ -35,7 +35,6 @@ const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordproces
 const VERSION_POLL_MS = 1000;
 const MISSING_FILE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 800;
-const COMMENTS_SIDEBAR_RESERVED_PX = 248;
 const MIN_FIT_ZOOM = 0.6;
 const MAX_FIT_ZOOM = 1;
 const REVISION_MARK_SELECTOR = '.docx-insertion, .docx-deletion, [data-revision-id]';
@@ -85,16 +84,6 @@ function addRevisionId(raw: unknown, into: Set<number | string>) {
   }
 }
 
-function trackedChangeActionFromButton(button: HTMLElement, card: Element) {
-  const title = button.getAttribute('title') ?? '';
-  if (/^(Accepter|Accept)$/i.test(title)) return 'accept' as const;
-  if (/^(Refuser|Reject)$/i.test(title)) return 'reject' as const;
-  const index = [...card.querySelectorAll<HTMLElement>('button')].indexOf(button);
-  if (index === 0) return 'accept' as const;
-  if (index === 1) return 'reject' as const;
-  return null;
-}
-
 function pagedEditorViews(editor: PagedEditorHandle | null): EditorView[] {
   if (!editor) return [];
   const views: EditorView[] = [];
@@ -113,26 +102,6 @@ function collectEntryTargets(entry: TrackedChangeEntry, ids: Set<number | string
   addRevisionId(entry.insertionRevisionId, ids);
   for (const id of entry.coalescedRevisionIds ?? []) addRevisionId(id, ids);
   if (entry.to > entry.from) ranges.push({ from: entry.from, to: entry.to });
-}
-
-function quotedCardSnippets(card: Element) {
-  return [...card.querySelectorAll('span')]
-    .map((element) => (element.textContent ?? '').replace(/^["«]|["»]$/g, '').trim())
-    .filter(Boolean);
-}
-
-function matchTrackedChangeEntry(card: Element, container: HTMLElement, entries: TrackedChangeEntry[]) {
-  if (entries.length === 1) return entries[0];
-  const cards = [...container.querySelectorAll('.docx-tracked-change-card')];
-  const index = cards.indexOf(card);
-  if (index >= 0 && index < entries.length) return entries[index];
-  const snippets = quotedCardSnippets(card);
-  const haystack = card.textContent ?? '';
-  const matches = entries.filter((entry) => {
-    const parts = [entry.text, entry.deletedText].filter((part): part is string => Boolean(part));
-    return parts.some((part) => haystack.includes(part) || snippets.some((snippet) => part.includes(snippet) || snippet.includes(part)));
-  });
-  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function applyTrackedChangeCommand(views: EditorView[], action: 'accept' | 'reject', ids: Set<number | string>, ranges: TrackedChangeRange[]) {
@@ -164,8 +133,7 @@ function fitPageWidth(container: HTMLElement, editor: DocxEditorRef | null, last
   const scroller = container.querySelector<HTMLElement>('.docx-editor__scroll-container');
   const page = container.querySelector<HTMLElement>('.layout-page');
   if (!editor || !scroller || !page) return;
-  const reserved = container.querySelector('.docx-unified-sidebar') ? COMMENTS_SIDEBAR_RESERVED_PX : 0;
-  const availableWidth = scroller.clientWidth - reserved;
+  const availableWidth = scroller.clientWidth;
   const layout = `${availableWidth}:${page.offsetWidth}`;
   if (availableWidth <= 0 || layout === lastLayout.current) return;
   lastLayout.current = layout;
@@ -310,6 +278,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const commentDraftRangeRef = useRef<{ from: number; to: number; text: string } | null>(null);
   const noteDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const [noteCommentAt, setNoteCommentAt] = useState<{ x: number; y: number } | null>(null);
+  const [trackedChanges, setTrackedChanges] = useState<TrackedChangeEntry[]>([]);
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -633,38 +602,23 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     };
   }, [loaded, passage?.nonce, passage?.quote]);
 
-  const applyTrackedChangeButton = useCallback((event: MouseEvent) => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const button = target.closest<HTMLButtonElement>('button');
-    const card = button?.closest('.docx-tracked-change-card');
-    if (!button || !card) return;
-    const action = trackedChangeActionFromButton(button, card);
-    if (!action) return;
+  const refreshTrackedChanges = (view = editorRef.current?.getEditorRef()?.getView()) => {
+    setTrackedChanges(view ? extractTrackedChanges(view.state).entries : []);
+  };
+
+  const resolveTrackedChange = (entry: TrackedChangeEntry, action: 'accept' | 'reject') => {
     const editor = editorRef.current?.getEditorRef() ?? null;
-    const views = pagedEditorViews(editor);
-    if (views.length === 0) return;
-    const container = event.currentTarget as HTMLElement;
+    const view = editor?.getView();
+    if (!view) return;
     const ids = new Set<number | string>();
     const ranges: TrackedChangeRange[] = [];
-    const targets = views.flatMap((view) => extractTrackedChanges(view.state).entries.map((entry) => ({ view, entry })));
-    const entry = matchTrackedChangeEntry(card, container, targets.map((target) => target.entry));
-    const owner = targets.find((target) => target.entry === entry);
-    if (!entry || !owner) return;
     collectEntryTargets(entry, ids, ranges);
-    if (!applyTrackedChangeCommand([owner.view], action, ids, ranges)) return;
+    if (!applyTrackedChangeCommand([view], action, ids, ranges)) return;
     userEditingRef.current = true;
     editor?.relayout();
     scheduleSave();
-  }, [scheduleSave]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container || !loaded) return undefined;
-    const onClick = (event: MouseEvent) => applyTrackedChangeButton(event);
-    container.addEventListener('click', onClick, true);
-    return () => container.removeEventListener('click', onClick, true);
-  }, [applyTrackedChangeButton, loaded]);
+    refreshTrackedChanges(view);
+  };
 
   const markUserEditing = () => { userEditingRef.current = true; };
 
@@ -839,6 +793,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         onCreate={createDraftComment}
         onCancelDraft={cancelCommentDraft}
         focusedId={focusedCommentId}
+        trackedChanges={trackedChanges}
+        onResolveTrackedChange={resolveTrackedChange}
       />
     );
     if (panelTab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
@@ -933,7 +889,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           colorMode={isDarkMode ? 'dark' : 'light'}
           i18n={fr}
           author={user?.username}
-          onChange={scheduleSave}
+          onChange={() => { scheduleSave(); refreshTrackedChanges(); }}
+          onEditorViewReady={refreshTrackedChanges}
           onRenderedDomContextReady={(context) => { renderedDomContextRef.current = context; }}
           showOutline={outlineShown}
           showOutlineButton={false}

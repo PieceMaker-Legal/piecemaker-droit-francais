@@ -88,6 +88,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         commentsSidebarOpen?: boolean;
         showOutline?: boolean;
         onChange: () => void;
+        onEditorViewReady?: (view: unknown) => void;
         onCommentsChange: (comments: { id: number; parentId?: number; content: [] }[]) => void;
         onCommentsSidebarOpenChange?: (open: boolean) => void;
         renderLogo: () => React.ReactNode;
@@ -117,6 +118,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         }),
       }));
       React.useEffect(() => { onRenderedDomContextReady?.(renderedDomContext); }, [onRenderedDomContextReady, renderedDomContext]);
+      React.useEffect(() => { props.onEditorViewReady?.(view); }, []);
       return (
         <>
           <section data-testid="docx-editor">
@@ -138,11 +140,6 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
           >
             ajout
           </span>
-          <div className="docx-tracked-change-card">
-            <button type="button" title="Accepter">valider</button>
-            <button type="button" title="Refuser">croix</button>
-            <span>"ajout"</span>
-          </div>
           </section>
           {props.agentPanel?.open && <aside aria-label="Volet Word">{props.agentPanel.render({ close: () => undefined })}</aside>}
         </>
@@ -322,8 +319,7 @@ test('tracked insertions are muted blue without highlight; deletions are muted r
   assert.match(css, /\.docx-deletion[\s\S]*color:\s*var\(--docx-revision-del\)/);
   assert.match(css, /\.docx-deletion[\s\S]*background-color:\s*transparent/);
   assert.match(css, /\.docx-deletion[\s\S]*text-decoration:\s*line-through/);
-  assert.match(css, /\.docx-unified-sidebar[\s\S]*z-index:\s*80/);
-  assert.match(css, /\.docx-tracked-change-card button[\s\S]*pointer-events:\s*auto/);
+  assert.match(css, /\.docx-unified-sidebar[\s\S]*display:\s*none/);
 });
 
 test('shows the number of comment threads on the comments button, active by default', async () => {
@@ -386,7 +382,7 @@ test('accepting a tracked change applies the revision and saves', async () => {
   await screen.findByRole('button', { name: 'note.docx' });
 
   vi.useFakeTimers();
-  fireEvent.click(screen.getByRole('button', { name: 'valider' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Accepter' }));
 
   const acceptedIds = vi.mocked(acceptChangeById).mock.calls.map(([id]) => id);
   assert.ok(acceptedIds.includes(7));
@@ -403,13 +399,13 @@ test('rejecting a tracked change applies the revision', async () => {
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'note.docx' });
 
-  fireEvent.click(screen.getByRole('button', { name: 'croix' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refuser' }));
 
   const rejectedIds = vi.mocked(rejectChangeById).mock.calls.map(([id]) => id);
   assert.ok(rejectedIds.includes(7));
 });
 
-for (const action of ['valider', 'croix']) {
+for (const action of ['Accepter', 'Refuser']) {
   test(`${action} targets only the chosen revision when another mark is nearby`, async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async () => new Response(JSON.stringify({ version: 1 }), { status: 200 }));
     const view = render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
@@ -418,7 +414,7 @@ for (const action of ['valider', 'croix']) {
     other.setAttribute('data-revision-id', '99');
     view.container.firstElementChild!.appendChild(other);
     fireEvent.click(screen.getByRole('button', { name: action }));
-    const command = action === 'valider' ? acceptChangeById : rejectChangeById;
+    const command = action === 'Accepter' ? acceptChangeById : rejectChangeById;
     const ids = vi.mocked(command).mock.calls.map(([id]) => String(id));
     assert.ok(ids.includes('7'));
     assert.ok(!ids.includes('99'));
