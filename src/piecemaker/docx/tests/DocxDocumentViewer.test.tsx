@@ -322,6 +322,11 @@ test('tracked insertions are muted blue without highlight; deletions are muted r
   assert.match(css, /\.docx-unified-sidebar[\s\S]*display:\s*none/);
 });
 
+test('keeps paragraph borders inside their paginated fragment', () => {
+  const css = readFileSync('src/piecemaker/docx/docxDocumentViewer.css', 'utf8');
+  assert.match(css, /\.paged-editor__pages \.layout-paragraph-border\s*\{\s*top:\s*0 !important;\s*bottom:\s*0 !important;/);
+});
+
 test('shows the number of comment threads on the comments button, active by default', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
 

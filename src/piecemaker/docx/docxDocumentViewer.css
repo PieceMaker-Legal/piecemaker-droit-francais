@@ -12,6 +12,11 @@
   z-index: 0;
 }
 
+.piecemaker-docx-viewer .paged-editor__pages .layout-paragraph-border {
+  top: 0 !important;
+  bottom: 0 !important;
+}
+
 .piecemaker-docx-viewer .docx-outline-nav {
   position: fixed !important;
   top: var(--docx-outline-top) !important;
