@@ -141,7 +141,7 @@ test('un répertoire à la place d’un lien provider est remplacé', () => {
 test('un dossier inexistant est journalisé sans lever d’erreur', (context) => {
   const warn = context.mock.method(console, 'warn', () => undefined);
   declareBundledSkills(path.join(temporaryFolder(), 'absent'));
-  assert.equal(warn.mock.callCount(), 7);
+  assert.equal(warn.mock.callCount(), 8);
 });
 
 test('un dossier en lecture seule ou un skill personnel ne sont pas journalisés à chaque démarrage', (context) => {

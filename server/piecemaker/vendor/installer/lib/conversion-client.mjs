@@ -198,6 +198,18 @@ export async function linkDocxNote(body) {
   return response.resultat;
 }
 
+export async function checkDocxSources(body) {
+  await adoptRunningServerPort();
+  const response = await requestJson({ method: 'POST', path: `${LOCAL_BASE}/docx-sources`, body, timeout: 300_000 });
+  return response.elements;
+}
+
+export async function runWorkflows(body) {
+  await adoptRunningServerPort();
+  const response = await requestJson({ method: 'POST', path: `${LOCAL_BASE}/workflows`, body, timeout: 600_000 });
+  return response.resultat;
+}
+
 export async function sessionDossier(session) {
   await adoptRunningServerPort();
   const response = await requestJson({ method: 'GET', path: `${LOCAL_BASE}/session-dossier?${new URLSearchParams({ session })}`, timeout: 5_000 });

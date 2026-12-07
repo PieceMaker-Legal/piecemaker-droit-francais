@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useOptionalProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
+import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
 import { forkSideConversation } from '@/piecemaker/chat/sideConversation';
 import { SessionTab } from '@/piecemaker/editor-tabs/SessionTab';
 
@@ -19,7 +20,9 @@ function storeSession(projectId: string, path: string, id: string | null) {
   }
 }
 
-export function DocxChatTab({ projectId, path }: { projectId: string; path: string }) {
+const ESSAI_DEMANDE_MS = 300;
+
+export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee }: { projectId: string; path: string; demande?: string | null; onDemandeEnvoyee?: () => void }) {
   const mainState = useOptionalProjectMainState();
   const mainSession = mainState?.selectedSession?.__projectId === projectId ? mainState.selectedSession.id : null;
   const [sessionId, setSessionId] = useState(() => storedSession(projectId, path));
@@ -37,6 +40,15 @@ export function DocxChatTab({ projectId, path }: { projectId: string; path: stri
       setStatus('failed');
     }
   };
+
+  useEffect(() => {
+    if (demande && !sessionId && status === 'idle') void start();
+    if (!demande || !sessionId) return undefined;
+    const timer = window.setInterval(() => {
+      if (askOpenChat(projectId, sessionId, demande)) onDemandeEnvoyee?.();
+    }, ESSAI_DEMANDE_MS);
+    return () => window.clearInterval(timer);
+  });
 
   // A model switch hands the conversation off to a new session: follow it here.
   const follow = (id: string) => {

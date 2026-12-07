@@ -1,0 +1,78 @@
+import { readFile } from 'node:fs/promises';
+
+import JSZip from 'jszip';
+
+import type { WorkflowElement, WorkflowStatut } from '../../../shared/piecemaker/workflows.js';
+
+import { DocxNoteCitationError, location, parseXml, readDocxNoteCitations, resolveDocxNoteSource } from './docx-note-citations.service.js';
+
+const WORD_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const ORDRE: WorkflowStatut[] = ['vert', 'jaune', 'rouge'];
+const LECTURE: Record<string, { statut: WorkflowStatut; raison: string }> = {
+  verified: { statut: 'vert', raison: 'extrait retrouvé mot pour mot' },
+  ambiguous: { statut: 'jaune', raison: 'extrait présent à plusieurs endroits' },
+  partial: { statut: 'jaune', raison: 'copie partielle de la source' },
+  'cached-later': { statut: 'jaune', raison: 'version de la source postérieure à la date demandée' },
+  stale: { statut: 'rouge', raison: 'la source a changé depuis la liaison' },
+  unavailable: { statut: 'rouge', raison: 'source introuvable' },
+};
+
+type Appel = { type: 'footnote' | 'endnote'; id: number; phrase: string };
+
+const LONGUEUR_CIBLE = 160;
+
+function avantAppel(texte: string) {
+  const fin = texte.trim();
+  return fin.length <= LONGUEUR_CIBLE ? fin : fin.slice(-LONGUEUR_CIBLE).replace(/^\S*\s+/, '');
+}
+
+async function appels(file: string): Promise<Appel[]> {
+  let archive: JSZip;
+  try { archive = await JSZip.loadAsync(await readFile(file)); } catch { throw new DocxNoteCitationError('Document Word illisible.'); }
+  const xml = await archive.file('word/document.xml')?.async('string');
+  if (!xml) throw new DocxNoteCitationError('Document Word illisible.');
+  const vus = new Map<string, Appel>();
+  for (const paragraphe of [...parseXml(xml).getElementsByTagNameNS(WORD_NAMESPACE, 'p')]) {
+    let texte = '';
+    for (const element of [...paragraphe.getElementsByTagNameNS(WORD_NAMESPACE, '*')]) {
+      if (element.localName === 't') texte += element.textContent ?? '';
+      if (element.localName !== 'footnoteReference' && element.localName !== 'endnoteReference') continue;
+      const type = element.localName === 'footnoteReference' ? 'footnote' : 'endnote';
+      const id = Number(element.getAttributeNS(WORD_NAMESPACE, 'id'));
+      if (!vus.has(`${type}:${id}`)) vus.set(`${type}:${id}`, { type, id, phrase: avantAppel(texte) });
+    }
+  }
+  return [...vus.values()];
+}
+
+async function verifierNote(project: string, filename: string, { type, id }: Appel) {
+  const citation = await readDocxNoteCitations(project, filename, type, id);
+  if (citation.status === 'stale') return { statut: 'rouge' as const, explication: 'La note a changé depuis sa liaison à ses sources.' };
+  if (!citation.sources.length) return { statut: 'rouge' as const, explication: 'Aucune source liée à cette note.' };
+  const lectures = await Promise.all(citation.sources.map(async (source) => {
+    const resultat = await resolveDocxNoteSource(project, filename, type, id, source.id);
+    const lecture = LECTURE[resultat.kind === 'unavailable' ? 'unavailable' : resultat.result.status] ?? LECTURE.unavailable;
+    const statut = citation.status === 'ambiguous' && lecture.statut === 'vert' ? 'jaune' : lecture.statut;
+    return { statut, texte: `${source.title ?? source.reference} : ${resultat.kind === 'unavailable' ? resultat.message : lecture.raison}` };
+  }));
+  return {
+    statut: ORDRE[Math.max(...lectures.map((lecture) => ORDRE.indexOf(lecture.statut)))],
+    explication: lectures.map((lecture) => lecture.texte).join(' ; '),
+  };
+}
+
+export async function checkDocxSources(project: string, filename: string): Promise<WorkflowElement[]> {
+  const target = await location(project, filename);
+  const numeros = { footnote: 0, endnote: 0 };
+  const elements: WorkflowElement[] = [];
+  for (const appel of await appels(target.file)) {
+    numeros[appel.type] += 1;
+    const verification = await verifierNote(project, filename, appel);
+    elements.push({
+      titre: `${appel.type === 'footnote' ? 'Note' : 'Note de fin'} ${numeros[appel.type]}`,
+      ...verification,
+      ...(appel.phrase ? { cible: appel.phrase } : {}),
+    });
+  }
+  return elements;
+}

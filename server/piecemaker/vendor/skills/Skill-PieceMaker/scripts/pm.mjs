@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATALA_COMMANDS, listPrograms, runCatala } from './catala.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TOOLS = ['check', 'tab', 'dossier', 'tabular_review', 'bordereau', 'suivi_dossiers', 'memoire', 'catala', 'okf', 'docx'];
+const TOOLS = ['check', 'tab', 'dossier', 'tabular_review', 'bordereau', 'suivi_dossiers', 'memoire', 'catala', 'okf', 'docx', 'workflows'];
 const TAB_COMMANDS = ['lister', 'afficher', 'fermer'];
 const TAB_TARGETS = ['dossier', 'index', 'tabular_review', 'bordereau', 'suivi_dossiers', 'catala', 'artifacts', 'fichier'];
 // `index` : ancien nom de `case-index`, gardé comme alias.
@@ -105,6 +105,16 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   docx note <document.docx> <N> --piece CHEMIN --extrait "TEXTE" [--contexte "TEXTE"] [--type footnote|endnote]
       relie la note N du document (numéro affiché, 1 = première note) à l’extrait
       mot pour mot d’une pièce du dossier ; l’avocat le voit en cliquant la note
+  docx sources <document.docx>
+      vérifie chaque note du document : vert (extrait retrouvé), jaune (doute), rouge (à vérifier) ; sortie JSON
+
+  workflows lister
+      workflows de l’onglet Workflows des documents Word (intégrés et créés par l’avocat)
+  workflows ecrire --json '{"id":"…","nom":"…","prompt":"…","ancre":"…","commande":"…"}'
+      crée ou remplace un workflow ; {document} et {ancre} sont remplacés dans prompt et commande (skill workflows)
+  workflows tester <id> <document.docx>
+      lance la commande pm du workflow sur le document et affiche son résultat
+  workflows retirer <id>
 
   memoire verifier [--memoire NOM]
       mémoire d'un projet : .piecemaker/memoires/NOM.md, récit sans frontmatter,
@@ -307,6 +317,8 @@ async function defaultDeps(cwd) {
     suiviFn: client.runSuivi,
     okfFn: client.runOkf,
     docxNoteFn: client.linkDocxNote,
+    docxSourcesFn: client.checkDocxSources,
+    workflowsFn: client.runWorkflows,
     tabularFn: client.runTabularReview,
     stampFn: client.runStamping,
     execFn: (args, dir, signal) => spawnPiecemaker(cliPath, args, dir, signal),
@@ -840,7 +852,12 @@ async function suiviDossiers(api, positional, flags, resolved) {
 
 async function docx(api, positional, flags, resolved) {
   const [, commande, document, numero] = positional;
-  if (commande !== 'note') usage('docx attend note.');
+  if (commande === 'sources') {
+    if (!document) usage('docx sources attend <document.docx>.');
+    const folder = path.resolve(resolved);
+    return JSON.stringify({ elements: await api.docxSourcesFn({ folder, document: path.relative(folder, path.resolve(folder, document)) }) });
+  }
+  if (commande !== 'note') usage('docx attend note ou sources.');
   if (!document || !numero) usage('docx note attend <document.docx> <N>.');
   if (!value(flags.piece) || !value(flags.extrait)) usage('docx note attend --piece et --extrait.');
   if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) usage('--type : footnote ou endnote.');
@@ -853,6 +870,31 @@ async function docx(api, positional, flags, resolved) {
   });
   const etat = status === 'ambiguous' ? 'extrait présent à plusieurs endroits : précisez --contexte' : 'source vérifiée';
   return `Note ${numero} de ${relative} : ${sources.length} source(s), ${etat}.`;
+}
+
+async function workflows(api, positional, flags, resolved) {
+  const [, commande, id, document] = positional;
+  if (commande === 'lister') {
+    const { workflows: liste, erreur } = await api.workflowsFn({ action: 'lister' });
+    return [...liste.map((workflow) => `${workflow.id} : ${workflow.nom}${workflow.commande ? ` — pm ${workflow.commande}` : ' — prompt seul'}${workflow.ancre ? ` — ancre ${workflow.ancre}` : ''}`), ...(erreur ? [erreur] : [])].join('\n');
+  }
+  if (commande === 'ecrire') {
+    if (!value(flags.json)) usage('workflows ecrire attend --json.');
+    let workflow;
+    try { workflow = JSON.parse(String(flags.json)); } catch { usage('--json : JSON illisible.'); }
+    const { workflow: ecrit } = await api.workflowsFn({ action: 'ecrire', workflow });
+    return `Workflow ${ecrit.id} enregistré : il apparaît dans l’onglet Workflows de chaque document Word.`;
+  }
+  if (commande === 'retirer') {
+    if (!id) usage('workflows retirer attend <id>.');
+    await api.workflowsFn({ action: 'retirer', id });
+    return `Workflow ${id} retiré.`;
+  }
+  if (commande !== 'tester') usage('workflows attend lister, ecrire, retirer ou tester.');
+  if (!id || !document) usage('workflows tester attend <id> <document.docx>.');
+  const folder = path.resolve(resolved);
+  const resultat = await api.workflowsFn({ action: 'tester', id, folder, document: path.relative(folder, path.resolve(folder, document)) });
+  return JSON.stringify(resultat, null, 2);
 }
 
 function memoire(positional, flags, resolved) {
@@ -919,6 +961,7 @@ export async function run(argv, { cwd = process.cwd(), deps } = {}) {
   if (tool === 'okf') return okf(api, positional, flags, resolved);
   if (tool === 'memoire') return memoire(positional, flags, resolved);
   if (tool === 'docx') return docx(api, positional, flags, resolved);
+  if (tool === 'workflows') return workflows(api, positional, flags, resolved);
 
   if (tool === 'bordereau') {
     const pieces = positional.slice(1);
