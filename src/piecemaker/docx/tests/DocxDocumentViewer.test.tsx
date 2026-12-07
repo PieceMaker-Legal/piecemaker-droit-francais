@@ -33,12 +33,17 @@ vi.mock('@/piecemaker/editor-tabs/SessionTab', () => ({
   SessionTab: ({ id }: { id: string }) => <p>Session {id}</p>,
 }));
 
+vi.mock('@/modules/chat', () => ({ ChatInterface: () => <p>nouveau chat</p> }));
+vi.mock('@/shared/context/WebSocketContext', () => ({ useWebSocket: () => ({ ws: null, sendMessage: vi.fn() }) }));
+vi.mock('@/shared/context/UiPreferencesContext', () => ({ useUiPreferences: () => ({}) }));
+
 vi.mock('@/shared/context/ThemeContext', () => ({
   useTheme: () => ({ isDarkMode: false }),
 }));
 
 vi.mock('@/modules/project-workspace/context/ProjectsStateContext', () => ({
   useOptionalProjectMainState: () => ({ selectedSession: null }),
+  useProjectMainState: () => ({ selectedProject: null, openSettings: vi.fn() }),
 }));
 
 vi.mock('@/modules/auth', () => ({
