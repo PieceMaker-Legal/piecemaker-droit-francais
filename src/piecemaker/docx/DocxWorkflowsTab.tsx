@@ -57,6 +57,10 @@ export function DocxWorkflowsTab({ projectId, path, onCible, onDemanderIa }: Pro
             {workflow.nom}
           </button>
         ))}
+        <button type="button" disabled={enCours} onClick={() => onDemanderIa(`Charge le skill workflows et crée avec moi un nouveau workflow pour l’onglet Workflows, en partant du document ${path}. Demande-moi d’abord ce qu’il doit faire.`)}
+          className="rounded-md border border-dashed border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-60">
+          Créer un workflow avec l’IA
+        </button>
       </div>
       {enCours && <p role="status" className="text-muted-foreground">Exécution…</p>}
       {resultat && !resultat.ok && <p role="alert" className="text-destructive">{resultat.erreur}</p>}

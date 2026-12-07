@@ -1,6 +1,6 @@
 import { createRequire } from 'module';
 import path from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 import express from 'express';
 import type { Router } from 'express';
@@ -52,7 +52,7 @@ import { createSessionDossierRouter } from './session-dossier/session-dossier-ro
 import { createBodaccSearchRouter } from './bodacc-search.js';
 import { createDocxDocumentRouter } from './docx-document.js';
 import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter } from './docx-note-citations.js';
-import { createWorkflowsRouter } from './workflows.js';
+import { createWorkflowsLocalRouter, createWorkflowsRouter } from './workflows.js';
 import { createDocxReviewRouter } from './docx-review.js';
 import { createArtifactFrameRouter, createArtifactsRouter } from './artifacts.js';
 import { openArtifacts } from './vendor/mcp/artifacts/artifacts.mjs';
@@ -301,6 +301,8 @@ startAgentInstructionsMigration(() => projectsDb.getProjectPaths().map((row) => 
 });
 
 const catalaCitations = createCatalaCitation(sourceConnectors, citations);
+const workflowsFile = path.join(piecemakerHome(), 'workflows.json');
+const pmScriptPath = fileURLToPath(pmScript);
 const localRouter = express.Router();
 localRouter.use(desktopAuthRoutes());
 localRouter.use(createMistralTabularBridge({ ensureProxy, runInProject: (id, run) => anonymizer.runInProject(id, run) }));
@@ -309,6 +311,7 @@ localRouter.use(createOrchestratorLocalRouter(orchestrator, isLoopback));
 localRouter.use(createSuiviLocalRouter(suivi, isLoopback, board));
 localRouter.use(createSessionDossierRouter(sessionsDb, isLoopback));
 localRouter.use(createDocxNoteCitationsLocalRouter(projectsDb, isLoopback));
+localRouter.use(createWorkflowsLocalRouter(projectsDb, isLoopback, workflowsFile, pmScriptPath));
 localRouter.use(createOpenPanelRequestsRouter());
 localRouter.use(createArtifactFrameRouter());
 localRouter.use(createCatalaUpdatedRouter(isLoopback, () => projectsDb.getProjectPaths().map((row) => row.project_path), createCatalaCitationCheck(catalaScriptPath(applicationRoot), catalaCitations)));
@@ -345,7 +348,7 @@ export function createPieceMakerRouter(options: { getRuntimeStatus?: () => Piece
   router.use(createBodaccSearchRouter());
   router.use(createDocxDocumentRouter());
   router.use(createDocxNoteCitationsRouter(projectsDb));
-  router.use(createWorkflowsRouter(projectsDb, path.join(piecemakerHome(), 'workflows.json'), path.join(applicationRoot, 'server', 'piecemaker', 'vendor', 'skills', 'Skill-PieceMaker', 'scripts', 'pm.mjs')));
+  router.use(createWorkflowsRouter(projectsDb, workflowsFile, pmScriptPath));
   router.use(createDocxReviewRouter(projectsDb));
   router.use(createFeatureCommentsRouter(projectsDb));
   router.use(createArtifactsRouter(projectsDb, {

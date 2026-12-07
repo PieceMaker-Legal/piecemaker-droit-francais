@@ -16,6 +16,7 @@ const BUNDLED_SKILLS = [
   { slug: 'docx-cli', segments: ['vendor', 'skills', 'docx-cli'] },
   { slug: 'style-redaction-cabinet', segments: ['vendor', 'piecemaker-plugin', 'skills', 'style-redaction-cabinet'] },
   { slug: 'creation-artifacts', segments: ['vendor', 'piecemaker-plugin', 'skills', 'creation-artifacts'] },
+  { slug: 'workflows', segments: ['vendor', 'piecemaker-plugin', 'skills', 'workflows'] },
   { slug: 'Skill-PieceMaker', segments: ['vendor', 'skills', 'Skill-PieceMaker'] },
   { slug: 'catala', segments: ['vendor', 'skills', 'catala'] },
   { slug: 'okf', segments: ['vendor', 'skills', 'okf'] },

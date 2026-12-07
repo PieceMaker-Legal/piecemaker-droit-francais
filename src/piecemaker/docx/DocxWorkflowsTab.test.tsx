@@ -57,3 +57,12 @@ test('signale un passage introuvable et une liste personnelle illisible', async 
   fireEvent.click(await screen.findByText('Note 1'));
   await screen.findByText('Passage introuvable dans le document : relancez le workflow.');
 });
+
+test('confie la création d’un workflow à l’IA avec le skill workflows', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValueOnce(new Response(JSON.stringify({ workflows: [workflow] })));
+  const onDemanderIa = vi.fn();
+  render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={vi.fn(() => true)} onDemanderIa={onDemanderIa} />);
+
+  fireEvent.click(await screen.findByText('Créer un workflow avec l’IA'));
+  assert.match(onDemanderIa.mock.calls[0][0], /skill workflows.*acte\.docx/);
+});

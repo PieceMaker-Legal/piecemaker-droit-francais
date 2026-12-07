@@ -13,6 +13,17 @@ Un workflow se définit par :
 
 Les workflows intégrés sont dans `server/piecemaker/workflows.ts`. Ceux de l’utilisateur sont dans `~/.piecemaker/workflows.json` (tableau des mêmes objets, avec un `id`) et servent pour tous les dossiers ; un workflow personnel remplace l’intégré de même `id`. Un fichier illisible est signalé dans l’onglet.
 
+## Création assistée par l’IA
+
+Pas de formulaire. Le bouton « Créer un workflow avec l’IA » de l’onglet envoie au Chat du volet une demande qui charge le skill `workflows` (`server/piecemaker/vendor/piecemaker-plugin/skills/workflows/`, déclaré dans chaque dossier) : l’agent interroge l’avocat, cherche d’abord une commande `pm` pour la partie statique, rédige le prompt, puis enregistre et teste avec :
+
+- `pm workflows lister` ;
+- `pm workflows ecrire --json '{…}'` (crée ou remplace par `id`) ;
+- `pm workflows tester <id> <document.docx>` ;
+- `pm workflows retirer <id>`.
+
+Seul le serveur écrit `workflows.json` (route locale `POST /api/piecemaker/local/workflows`, écriture atomique, fichier illisible jamais écrasé).
+
 ## Exécution
 
 1. Le serveur (`POST /api/piecemaker/workflows/lancer`) lance d’abord la commande `pm` dans le dossier.
