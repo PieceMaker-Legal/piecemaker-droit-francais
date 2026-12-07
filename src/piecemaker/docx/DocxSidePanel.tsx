@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type DocxPanelTab = 'outline' | 'chat' | 'comments' | 'fiche' | 'sources' | 'proposals';
+export type DocxPanelTab = 'outline' | 'chat' | 'comments' | 'fiche' | 'sources' | 'proposals' | 'workflows';
 
 const TABS: { id: DocxPanelTab; label: string }[] = [
   { id: 'comments', label: 'Commentaires' },
@@ -9,6 +9,7 @@ const TABS: { id: DocxPanelTab; label: string }[] = [
   { id: 'fiche', label: 'Fiche' },
   { id: 'sources', label: 'Sources' },
   { id: 'proposals', label: 'Propositions' },
+  { id: 'workflows', label: 'Workflows' },
 ];
 
 export function DocxSidePanel({ tab, onTab, counts, children }: { tab: DocxPanelTab; onTab: (tab: DocxPanelTab) => void; counts: Partial<Record<DocxPanelTab, number>>; children: ReactNode }) {

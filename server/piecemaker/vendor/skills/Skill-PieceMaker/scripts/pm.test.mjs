@@ -497,3 +497,15 @@ test('docx note relie une note affichée à un extrait de pièce', async () => {
   await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--extrait', 'x', '--type', 'autre', '--dossier', dossier], { deps }), /--type/);
   fs.rmSync(dossier, { recursive: true, force: true });
 });
+
+test('docx sources renvoie en JSON la vérification de chaque note', async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-docx-sources-'));
+  const calls = [];
+  const elements = [{ statut: 'rouge', titre: 'Note 1', explication: 'Aucune source liée à cette note.' }];
+  const deps = { docxSourcesFn: async (input) => { calls.push(input); return elements; } };
+  const text = await run(['docx', 'sources', 'Actes/acte.docx', '--dossier', dossier], { deps });
+  assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx') }]);
+  assert.deepEqual(JSON.parse(text), { elements });
+  await assert.rejects(() => run(['docx', 'sources', '--dossier', dossier], { deps }), /docx sources attend/);
+  fs.rmSync(dossier, { recursive: true, force: true });
+});

@@ -52,6 +52,7 @@ import { createSessionDossierRouter } from './session-dossier/session-dossier-ro
 import { createBodaccSearchRouter } from './bodacc-search.js';
 import { createDocxDocumentRouter } from './docx-document.js';
 import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter } from './docx-note-citations.js';
+import { createWorkflowsRouter } from './workflows.js';
 import { createDocxReviewRouter } from './docx-review.js';
 import { createArtifactFrameRouter, createArtifactsRouter } from './artifacts.js';
 import { openArtifacts } from './vendor/mcp/artifacts/artifacts.mjs';
@@ -344,6 +345,7 @@ export function createPieceMakerRouter(options: { getRuntimeStatus?: () => Piece
   router.use(createBodaccSearchRouter());
   router.use(createDocxDocumentRouter());
   router.use(createDocxNoteCitationsRouter(projectsDb));
+  router.use(createWorkflowsRouter(projectsDb, path.join(piecemakerHome(), 'workflows.json'), path.join(applicationRoot, 'server', 'piecemaker', 'vendor', 'skills', 'Skill-PieceMaker', 'scripts', 'pm.mjs')));
   router.use(createDocxReviewRouter(projectsDb));
   router.use(createFeatureCommentsRouter(projectsDb));
   router.use(createArtifactsRouter(projectsDb, {

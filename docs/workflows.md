@@ -1,0 +1,31 @@
+# Workflows du volet Word
+
+Onglet **Workflows** du volet à droite d’un document Word (`src/piecemaker/docx/DocxWorkflowsTab.tsx`).
+
+Un workflow se définit par :
+
+- `nom` ;
+- `ancre` (facultative) : texte du docx visé par le workflow ;
+- `prompt` : consigne envoyée à l’agent ;
+- `commande` (facultative) : commande `pm`, sans le `pm`.
+
+`{document}` et `{ancre}` sont remplacés dans la commande et dans le prompt.
+
+Les workflows intégrés sont dans `server/piecemaker/workflows.ts`. Ceux de l’utilisateur sont dans `~/.piecemaker/workflows.json` (tableau des mêmes objets, avec un `id`) et servent pour tous les dossiers.
+
+## Exécution
+
+1. Le serveur (`POST /api/piecemaker/workflows/lancer`) lance d’abord la commande `pm` dans le dossier.
+2. Si elle imprime `{ "elements": [{ "statut": "vert|jaune|rouge", "titre", "explication", "cible" }] }`, l’onglet affiche la liste colorée ; un clic centre le document sur `cible` (texte cherché dans le docx). Sinon l’onglet affiche le texte imprimé.
+3. Si la commande échoue, ou s’il n’y en a pas, l’onglet envoie le prompt au chat du dossier, avec l’erreur : l’agent règle le problème et relance la commande.
+4. S’il reste des lignes jaunes ou rouges, « Faire expliquer et corriger par l’IA » envoie le prompt et ces lignes au chat.
+
+## Vérifier les sources
+
+`pm docx sources <document.docx>` relit chaque appel de note du document (`server/modules/piecemaker-docx/docx-sources-check.service.ts`) :
+
+- vert : chaque source liée retrouve l’extrait mot pour mot ;
+- jaune : doute (extrait présent à plusieurs endroits, copie partielle, version postérieure à la date demandée) ;
+- rouge : à vérifier (aucune source liée, note modifiée depuis la liaison, source introuvable ou modifiée).
+
+La cible est la phrase qui porte l’appel de note.

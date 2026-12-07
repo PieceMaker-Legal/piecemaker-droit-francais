@@ -105,6 +105,8 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   docx note <document.docx> <N> --piece CHEMIN --extrait "TEXTE" [--contexte "TEXTE"] [--type footnote|endnote]
       relie la note N du document (numéro affiché, 1 = première note) à l’extrait
       mot pour mot d’une pièce du dossier ; l’avocat le voit en cliquant la note
+  docx sources <document.docx>
+      vérifie chaque note du document : vert (extrait retrouvé), jaune (doute), rouge (à vérifier) ; sortie JSON
 
   memoire verifier [--memoire NOM]
       mémoire d'un projet : .piecemaker/memoires/NOM.md, récit sans frontmatter,
@@ -307,6 +309,7 @@ async function defaultDeps(cwd) {
     suiviFn: client.runSuivi,
     okfFn: client.runOkf,
     docxNoteFn: client.linkDocxNote,
+    docxSourcesFn: client.checkDocxSources,
     tabularFn: client.runTabularReview,
     stampFn: client.runStamping,
     execFn: (args, dir, signal) => spawnPiecemaker(cliPath, args, dir, signal),
@@ -840,7 +843,12 @@ async function suiviDossiers(api, positional, flags, resolved) {
 
 async function docx(api, positional, flags, resolved) {
   const [, commande, document, numero] = positional;
-  if (commande !== 'note') usage('docx attend note.');
+  if (commande === 'sources') {
+    if (!document) usage('docx sources attend <document.docx>.');
+    const folder = path.resolve(resolved);
+    return JSON.stringify({ elements: await api.docxSourcesFn({ folder, document: path.relative(folder, path.resolve(folder, document)) }) });
+  }
+  if (commande !== 'note') usage('docx attend note ou sources.');
   if (!document || !numero) usage('docx note attend <document.docx> <N>.');
   if (!value(flags.piece) || !value(flags.extrait)) usage('docx note attend --piece et --extrait.');
   if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) usage('--type : footnote ou endnote.');

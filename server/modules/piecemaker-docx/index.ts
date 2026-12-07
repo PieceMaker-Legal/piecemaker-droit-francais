@@ -5,3 +5,4 @@ export { resolveLegalNoteSource } from './legal-note-source.js';
 export { resolveSpreadsheetNoteSource } from './spreadsheet-note-source.js';
 export { DocxReviewError, readDocxReview, readDocxSnapshot, runDocxReview, runDirectDocxReview } from './docx-review.service.js';
 export type { DirectDocxRevision, DirectDocxReason } from './docx-review.service.js';
+export { checkDocxSources } from './docx-sources-check.service.js';

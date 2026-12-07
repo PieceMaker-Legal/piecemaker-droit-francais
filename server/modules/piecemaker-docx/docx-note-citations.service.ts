@@ -36,7 +36,7 @@ function within(root: string, file: string) {
   return relative !== '' && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
 }
 
-async function location(project: string, filename: string): Promise<NoteLocation> {
+export async function location(project: string, filename: string): Promise<NoteLocation> {
   const root = await realpath(project);
   const unresolved = path.resolve(root, filename);
   if (!within(root, unresolved) || !unresolved.toLowerCase().endsWith('.docx')) throw new DocxNoteCitationError('Document Word hors du dossier.', 403);
@@ -48,7 +48,7 @@ async function location(project: string, filename: string): Promise<NoteLocation
   return { root, file, relativeFile, directory, record: path.join(directory, 'sources.json') };
 }
 
-function parseXml(xml: string) {
+export function parseXml(xml: string) {
   try {
     return new DOMParser({ errorHandler: (level, message) => { if (level !== 'warning') throw new Error(message); } })
       .parseFromString(xml, 'application/xml');

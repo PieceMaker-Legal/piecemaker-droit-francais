@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { DocxNoteCitationError, linkDocxNotePiece, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
+import { checkDocxSources, DocxNoteCitationError, linkDocxNotePiece, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
 
 type Projects = { getProjectPathById(id: string): string | null };
 type LocalProjects = { getProjectPath(projectPath: string): { project_path: string } | null };
@@ -53,6 +53,21 @@ export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLo
     }).then((resultat) => response.json({ resultat })).catch((error: unknown) => {
       response.status(error instanceof DocxNoteCitationError ? error.status : 500)
         .json({ error: error instanceof DocxNoteCitationError ? error.message : 'Enregistrement des sources Word impossible.' });
+    });
+  });
+  router.post('/docx-sources', express.json({ limit: '1mb' }), (request, response) => {
+    if (!isLoopback(request)) {
+      response.status(403).json({ error: 'Vérification des sources réservée aux appels locaux.' });
+      return;
+    }
+    void Promise.resolve().then(async () => {
+      const project = projects.getProjectPath(String(request.body?.folder ?? '').trim());
+      if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404);
+      if (typeof request.body.document !== 'string' || !request.body.document) throw new DocxNoteCitationError('Attendu : document.');
+      return checkDocxSources(project.project_path, request.body.document);
+    }).then((elements) => response.json({ elements })).catch((error: unknown) => {
+      response.status(error instanceof DocxNoteCitationError ? error.status : 500)
+        .json({ error: error instanceof DocxNoteCitationError ? error.message : 'Vérification des sources impossible.' });
     });
   });
   return router;
