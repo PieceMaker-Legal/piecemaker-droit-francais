@@ -68,6 +68,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
       selection: { $from: emptyMarks, from: 1, to: 9 },
       storedMarks: null,
       doc: {
+        content: { size: 100 },
         textBetween: () => selectedText.value,
         descendants: () => undefined,
         nodesBetween: (_from: number, _to: number, visit: (node: { marks: unknown[] }) => void) => visit({ marks: selectedCommentId.value === null ? [] : [{ type: commentType, attrs: { commentId: selectedCommentId.value } }] }),
@@ -749,6 +750,22 @@ test('leaving the comments tab cancels the new comment draft', async () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Plan' }));
     fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
     assert.equal(screen.queryByRole('textbox', { name: 'Nouveau commentaire' }), null);
+  } finally {
+    selectedText.value = '';
+  }
+});
+
+test('a new comment is still created when reloading the document removed its draft highlight', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  selectedText.value = 'Jean Dupont cède ses parts.';
+  try {
+    render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+    fireEvent.mouseDown(await screen.findByRole('button', { name: 'add-comment' }));
+    const draft = screen.getByRole('textbox', { name: 'Nouveau commentaire' });
+    fireEvent.change(draft, { target: { value: 'Second avis' } });
+    fireEvent.keyDown(draft, { key: 'Enter' });
+    assert.equal(screen.queryByRole('textbox', { name: 'Nouveau commentaire' }), null);
+    assert.ok(screen.getByText('Second avis'));
   } finally {
     selectedText.value = '';
   }

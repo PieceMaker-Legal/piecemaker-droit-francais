@@ -230,6 +230,14 @@ function markPendingComment(view: EditorView, commentId: number | null) {
   return found;
 }
 
+function markCommentRange(view: EditorView, range: { from: number; to: number }, quote: string | null, commentId: number) {
+  const type = view.state.schema.marks.comment;
+  const { from, to } = range;
+  if (!type || to > view.state.doc.content.size || view.state.doc.textBetween(from, to, '\n').trim() !== quote) return false;
+  view.dispatch(view.state.tr.addMark(from, to, type.create({ commentId })));
+  return true;
+}
+
 const PASSAGE_TITLE_LENGTH = 60;
 
 function decodeDocumentPath(filePath: string): string {
@@ -269,6 +277,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   commentsRef.current = comments;
   const commentIdsRef = useRef(createCommentIdAllocator());
   const [commentDraft, setCommentDraft] = useState<string | null>(null);
+  const commentDraftRangeRef = useRef<{ from: number; to: number } | null>(null);
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -719,6 +728,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     markPendingComment(view, null);
     const quote = view.state.doc.textBetween(from, to, '\n').trim();
     view.dispatch(view.state.tr.addMark(from, to, type.create({ commentId: PENDING_COMMENT_ID })));
+    commentDraftRangeRef.current = { from, to };
     setCommentDraft(quote);
     openPanel('comments');
   };
@@ -738,7 +748,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const view = editorRef.current?.getEditorRef()?.getView();
     if (!view) return;
     const comment = newComment(text, user?.username ?? 'Utilisateur');
-    if (!markPendingComment(view, comment.id)) return;
+    const range = commentDraftRangeRef.current;
+    if (!markPendingComment(view, comment.id) && !(range && markCommentRange(view, range, commentDraft, comment.id))) return;
     storeComment(comment);
     setCommentDraft(null);
     setFocusedCommentId(comment.id);
