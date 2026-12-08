@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 
 import { useOptionalProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
@@ -8,6 +9,7 @@ import { ChatInterface } from '@/modules/chat';
 import { useProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+import { DOCX_CITED_EVENT } from '@/modules/piecemaker-chat-picks/chatPickComposer';
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 
 const storageKey = (projectId: string, path: string) => `piecemaker:docx-chat:${projectId}:${path}`;
@@ -53,6 +55,14 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
   const mainState = useOptionalProjectMainState();
   const mainSession = mainState?.selectedSession?.__projectId === projectId ? mainState.selectedSession.id : null;
   const [sessionId, setSessionId] = useState(() => storedSession(projectId, path));
+  const [needsCitation, setNeedsCitation] = useState(!sessionId);
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = container.current;
+    const cited = () => setNeedsCitation(false);
+    element?.addEventListener(DOCX_CITED_EVENT, cited);
+    return () => element?.removeEventListener(DOCX_CITED_EVENT, cited);
+  }, [sessionId, mainSession]);
   const [status, setStatus] = useState<'idle' | 'starting' | 'failed'>('idle');
 
   const start = async () => {
@@ -61,6 +71,7 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
     try {
       const id = await forkSideConversation(mainSession);
       storeSession(projectId, path, id);
+      setNeedsCitation(true);
       setSessionId(id);
       setStatus('idle');
     } catch {
@@ -85,27 +96,37 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
 
   const forget = () => {
     storeSession(projectId, path, null);
+    setNeedsCitation(true);
     setSessionId(null);
   };
 
-  if (sessionId) {
+  const handleNewConversation = (event: KeyboardEvent<HTMLDivElement> | FormEvent<HTMLDivElement>) => {
+    if ('key' in event && (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)) return;
+    const target = event.target;
+    const field = target instanceof HTMLFormElement ? target.querySelector('textarea[data-slot="prompt-input-textarea"]') : target;
+    if (!(field instanceof HTMLTextAreaElement) || !field.matches('textarea[data-slot="prompt-input-textarea"]')) return;
+    const command = field.value.trim();
+    if (command !== '/new' && command !== '/clear') return;
+    event.preventDefault();
+    event.stopPropagation();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!mainSession) forget();
+    else if (status !== 'starting') void start();
+  };
+
+  if (sessionId || !mainSession) {
     return (
-      <div className="flex h-full min-h-0 flex-col" data-chat-picks-target data-docx-path={path}>
-        <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
-          <span>Sélectionnez du texte : il s’ajoute à votre message.</span>
-          <button type="button" onClick={forget} className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground">Nouvelle</button>
-        </div>
-        <div className="min-h-0 flex-1"><SessionTab id={sessionId} onNavigateToSession={follow} /></div>
+      <div ref={container} className="h-full min-h-0" data-chat-picks-target data-docx-path={needsCitation ? path : undefined}
+        onKeyDownCapture={handleNewConversation} onSubmitCapture={handleNewConversation}>
+        {status === 'failed' && <p role="alert" className="text-destructive">La conversation n’a pas pu démarrer.</p>}
+        {sessionId ? <SessionTab key={sessionId} id={sessionId} onNavigateToSession={follow} /> : <NewDocxChat onEstablished={follow} />}
       </div>
     );
   }
 
-  if (!mainSession) {
-    return <div className="h-full min-h-0" data-chat-picks-target data-docx-path={path}><NewDocxChat onEstablished={follow} /></div>;
-  }
-
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
+    <div ref={container} className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
       <p>Discutez de ce document. La conversation reprend le contexte du chat du dossier.</p>
       <button type="button" disabled={status === 'starting'} onClick={() => { void start(); }} className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-60">
         {status === 'starting' ? 'Démarrage…' : 'Démarrer la conversation'}

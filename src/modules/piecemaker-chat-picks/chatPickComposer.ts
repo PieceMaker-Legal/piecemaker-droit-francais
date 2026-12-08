@@ -3,7 +3,7 @@ import { authenticatedFetch } from '@/shared/api';
 
 type Card = { titre: string; tab?: string; comment?: boolean; nature?: string; note?: string; fichier?: string; debut?: number; fin?: number; identifiant?: string; valeur?: string; scenario?: string; demande?: string };
 type Thread = { card: Card; feature: string; id: string };
-type Pending = { target: HTMLTextAreaElement; original: string; full: string; threads: Thread[] };
+type Pending = { target: HTMLTextAreaElement; original: string; full: string; threads: Thread[]; docxCited: boolean };
 
 const CATALA_TAB = 'plugin:piecemaker-catala';
 const CATALA_CARD_EVENT = 'piecemaker:catala-card-pick';
@@ -40,6 +40,8 @@ export function cardReference(card: Card): string {
   const state = [[name, value].filter(Boolean).join(' '), card.scenario && value ? `scénario ${card.scenario}` : ''].filter(Boolean).join(', ');
   return [link, state, card.note?.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' — ');
 }
+
+export const DOCX_CITED_EVENT = 'piecemaker:docx-cited';
 
 export function startChatPickComposer(): () => void {
   let cards: Card[] = [];
@@ -83,6 +85,7 @@ export function startChatPickComposer(): () => void {
     if (!detail?.titre) return;
     const card = { ...detail, tab: detail.tab ?? (event.type === CATALA_CARD_EVENT ? CATALA_TAB : undefined) };
     if (card.demande) cards = cards.filter((other) => !other.demande);
+    if (card.nature === 'Passage') cards = cards.filter((other) => other.nature !== 'Passage');
     if (!cards.some((other) => other.titre === card.titre && other.fichier === card.fichier && other.debut === card.debut)) cards.push(card);
     paint();
     field()?.focus();
@@ -118,14 +121,15 @@ export function startChatPickComposer(): () => void {
     const full = [original.trimEnd(), documentContext, picks.map((card) => { const thread = threads.find((entry) => entry.card === card); return thread ? threadLine(thread) : cardReference(card); }).join('\n')].filter(Boolean).join('\n\n');
     stopWatch();
     write(target, full);
-    pending = { target, original, full, threads };
+    pending = { target, original, full, threads, docxCited: Boolean(path) };
   };
   const settled = (event: Event) => {
     if (!pending) return;
-    const { target, original, full, threads } = pending;
+    const { target, original, full, threads, docxCited } = pending;
     pending = null;
     if (target.value === full) write(target, original);
     if (event.type !== 'submit' && !event.defaultPrevented) return;
+    if (docxCited) target.form?.dispatchEvent(new CustomEvent(DOCX_CITED_EVENT, { bubbles: true }));
     if (!cards.length || target.form !== row.parentElement) return;
     for (const thread of threads) {
       thread.card.comment = false;
