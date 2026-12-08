@@ -185,3 +185,10 @@
   gap: 2px;
   margin: 0 8px 4px 0;
 }
+
+/* Onglet Fiche du volet Word : ni onglets Fiche/Mapping, ni ×, ni rappel du
+   texte cliqué ; la fiche seule. */
+[data-docx-side-panel] .pmd-identity-header,
+[data-docx-side-panel] .pmd-identity-context {
+  display: none !important;
+}
