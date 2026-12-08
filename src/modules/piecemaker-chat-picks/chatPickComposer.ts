@@ -95,19 +95,27 @@ export function startChatPickComposer(): () => void {
     paint();
   };
   const sending = (event: Event) => {
-    if (!cards.length || pending) return;
-    const target = field();
+    if (pending) return;
     const origin = event.target as Element | null;
-    if (!target || !origin) return;
+    if (!origin?.closest) return;
     if (event.type === 'keydown') {
       const key = event as KeyboardEvent;
-      if (origin !== target || key.key !== 'Enter' || key.shiftKey || key.isComposing) return;
+      if (key.key !== 'Enter' || key.shiftKey || key.isComposing || !origin.matches(FIELD)) return;
     } else if (event.type === 'click') {
       if (!origin.closest?.(`${FORM} button[type="submit"]`)) return;
     } else if (!origin.matches?.(FORM)) return;
+    const sourceForm = origin.closest(FORM);
+    const target = sourceForm?.querySelector<HTMLTextAreaElement>(FIELD);
+    if (!target) return;
+    const path = sourceForm?.closest<HTMLElement>('[data-docx-path]')?.dataset.docxPath;
+    const picks = sourceForm === row.parentElement ? cards : [];
     const original = target.value;
-    const threads = cards.filter((card) => card.comment).map((card) => ({ card, feature: featureOf(card), id: window.crypto.randomUUID().slice(0, 8) }));
-    const full = [original.trimEnd(), cards.map((card) => { const thread = threads.find((entry) => entry.card === card); return thread ? threadLine(thread) : cardReference(card); }).join('\n')].filter(Boolean).join('\n\n');
+    if (!picks.length && (!path || !original.trim())) return;
+    if (original.trimStart().startsWith('/')) return;
+    const documentContext = path && !picks.some(card => !card.demande && card.fichier === path)
+      ? `Document Word ouvert : ${JSON.stringify(path)}` : '';
+    const threads = picks.filter((card) => card.comment).map((card) => ({ card, feature: featureOf(card), id: window.crypto.randomUUID().slice(0, 8) }));
+    const full = [original.trimEnd(), documentContext, picks.map((card) => { const thread = threads.find((entry) => entry.card === card); return thread ? threadLine(thread) : cardReference(card); }).join('\n')].filter(Boolean).join('\n\n');
     stopWatch();
     write(target, full);
     pending = { target, original, full, threads };
@@ -118,6 +126,7 @@ export function startChatPickComposer(): () => void {
     pending = null;
     if (target.value === full) write(target, original);
     if (event.type !== 'submit' && !event.defaultPrevented) return;
+    if (!cards.length || target.form !== row.parentElement) return;
     for (const thread of threads) {
       thread.card.comment = false;
       const { tab, titre: title, nature: kind, fichier: file, debut: start, fin: end } = thread.card;

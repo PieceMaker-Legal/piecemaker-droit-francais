@@ -90,7 +90,7 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
 
   if (sessionId) {
     return (
-      <div className="flex h-full min-h-0 flex-col" data-chat-picks-target>
+      <div className="flex h-full min-h-0 flex-col" data-chat-picks-target data-docx-path={path}>
         <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
           <span>Sélectionnez du texte : il s’ajoute à votre message.</span>
           <button type="button" onClick={forget} className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground">Nouvelle</button>
@@ -101,7 +101,7 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
   }
 
   if (!mainSession) {
-    return <div className="h-full min-h-0" data-chat-picks-target><NewDocxChat onEstablished={follow} /></div>;
+    return <div className="h-full min-h-0" data-chat-picks-target data-docx-path={path}><NewDocxChat onEstablished={follow} /></div>;
   }
 
   return (

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, test, vi } from 'vitest';
 
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
 import { forkSideConversation } from '@/piecemaker/chat/sideConversation';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
+import { startChatPickComposer } from '@/modules/piecemaker-chat-picks/chatPickComposer';
 
 vi.mock('@/piecemaker/chat/useDocxCommentQuestions', () => ({ askOpenChat: vi.fn() }));
 vi.mock('@/piecemaker/chat/sideConversation', () => ({ forkSideConversation: vi.fn(async () => 'session-volet') }));
@@ -15,7 +16,7 @@ vi.mock('@/piecemaker/editor-tabs/SessionTab', () => ({ SessionTab: ({ id }: { i
 vi.mock('@/modules/chat', () => ({
   ChatInterface: (props: { onNavigateToSession: (id: string) => void }) => {
     etat.nouveauChat(props);
-    return <p>nouveau chat</p>;
+    return <form data-slot="prompt-input"><label>nouveau chat<textarea data-slot="prompt-input-textarea" /></label></form>;
   },
 }));
 vi.mock('@/shared/context/WebSocketContext', () => ({ useWebSocket: () => ({ ws: null, sendMessage: vi.fn() }) }));
@@ -49,4 +50,34 @@ test('démarre la conversation du volet puis y envoie la demande dès qu’elle 
   await waitFor(() => assert.equal(onDemandeEnvoyee.mock.calls.length, 1));
   assert.deepEqual(vi.mocked(forkSideConversation).mock.calls, [['session-dossier']]);
   assert.deepEqual(vi.mocked(askOpenChat).mock.calls.at(-1), ['projet-fictif', 'session-volet', 'Vérifie acte.docx.']);
+});
+
+test('joint le document au message du volet une seule fois et seulement dans ce volet', () => {
+  etat.sessionDossier = null;
+  const path = 'projets/Acte fictif.docx';
+  render(<>
+    <form data-slot="prompt-input"><textarea aria-label="chat principal" data-slot="prompt-input-textarea" /></form>
+    <DocxChatTab projectId="projet-fictif" path={path} />
+  </>);
+  const stop = startChatPickComposer();
+  const submit = (label: string, message: string) => {
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: label });
+    field.value = message;
+    let sent = '';
+    field.form!.addEventListener('submit', event => {
+      event.preventDefault();
+      sent = field.value;
+    }, { once: true });
+    fireEvent.submit(field.form!);
+    return sent;
+  };
+  try {
+    assert.equal(submit('nouveau chat', 'Relis les notes.'), `Relis les notes.\n\nDocument Word ouvert : ${JSON.stringify(path)}`);
+    assert.equal(submit('nouveau chat', '  '), '  ');
+    const passage = { titre: 'Introduction', nature: 'Passage', fichier: path, note: 'Texte fictif.' };
+    window.dispatchEvent(new CustomEvent('piecemaker:chat-pick', { detail: passage }));
+    assert.equal(submit('chat principal', 'Bonjour'), 'Bonjour');
+    assert.equal(submit('nouveau chat', '/clear'), '/clear');
+    assert.equal(submit('nouveau chat', 'Relis ce passage.'), `Relis ce passage.\n\n[Passage « Introduction »](${path}) — Texte fictif.`);
+  } finally { stop(); }
 });
