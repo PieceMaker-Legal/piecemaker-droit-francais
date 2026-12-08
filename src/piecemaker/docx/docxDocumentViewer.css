@@ -160,3 +160,28 @@
 .piecemaker-docx-viewer .docx-outline-nav .docx-outline-heading-btn {
   white-space: normal !important;
 }
+
+/* Bande de titre Eigenpal (menus, nom du document) masquée : la barre de mise
+   en forme porte seule, à sa droite, le bouton Volet. */
+.piecemaker-docx-viewer [data-testid="title-bar"] {
+  display: none !important;
+}
+
+.piecemaker-docx-viewer div:has(> [data-testid="formatting-bar"]) {
+  flex-direction: row !important;
+  align-items: center;
+  padding-top: 8px;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.piecemaker-docx-toolbar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin: 0 8px 4px 0;
+}

@@ -91,8 +91,6 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         onEditorViewReady?: (view: unknown) => void;
         onCommentsChange: (comments: { id: number; parentId?: number; content: [] }[]) => void;
         onCommentsSidebarOpenChange?: (open: boolean) => void;
-        renderLogo: () => React.ReactNode;
-        renderTitleBarRight: () => React.ReactNode;
         onRenderedDomContextReady?: (context: RenderedDomContext) => void;
         agentPanel?: { open?: boolean; render: (ctx: { close: () => void }) => React.ReactNode };
       }
@@ -122,8 +120,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
       return (
         <>
           <section data-testid="docx-editor">
-          {props.renderLogo()}
-          {props.renderTitleBarRight()}
+          <div data-testid="formatting-bar" />
           {props.commentsSidebarOpen && <aside aria-label="Commentaires Word" />}
           {props.showOutline && <nav aria-label="Plan Eigenpal" />}
           <button type="button" onClick={props.onChange}>{props.documentName}</button>
@@ -190,7 +187,7 @@ test('opens the identity consultation beside the mounted DOCX and closes back to
     assert.equal(opened.at(-1)?.detail.consultation.text, 'Société Exemple SAS');
 
     act(() => opened.at(-1)?.detail.onClose());
-    await screen.findByRole('button', { name: 'Commentaires' });
+    await screen.findByRole('button', { name: 'Volet' });
     assert.equal(screen.queryByRole('status'), null);
     assert.equal(editorFocus.mock.calls.length, 1);
     assert.equal(screen.getByTestId('docx-editor'), mountedEditor);
@@ -327,16 +324,30 @@ test('keeps paragraph borders inside their paginated fragment', () => {
   assert.match(css, /\.paged-editor__pages \.layout-paragraph-border\s*\{\s*top:\s*0 !important;\s*bottom:\s*0 !important;/);
 });
 
-test('shows the number of comment threads on the comments button, active by default', async () => {
+test('shows the number of comment threads on the comments tab, active by default', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
 
-  const commentsButton = await screen.findByRole('button', { name: 'Commentaires' });
+  await screen.findByRole('tab', { name: /Commentaires/ });
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
 
-  assert.equal(commentsButton.textContent, '2');
-  assert.equal(commentsButton.getAttribute('aria-pressed'), 'true');
+  const commentsTab = screen.getByRole('tab', { name: /Commentaires/ });
+  assert.equal(commentsTab.textContent, 'Commentaires2');
+  assert.equal(commentsTab.getAttribute('aria-selected'), 'true');
+});
+
+test('only the panel button, then close, sit at the end of the formatting bar', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+
+  render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+
+  const toggle = await screen.findByRole('button', { name: 'Volet' });
+  const end = screen.getByTestId('formatting-bar').nextElementSibling;
+  assert.ok(end?.contains(toggle));
+  assert.ok(end?.contains(screen.getByRole('button', { name: 'Fermer' })));
+  assert.equal(screen.queryByRole('button', { name: 'Table des matières' }), null);
+  assert.equal(screen.queryByRole('button', { name: 'Commentaires' }), null);
 });
 
 test('a plain click on a tracked change does not open comments; modifier click does', async () => {
@@ -345,7 +356,7 @@ test('a plain click on a tracked change does not open comments; modifier click d
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
 
-  await screen.findByRole('button', { name: 'Commentaires' });
+  await screen.findByRole('button', { name: 'Volet' });
   const revision = screen.getByText('ajout');
 
   fireEvent.pointerDown(revision);
@@ -472,7 +483,8 @@ test('the panel button closes and reopens the panel, and the outline shows Eigen
   assert.equal(toggle.getAttribute('aria-pressed'), 'true');
   fireEvent.click(toggle);
   assert.equal(screen.queryByRole('complementary', { name: 'Volet Word' }), null);
-  fireEvent.click(screen.getByRole('button', { name: 'Table des matières' }));
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('tab', { name: 'Plan' }));
   assert.ok(screen.getByRole('tab', { name: 'Plan', selected: true }));
   assert.ok(screen.getByRole('navigation', { name: 'Plan Eigenpal' }));
   fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
@@ -484,8 +496,8 @@ test('a narrow viewer opens with the panel closed so the page stays readable', a
   const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500);
   try {
     render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
-    const commentsButton = await screen.findByRole('button', { name: 'Commentaires' });
-    await waitFor(() => assert.equal(commentsButton.getAttribute('aria-pressed'), 'false'));
+    const toggle = await screen.findByRole('button', { name: 'Volet' });
+    await waitFor(() => assert.equal(toggle.getAttribute('aria-pressed'), 'false'));
   } finally {
     width.mockRestore();
   }
@@ -670,9 +682,9 @@ test('opens the complete Word viewer beside the source session and flushes an ed
   const panel = screen.getByRole('dialog', { name: title });
   const viewer = within(panel);
   const editor = await viewer.findByRole('button', { name: path }, { timeout: 5000 });
-  assert.ok(viewer.getByText('Artéfact'));
-  assert.ok(viewer.getByRole('button', { name: 'Table des matières' }));
-  fireEvent.click(viewer.getByRole('button', { name: 'Commentaires' }));
+  assert.ok(viewer.getByRole('button', { name: 'Volet' }));
+  assert.equal(viewer.queryByRole('button', { name: 'Fermer' }), null);
+  fireEvent.click(viewer.getByRole('tab', { name: 'Commentaires' }));
   assert.ok(viewer.getByRole('tab', { name: 'Commentaires', selected: true }));
   await within(viewer.getByRole('complementary', { name: 'Session de création' })).findByText('Session session-fictive');
 
