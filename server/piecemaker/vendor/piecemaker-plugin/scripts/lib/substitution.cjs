@@ -37,6 +37,10 @@ const MIN_UNBOUNDED_ENTITY_LENGTH = 5;
  */
 const WORD_BOUNDARY_BEFORE = '(?<![\\p{L}\\p{N}])';
 const WORD_BOUNDARY_AFTER = '(?![\\p{L}\\p{N}])';
+const FUSED_CODE_BOUNDARY_BEFORE = '(?<![\\p{N}])';
+const LOWERCASE_LETTER = /^\p{Ll}$/u;
+const CAPITALIZED_WORD = /^\p{Lu}\p{Ll}+$/u;
+const CAPITALIZED_START = /^\p{Lu}/u;
 
 /**
  * Ponctuations à plusieurs orthographes Unicode, ramenées à une classe qui les
@@ -312,6 +316,14 @@ function applyMapping(text, mapping, overrides = null) {
 
 const compiledReverseMappings = new WeakMap();
 
+function fusedCodeReplacer(canonical) {
+  return (match, offset, text) => {
+    const previous = offset > 0 ? text.charAt(offset - 1) : '';
+    if (!LOWERCASE_LETTER.test(previous) || !CAPITALIZED_WORD.test(canonical)) return canonical;
+    return canonical.replace(CAPITALIZED_START, (first) => first.toLowerCase());
+  };
+}
+
 function compileReverseMapping(reverseMapping) {
   const cached = compiledReverseMappings.get(reverseMapping);
   if (cached && cached.frozen) return cached;
@@ -323,8 +335,8 @@ function compileReverseMapping(reverseMapping) {
   for (const [code, variants] of entries.sort(byDescendingEntityLength(([key]) => key))) {
     const canonical = Array.isArray(variants) ? variants[0] : variants;
     if (!canonical) continue;
-    const regex = new RegExp(`${WORD_BOUNDARY_BEFORE}${escapeRegex(String(code))}${WORD_BOUNDARY_AFTER}`, 'giu');
-    replacements.push({ regex, code: String(canonical), anchor: literalAnchor(code) });
+    const regex = new RegExp(`${FUSED_CODE_BOUNDARY_BEFORE}${escapeRegex(String(code))}${WORD_BOUNDARY_AFTER}`, 'giu');
+    replacements.push({ regex, code: fusedCodeReplacer(String(canonical)), anchor: literalAnchor(code) });
   }
   const compiled = { frozen: isDeeplyFrozen(reverseMapping), signature, replacements: compileReplacements(replacements) };
   compiledReverseMappings.set(reverseMapping, compiled);
