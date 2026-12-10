@@ -176,12 +176,6 @@
 .piecemaker-docx-viewer [data-testid="formatting-bar"] {
   flex: 1 1 auto;
   min-width: 0;
-  /* Eigenpal fait défiler la barre à l'horizontale quand elle est trop
-     longue ; ici les groupes d'outils passent à la ligne. */
-  flex-wrap: wrap;
-  row-gap: 2px;
-  overflow: visible !important;
-  border-radius: 18px !important;
 }
 
 .piecemaker-docx-toolbar-end {
