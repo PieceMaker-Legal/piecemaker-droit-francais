@@ -2775,7 +2775,7 @@
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil Feature).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "PieceMaker features: the tabs of the case. For new work"
     },
@@ -2785,7 +2785,7 @@
       "quand": "Quand le modèle remplit le paramètre intent de l'action quickstart (schéma de l'outil Feature).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "quickstart: what the lawyer asks for (review = tabular review"
     },
@@ -2795,7 +2795,7 @@
       "quand": "Schéma de l'outil Feature, affiché à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Feature name, from list."
     },
@@ -2805,7 +2805,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "read: one reference of the feature, as listed by read."
     },
@@ -2815,7 +2815,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "run: command name, as listed by read."
     },
@@ -2825,7 +2825,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "run: parameters of the command, by name."
     },
@@ -2835,7 +2835,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "open: a file of the case, relative to the case folder."
     },
@@ -2885,7 +2885,7 @@
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil FeatureData).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Database of a feature. Reads: get (collection + doc_id)"
     },
@@ -2895,7 +2895,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Collection path: an odd number (1-15) of"
     },
@@ -2905,7 +2905,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Document id (one segment): get, set, update, str_replace, delete."
     },
@@ -2915,7 +2915,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "set and update: the document fields."
     },
@@ -2925,7 +2925,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "set, update, str_replace, delete: the version you last read. Requ"
     },
@@ -2935,7 +2935,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: the top-level string field."
     },
@@ -2945,7 +2945,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: the exact text to replace, once in the field unless"
     },
@@ -2955,7 +2955,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: the replacement text."
     },
@@ -2965,7 +2965,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: replace every occurrence."
     },
@@ -2975,7 +2975,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "next_cursor of a previous result."
     },
@@ -2985,7 +2985,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "[field, operator, value] triples; operator: eq, ne, in, not-in, lt"
     },
@@ -2995,7 +2995,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "query only: a single page, no next_cursor."
     },
@@ -3005,7 +3005,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "batch: the writes, each document at most once."
     },
@@ -3015,7 +3015,7 @@
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil FeatureComments).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Comment threads the lawyer leaves on elements of a feature tab."
     },
@@ -3025,7 +3025,7 @@
       "quand": "Schéma de FeatureComments à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "reply, resolve: the thread. read: just this thread."
     },
@@ -3035,7 +3035,7 @@
       "quand": "Schéma de FeatureComments à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "reply: plain text, at most 4096 bytes."
     },
