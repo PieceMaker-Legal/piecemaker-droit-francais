@@ -8,7 +8,8 @@ import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
 import { createComment } from '@eigenpal/docx-editor-core/prosemirror/commentOps';
 import { createCommentIdAllocator, PENDING_COMMENT_ID, seedCommentAllocator } from '@eigenpal/docx-editor-core/prosemirror/commentIdAllocator';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
-import { ListTree, MessageSquare, PanelRight } from 'lucide-react';
+import { PanelRight } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import type { EditorView } from 'prosemirror-view';
 import '@eigenpal/docx-editor-react/styles.css';
 import fr from '@eigenpal/docx-editor-i18n/fr';
@@ -21,7 +22,6 @@ import { clearDocxCitationHighlight, highlightCitationInDocx } from '@/piecemake
 import { api, authenticatedFetch, identityTerms } from '@/shared/api';
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
-import { DocxReviewPanel } from '@/modules/docx-review';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
 import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
@@ -29,6 +29,7 @@ import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
 import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
 import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
+import { DocxProposalsTab } from '@/piecemaker/docx/DocxProposalsTab';
 import { DocxWorkflowsTab } from '@/piecemaker/docx/DocxWorkflowsTab';
 import type { CodeEditorFile } from '@/shared/types';
 
@@ -800,8 +801,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         onCreate={createDraftComment}
         onCancelDraft={cancelCommentDraft}
         focusedId={focusedCommentId}
-        trackedChanges={trackedChanges}
-        onResolveTrackedChange={resolveTrackedChange}
       />
     );
     if (panelTab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
@@ -813,8 +812,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (panelTab === 'sources') return projectId && currentIdentityTarget?.kind === 'note'
       ? <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />
       : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un appel de note dans le document pour afficher ses sources.</p>;
-    return projectId ? <DocxReviewPanel key={`${projectId}:${loaded.filePath}`} projectId={projectId} path={loaded.filePath} beforeChange={flush} onChanged={() => load()}
-      onView={(edit) => { const id = edit.ins_w_id ?? edit.del_w_id; if (id) editorRef.current?.getEditorRef()?.scrollToChangeId(Number(id)); }} /> : null;
+    return <DocxProposalsTab trackedChanges={trackedChanges} editorRef={editorRef} onResolve={resolveTrackedChange} />;
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -858,6 +856,26 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     }
     if (commentsOpenFromClickRef.current) setCommentsOpen(true);
   };
+
+  // La bande de titre Eigenpal est masquée (CSS) : seuls le bouton Volet, et
+  // Fermer quand aucun onglet ni dialogue ne ferme déjà le document, restent,
+  // à droite de la barre de mise en forme.
+  const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root || !loadedPath) return undefined;
+    const host = document.createElement('div');
+    host.className = 'piecemaker-docx-toolbar-end';
+    const place = () => {
+      const bar = root.querySelector<HTMLElement>('[data-testid="formatting-bar"]');
+      if (bar && bar.nextElementSibling !== host) bar.after(host);
+    };
+    place();
+    setToolbarHost(host);
+    const observer = new MutationObserver(place);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => { observer.disconnect(); host.remove(); setToolbarHost(null); };
+  }, [loadedPath]);
 
   const panelButtonClass = (active: boolean) => `relative rounded-md p-1.5 hover:bg-muted ${active ? 'bg-muted text-foreground' : 'text-muted-foreground'}`;
   const revisionShortcut = commentOpenShortcutLabel();
@@ -909,19 +927,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           comments={comments}
           onCommentsChange={changeComments}
           onCommentDelete={commentQuestions.forgetComment}
-          renderLogo={() => (
-            <div className="flex items-center gap-1">
-              <button type="button" onClick={() => setPanelOpen((open) => !open)} className={panelButtonClass(panelOpen)} aria-pressed={panelOpen} aria-label="Volet" title="Ouvrir ou fermer le volet"><PanelRight className="h-4 w-4" /></button>
-              <button type="button" onClick={() => openPanel('outline')} className={panelButtonClass(panelOpen && panelTab === 'outline')} aria-pressed={panelOpen && panelTab === 'outline'} aria-label="Table des matières" title="Table des matières"><ListTree className="h-4 w-4" /></button>
-              <button type="button" onClick={() => openPanel('comments')} className={panelButtonClass(panelOpen && panelTab === 'comments')} aria-pressed={panelOpen && panelTab === 'comments'} aria-label="Commentaires" title="Commentaires"><MessageSquare className="h-4 w-4" />{commentCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">{commentCount}</span>}</button>
-            </div>
-          )}
-          renderTitleBarRight={() => (
-            <div className="flex items-center gap-2">
-              {loaded.artifact && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">Artéfact</span>}
-              <button type="button" onClick={() => { void close(); }} className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted" aria-label="Fermer">✕</button>
-            </div>
-          )}
           agentPanel={{
             open: panelOpen,
             onOpenChange: setPanelOpen,
@@ -938,6 +943,13 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{error ? file.path : 'Chargement…'}</div>
+      )}
+      {toolbarHost && createPortal(
+        <>
+          <button type="button" onClick={() => setPanelOpen((open) => !open)} className={panelButtonClass(panelOpen)} aria-pressed={panelOpen} aria-label="Volet" title="Ouvrir ou fermer le volet"><PanelRight className="h-4 w-4" /></button>
+          {!registerSave && <button type="button" onClick={() => { void close(); }} className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted" aria-label="Fermer" title="Fermer le document">✕</button>}
+        </>,
+        toolbarHost,
       )}
       {noteCommentAt && (
         <button type="button" onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); startNoteCommentDraft(); }} className="absolute z-[90] rounded-md border border-border bg-background px-2 py-1 text-xs shadow-sm hover:bg-muted" style={{ left: noteCommentAt.x, top: noteCommentAt.y }}>

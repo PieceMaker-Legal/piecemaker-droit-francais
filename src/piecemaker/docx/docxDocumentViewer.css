@@ -160,3 +160,48 @@
 .piecemaker-docx-viewer .docx-outline-nav .docx-outline-heading-btn {
   white-space: normal !important;
 }
+
+/* Bande de titre Eigenpal (menus, nom du document) masquée : la barre de mise
+   en forme porte seule, à sa droite, le bouton Volet. */
+.piecemaker-docx-viewer [data-testid="title-bar"] {
+  display: none !important;
+}
+
+.piecemaker-docx-viewer div:has(> [data-testid="formatting-bar"]) {
+  flex-direction: row !important;
+  align-items: center;
+  padding-top: 8px;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Barre de défilement horizontale de la barre de mise en forme : très fine. */
+.piecemaker-docx-viewer [data-testid="formatting-bar"] {
+  /* scrollbar-color hérité (mode sombre) ferait ignorer les règles ci-dessous. */
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"]::-webkit-scrollbar {
+  height: 3px;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"]::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: hsl(var(--muted-foreground) / 0.35);
+}
+
+.piecemaker-docx-toolbar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin: 0 8px 4px 0;
+}
