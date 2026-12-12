@@ -184,7 +184,8 @@ describe('identity consultation from a document', () => {
 
     await vi.waitFor(() => expect(container.querySelector('[aria-label="Identité"]')).not.toBeNull());
     const choice = container.querySelector<HTMLSelectElement>('[aria-label="Identité"]');
-    expect(choice?.options).toHaveLength(2);
+    expect([...choice!.options].filter((option) => !option.disabled)).toHaveLength(2);
+    expect(container.querySelector('.pmd-identity-header, .pmd-identity-context')).toBeNull();
     if (choice) {
       choice.value = '1';
       choice.dispatchEvent(new dom.window.Event('change'));
@@ -206,7 +207,7 @@ describe('identity consultation from a document', () => {
     } }));
     open('ÉCOLE FICTIVE');
     await vi.waitFor(() => expect(container.querySelector('[data-node-form] [data-profile-name]')?.textContent).toBe('École Fictive'));
-    container.querySelector<HTMLButtonElement>('[data-identity-close]')!.click();
+    expect(container.querySelector('.pmd-identity-header, .pmd-identity-context, [data-identity-tab], [data-identity-close]')).toBeNull();
     dom.window.dispatchEvent(new dom.window.Event('piecemaker:identity-close'));
     vi.mocked(knowledgeApi.graph).mockResolvedValue(graph);
     open('Jean Dupont');

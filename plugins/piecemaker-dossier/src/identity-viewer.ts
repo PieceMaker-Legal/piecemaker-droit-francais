@@ -22,12 +22,13 @@ const moreIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 
 const IDENTITY_STYLES = `
 .pmd-identity{min-width:0}
-.pmd-identity[data-consultation=true] [data-identity-tab=mapping]{display:none}
 .pmd-identity-header{display:flex;flex-shrink:0;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--pmd-border)}
 .pmd-identity-context{display:flex;flex-shrink:0;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--pmd-border);color:var(--pmd-muted);font-size:12px}
 .pmd-identity-context[hidden]{display:none}
 .pmd-identity-context strong{color:var(--pmd-ink);font-weight:600}
 .pmd-identity-context .pmd-select{width:auto;height:28px;padding:2px 8px;font-size:12px}
+.pmd-identity-chooser{margin-bottom:12px}
+.pmd-identity-chooser .pmd-select{width:100%}
 .pmd-identity-body{position:relative;flex:1;min-height:0;overflow:auto;padding:16px}
 .pmd-identity-body>.pmd-modal:not(:has(.pmd-dialog-compact)){position:static;display:block;padding:0;background:none}
 .pmd-identity-body>.pmd-modal>.pmd-dialog:not(.pmd-dialog-compact){width:auto;max-height:none;overflow:visible;border:0;border-radius:0;padding:0;box-shadow:none;background:transparent}
@@ -186,13 +187,16 @@ export function inject(): () => void {
 
   const dismiss = () => (requestClose ?? close)();
 
-  const ensurePanel = (container: HTMLElement) => {
-    if (panel?.parentElement === container) return;
+  // Consultation depuis le volet Word : la fiche seule, sans en-tête
+  // Fiche/Mapping ni bandeau « nom cliqué » ; ces éléments ne sont pas créés.
+  const ensurePanel = (container: HTMLElement, bare = false) => {
+    if (panel?.parentElement === container && (panel.dataset.bare === 'true') === bare) return;
     close();
     panel = document.createElement('aside');
     panel.className = 'pmd-root piecemaker-ui pmd-identity';
     panel.setAttribute('aria-label', 'Pseudonymisation');
-    panel.innerHTML = `<header class="pmd-identity-header"><div class="pmd-tabs" role="tablist"><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="fiche">Fiche</button><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="mapping">Mapping</button></div><span class="pmd-spacer"></span><button type="button" class="pmd-icon-button piecemaker-button piecemaker-button--icon" data-identity-close aria-label="Fermer la visionneuse">×</button></header><div class="pmd-identity-context" data-identity-context></div><div data-identity-error></div><div class="pmd-identity-body" data-identity-body></div>`;
+    panel.dataset.bare = String(bare);
+    panel.innerHTML = `${bare ? '' : `<header class="pmd-identity-header"><div class="pmd-tabs" role="tablist"><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="fiche">Fiche</button><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="mapping">Mapping</button></div><span class="pmd-spacer"></span><button type="button" class="pmd-icon-button piecemaker-button piecemaker-button--icon" data-identity-close aria-label="Fermer la visionneuse">×</button></header><div class="pmd-identity-context" data-identity-context></div>`}<div data-identity-error></div><div class="pmd-identity-body" data-identity-body></div>`;
     container.replaceChildren(panel);
     body = panel.querySelector<HTMLElement>('[data-identity-body]');
     panel.querySelector('[data-identity-close]')?.addEventListener('click', dismiss);
@@ -272,6 +276,24 @@ export function inject(): () => void {
     if (errorSlot) errorSlot.innerHTML = error ? `<div class="pmd-error">${escapeHtml(error)}</div>` : '';
   };
 
+  // Sans bandeau de contexte, le choix entre homonymes d'un même dossier
+  // se fait en tête de la fiche.
+  const matchChooser = (): HTMLElement | null => {
+    if (panel?.dataset.bare !== 'true' || matches.length <= 1) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'pmd-identity-chooser';
+    const options = matches.map((entry, index) => {
+      const label = graphs.get(entry.projectId)?.nodes.find((candidate) => candidate.id === entry.nodeId)?.label || entry.word;
+      return `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    });
+    wrap.innerHTML = `<select class="pmd-select" data-identity-match aria-label="Identité">${focus ? '' : '<option value="" selected disabled>Choisir…</option>'}${options.join('')}</select>`;
+    wrap.querySelector<HTMLSelectElement>('select')?.addEventListener('change', (event) => {
+      focus = matches[Number((event.target as HTMLSelectElement).value)] || focus;
+      render();
+    });
+    return wrap;
+  };
+
   const renderFiche = () => {
     if (!body) return;
     if (adding !== null) {
@@ -281,11 +303,15 @@ export function inject(): () => void {
     const current = focus;
     const graph = current ? graphs.get(current.projectId) : undefined;
     const node = current && graph?.nodes.find((entry) => entry.id === current.nodeId);
+    const chooser = matchChooser();
     if (!current || !graph || !node) {
-      body.innerHTML = `<div class="pmd-empty">${consultation ? 'Aucune identité correspondante dans ce dossier.' : current ? 'Ce pseudonyme n’existe plus dans le mapping.' : 'Aucun pseudonyme sélectionné.'}</div>`;
+      body.innerHTML = chooser && !current
+        ? '<div class="pmd-empty">Plusieurs identités portent ce nom : choisissez-en une.</div>'
+        : `<div class="pmd-empty">${consultation ? 'Aucune identité correspondante dans ce dossier.' : current ? 'Ce pseudonyme n’existe plus dans le mapping.' : 'Aucun pseudonyme sélectionné.'}</div>`;
+      if (chooser) body.prepend(chooser);
       return;
     }
-    body.replaceChildren();
+    body.replaceChildren(...(chooser ? [chooser] : []));
     nodeEditor(body, { graph }, node, async (operations) => {
       await save(current.projectId, operations);
       if (error) throw new Error(error);
@@ -467,7 +493,7 @@ export function inject(): () => void {
   };
 
   const openConsultation = async (target: IdentityConsultation, container: HTMLElement, onClose: () => void) => {
-    ensurePanel(container);
+    ensurePanel(container, true);
     consultation = target;
     panel?.setAttribute('data-consultation', 'true');
     requestClose = onClose;
