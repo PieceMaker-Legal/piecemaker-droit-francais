@@ -12,12 +12,14 @@ import type { Tool } from '@mistralai/mistralai/models/components';
 
 import { providerSkillsService } from '@/modules/providers/index.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
+import { canonicalHookFields, isFeatureRunIdentity, isLegalSearchIdentity, resolveCallIdentity } from '@/modules/piecemaker-mcp/index.js';
+import type { CallIdentity } from '@/modules/piecemaker-mcp/index.js';
 
 import { vendorMcpServer } from '../mcp-declaration.js';
 import { readJson, readToml } from '../library/provider-connectors.js';
 import { normalizeProviderConnector } from '../library/connector-installation.js';
 
-export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir(), coordinator = false) {
+export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir(), coordinator = false, agentType = '') {
   const clients: Client[] = [];
   const tools = new Map<string, { name: string; definition: Tool; readOnly: boolean; execute(input: Record<string, unknown>): Promise<string> }>();
   const failures: string[] = [];
@@ -28,6 +30,8 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
     'server/piecemaker/vendor/installer/assets/claude-hooks/piecemaker-guard-secrets.mjs',
   ].map(file => path.join(applicationRoot, file));
   const classifyScript = path.join(applicationRoot, 'server/piecemaker/vendor/piecemaker-plugin/scripts/classify-ai-documents.mjs');
+  const legalSearchScript = path.join(applicationRoot, 'server/piecemaker/vendor/piecemaker-plugin/scripts/guard-legal-search.mjs');
+  const HISTORICAL_SEARCH_TOOL = /^mcp__.*legifrance.*__Search_/;
 
   const run = (command: string, args: string[], input?: string, shell = false) => new Promise<string>((resolve, reject) => {
     const child = spawn(command, args, { cwd, env: { ...process.env }, shell, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -54,12 +58,32 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
       if (decision?.permissionDecision === 'deny') throw new Error(decision.permissionDecisionReason || 'Accès refusé par la protection PieceMaker.');
       if (decision?.updatedInput) guarded = decision.updatedInput;
     }
+    const identity = resolveCallIdentity(toolName, guarded, { subagent: agentType || null });
+    if (identity && isLegalSearchIdentity(identity) && !HISTORICAL_SEARCH_TOOL.test(toolName)) {
+      const result = await run(process.execPath, [legalSearchScript], JSON.stringify({
+        tool_name: toolName,
+        tool_input: guarded,
+        cwd,
+        ...(agentType ? { agent_type: agentType } : {}),
+        ...canonicalHookFields(identity),
+      }));
+      if (result.trim()) {
+        const decision = JSON.parse(result).hookSpecificOutput;
+        if (decision?.permissionDecision === 'deny') throw new Error(decision.permissionDecisionReason || 'Recherche Légifrance réservée au sous-agent research-maker.');
+      }
+    }
     return guarded;
   };
 
   const featureScript = path.join(applicationRoot, 'server/piecemaker/vendor/piecemaker-plugin/scripts/herisson.mjs');
-  const checked = async (toolName: string, input: Record<string, unknown>, done: string) => {
-    const result = await run(process.execPath, [featureScript], JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: toolName, tool_input: input, cwd })).catch(() => '');
+  const checked = async (toolName: string, input: Record<string, unknown>, done: string, identity?: CallIdentity) => {
+    const result = await run(process.execPath, [featureScript], JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: toolName,
+      tool_input: input,
+      cwd,
+      ...(identity ? canonicalHookFields(identity) : {}),
+    })).catch(() => '');
     let context = '';
     try { context = result.trim() ? JSON.parse(result).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { context = ''; }
     return context ? `${done}\n\n${context}` : done;
@@ -184,8 +208,8 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
               readOnly: tool.annotations?.readOnlyHint === true,
               definition: { type: 'function', function: { name: apiName, description: `${toolName}\n${tool.description ?? ''}`, parameters: tool.inputSchema } },
               execute: async input => {
-                await guard(toolName, input);
-                const result = await client.callTool({ name: tool.name, arguments: input }, undefined, { timeout: 120000, signal });
+                const guarded = await guard(toolName, input);
+                const result = await client.callTool({ name: tool.name, arguments: guarded }, undefined, { timeout: 120000, signal });
                 const blocks = Array.isArray(result.content) ? result.content : [];
                 const content = blocks.map(block => {
                   if (block.type === 'text') return block.text;
@@ -195,6 +219,8 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
                   return JSON.stringify(block);
                 }).join('\n') || JSON.stringify(result.structuredContent ?? result.toolResult) || '';
                 if (result.isError) throw new Error(content);
+                const identity = resolveCallIdentity(toolName, guarded, { subagent: agentType || null });
+                if (identity && isFeatureRunIdentity(identity)) return checked(toolName, guarded, content, identity);
                 return content;
               },
             });

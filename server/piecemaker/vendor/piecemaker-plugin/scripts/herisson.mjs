@@ -48,11 +48,27 @@ export function touchedFiles(payload) {
 }
 
 const FEATURE_TOOL = /^mcp__features__Feature$/;
+const FEATURE_OPERATION_TOOL = /^(?:mcp__)?piecebridge__(features\..+)$/;
+const COMPACT_TOOL = /(?:^|[._])pm_act$/;
+
+function featureRunCommand(operation, rawArgs) {
+  if (typeof operation !== 'string' || !operation.startsWith('features.')) return '';
+  const [feature, command] = operation.slice('features.'.length).split('.');
+  let args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
+  if (args.args && typeof args.args === 'object' && !Array.isArray(args.args) && typeof args.action === 'string') args = args.args;
+  try { return `pm ${pmArgv(feature, command, args).join(' ')}`; } catch { return ''; }
+}
 
 function issuedCommand(payload) {
+  const canonical = featureRunCommand(String(payload?.canonical_operation || ''), payload?.canonical_arguments);
+  if (canonical) return canonical;
   const input = payload?.tool_input || {};
-  if (payload?.tool_name === 'Bash') return String(Array.isArray(input.command) ? input.command.join(' ') : input.command || '');
-  if (!FEATURE_TOOL.test(String(payload?.tool_name || '')) || input.action !== 'run') return '';
+  const name = String(payload?.tool_name || '');
+  if (name === 'Bash') return String(Array.isArray(input.command) ? input.command.join(' ') : input.command || '');
+  if (COMPACT_TOOL.test(name)) return featureRunCommand(String(input.operation || ''), input.args);
+  const operation = FEATURE_OPERATION_TOOL.exec(name)?.[1];
+  if (operation) return featureRunCommand(operation, input);
+  if (!FEATURE_TOOL.test(name) || input.action !== 'run') return '';
   try { return `pm ${pmArgv(input.name, input.command, input.args ?? {}).join(' ')}`; } catch { return ''; }
 }
 

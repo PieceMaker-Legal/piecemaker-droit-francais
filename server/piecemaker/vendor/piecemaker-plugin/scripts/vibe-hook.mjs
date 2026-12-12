@@ -6,12 +6,13 @@ import { pathToFileURL } from 'node:url';
 import { readHookPayload } from './lib/hook-io.mjs';
 
 const TOOLS = { read_file: 'Read', write_file: 'Write', edit: 'Edit', search_replace: 'Edit', grep: 'Grep', task: 'Task', 'subagent.spawn': 'Task', 'process.start': 'Bash' };
+const MCP_TOOL = /^(?:mcp_)?((?:[^.]*legifrance[^._]*)|(?:features|artifacts|fil|orchestrateur|piecebridge))[._](.+)$/i;
 
 export function claudeToolName(name) {
   const tool = String(name || '').replace(/^file_system\./, '');
   if (TOOLS[tool]) return TOOLS[tool];
   if (/bash$|^windows_shell$/.test(tool)) return 'Bash';
-  const mcp = /^(?:mcp_)?([^.]*legifrance[^._]*)[._](.+)$/i.exec(tool);
+  const mcp = MCP_TOOL.exec(tool);
   return mcp ? `mcp__${mcp[1]}__${mcp[2]}` : tool;
 }
 

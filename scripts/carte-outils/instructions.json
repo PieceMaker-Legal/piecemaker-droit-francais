@@ -385,6 +385,16 @@
     },
     {
       "de": "evt:mistral",
+      "vers": "hook:guard-legal-search",
+      "note": "Pour les appels du serveur unifié piecebridge (noms natifs legal.Search_* et appels compacts pm_read/pm_act), la garde recherche s’exécute en code, avec l’opération résolue du registre et le contexte de sous-agent fourni par le runtime."
+    },
+    {
+      "de": "evt:mistral",
+      "vers": "herisson",
+      "note": "Après une commande Feature concernée (outil Feature historique, nom natif features.* ou appel compact pm_act du serveur unifié), le Hérisson reçoit l'identité Features résolue et lance son vérificateur."
+    },
+    {
+      "de": "evt:mistral",
       "vers": "hook:vibe",
       "note": "Pont des hooks vers Mistral Vibe."
     },

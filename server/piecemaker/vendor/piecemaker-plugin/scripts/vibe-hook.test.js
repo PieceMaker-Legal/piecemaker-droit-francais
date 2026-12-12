@@ -41,6 +41,8 @@ test('traduit les noms d’outils Vibe en noms Claude', async () => {
     ['Read', 'Write', 'Edit', 'Grep', 'Bash', 'Bash', 'Bash', 'Task', 'mcp__legifrance__Search_Jurisprudence', 'autre']);
   assert.deepEqual(['file_system.read_file', 'file_system.write_file', 'file_system.search_replace', 'file_system.bash', 'process.start', 'subagent.spawn', 'mcp_legifrance.Search_Code'].map(claudeToolName),
     ['Read', 'Write', 'Edit', 'Bash', 'Bash', 'Task', 'mcp__legifrance__Search_Code']);
+  assert.deepEqual(['piecebridge_pm_act', 'piecebridge_pm_read', 'piecebridge_legal.Search_Jurisprudence', 'piecebridge_legal.consulter_article', 'piecebridge_features.tabular_review.prepare_review', 'features_Feature', 'legifrance_consulter_decision'].map(claudeToolName),
+    ['mcp__piecebridge__pm_act', 'mcp__piecebridge__pm_read', 'mcp__piecebridge__legal.Search_Jurisprudence', 'mcp__piecebridge__legal.consulter_article', 'mcp__piecebridge__features.tabular_review.prepare_review', 'mcp__features__Feature', 'mcp__legifrance__consulter_decision']);
 });
 
 test('protect-originals refuse la lecture d’une pièce protégée', () => {

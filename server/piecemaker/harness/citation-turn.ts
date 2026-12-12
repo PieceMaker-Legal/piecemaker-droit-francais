@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import type { NormalizedMessage } from '@/shared/types.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
+import { legalSourceIdOf, resolveCallIdentity } from '@/modules/piecemaker-mcp/index.js';
 
 import { resolvePieceRef } from '../file-links.js';
 
@@ -17,7 +18,6 @@ const vendor = path.join(root, 'server/piecemaker/vendor/piecemaker-plugin/scrip
 const { parseCitationsWithDiagnostics } = require(path.join(vendor, 'citations.cjs'));
 const { verifyCitations } = require(path.join(vendor, 'verify-citations.cjs'));
 const { extractFullText, extractSourceTitle } = require(path.join(root, 'server/piecemaker/harness/decisions.cjs'));
-const SOURCE_TOOL = /(?:^|_)consulter_(?:decision|article)$/;
 const { markdownCounterpart } = require(path.join(vendor, 'protection.cjs'));
 const JSZip = require('jszip');
 const OPEN = '<CITATIONS>';
@@ -314,13 +314,10 @@ export function createCitationTurn(options: {
     get hasCitations() { return hidden; },
     observe(message: NormalizedMessage) {
       if (message.parentToolUseId) return;
-      if (message.kind === 'tool_use' && message.toolId && SOURCE_TOOL.test(message.toolName ?? '')) {
-        let input = record(message.toolInput);
-        if (typeof message.toolInput === 'string') {
-          try { input = record(JSON.parse(message.toolInput)); } catch { return; }
-        }
-        const id = input.text_id ?? input.article_id ?? input.id;
-        if (typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id)) calls.set(message.toolId, id);
+      if (message.kind === 'tool_use' && message.toolId) {
+        const identity = resolveCallIdentity(message.toolName ?? '', message.toolInput);
+        const id = identity ? legalSourceIdOf(identity) : null;
+        if (id) calls.set(message.toolId, id);
       }
       if (message.kind === 'tool_use' && message.toolId) {
         const command = commandOf(message.toolInput);

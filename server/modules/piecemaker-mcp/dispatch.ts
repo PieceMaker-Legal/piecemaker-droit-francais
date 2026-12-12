@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { Operation } from './catalogue.js';
+import { identityOfOperation, META_OPERATION_IDS } from './identity.js';
+import type { CallIdentity, CallIdentityContext, DispatchMode, MetaOperationId } from './identity.js';
 import { createLegalAdapter, validateLegalArguments } from './legal-adapter.js';
 import type { LegalAdapter, LegalAdapterContext, LegalToolContract } from './legal-adapter.js';
 import { createNodeAdapter } from './node-adapters.js';
@@ -9,13 +11,10 @@ import type { NodeAdapter, NodeAdapterContext, NodeEngineName } from './node-ada
 import { resolveOperation } from './profiles.js';
 import type { ExecutionProfile } from './profiles.js';
 
-export const META_OPERATION_IDS = ['pm_search', 'pm_describe', 'pm_read', 'pm_act'] as const;
-
-export type DispatchMode = 'read' | 'act';
-
 export type DispatchCallOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
+  meta?: MetaOperationId | null;
 };
 
 export type DispatchRefusalReason =
@@ -32,10 +31,13 @@ export type DispatchRefusalReason =
 
 export type DispatchOutcome =
   | { refused: true; reason: DispatchRefusalReason; message: string }
-  | { refused: false; result: CallToolResult };
+  | { refused: false; result: CallToolResult; identity: CallIdentity };
 
 export type DispatchSessionContext = NodeAdapterContext & LegalAdapterContext & {
   profile: ExecutionProfile;
+  subagent?: string | null;
+  chat?: string | null;
+  turn?: string | null;
 };
 
 export type DispatchSession = {
@@ -63,9 +65,9 @@ function invalidArguments(error: z.ZodError): DispatchOutcome {
   return refusal('invalid_arguments', `Arguments refusés par le contrat : ${details}`);
 }
 
-function engineFailure(error: unknown): DispatchOutcome {
+function engineFailure(error: unknown, identity: CallIdentity): DispatchOutcome {
   const message = error instanceof Error ? error.message : String(error);
-  return { refused: false, result: { content: [{ type: 'text', text: message }], isError: true } };
+  return { refused: false, result: { content: [{ type: 'text', text: message }], isError: true }, identity };
 }
 
 function runInput(operation: Operation, args: Record<string, unknown>): Record<string, unknown> {
@@ -88,6 +90,13 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
     adapters.set(engine, adapter);
     return adapter;
   };
+
+  const identityContextOf = (options?: DispatchCallOptions): CallIdentityContext => ({
+    subagent: context.subagent ?? null,
+    chat: context.chat ?? null,
+    turn: context.turn ?? null,
+    meta: options?.meta ?? null,
+  });
 
   return {
     async call(mode, operationId, args, options) {
@@ -113,12 +122,13 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
       if (operation.origin.server === 'legifrance') {
         const validated = validateLegalArguments(operation.contract as LegalToolContract, args);
         if (!validated.ok) return refusal('invalid_arguments', `Arguments refusés par le contrat : ${validated.issues.join(' ; ')}`);
+        const identity = identityOfOperation(operation, args, identityContextOf(options));
         try {
           const outcome = await (legal ??= createLegalAdapter(context)).callLegal(operation.origin.tool, validated.value, options);
           if (outcome.refused) return refusal(outcome.reason, outcome.message);
-          return { refused: false, result: outcome.result };
+          return { refused: false, result: outcome.result, identity };
         } catch (error) {
-          return engineFailure(error);
+          return engineFailure(error, identity);
         }
       }
       if (operation.origin.server === 'features' || operation.origin.server === 'artifacts') {
@@ -128,21 +138,23 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
         const contract = operation.contract as CompositeToolContract;
         const parsed = z.strictObject(contract.inputSchema).safeParse(runInput(operation, args));
         if (!parsed.success) return invalidArguments(parsed.error);
+        const identity = identityOfOperation(operation, args, identityContextOf(options));
         try {
           const result = await adapterOf(operation.origin.server).callTool(operation.origin.tool, parsed.data);
-          return { refused: false, result };
+          return { refused: false, result, identity };
         } catch (error) {
-          return engineFailure(error);
+          return engineFailure(error, identity);
         }
       }
       const contract = operation.contract as RelayToolContract;
       const parsed = z.strictObject({ session_key: z.string().min(1), ...contract[1] }).safeParse(args);
       if (!parsed.success) return invalidArguments(parsed.error);
+      const identity = identityOfOperation(operation, args, identityContextOf(options));
       try {
         const result = await adapterOf(operation.origin.server).callTool(operation.origin.tool, parsed.data);
-        return { refused: false, result };
+        return { refused: false, result, identity };
       } catch (error) {
-        return engineFailure(error);
+        return engineFailure(error, identity);
       }
     },
     async close() {

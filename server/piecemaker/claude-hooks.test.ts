@@ -19,7 +19,12 @@ test('registers the Légifrance search guard in Claude settings and keeps person
     const status = reconcileClaudeHooks(applicationRoot, home);
     assert.equal(status.ok, true);
     const groups = JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.PreToolUse as Array<{ matcher: string; hooks: Array<{ command: string }> }>;
-    assert.ok(groups.some((group) => group.matcher === 'mcp__.*legifrance.*__Search_.*' && group.hooks[0].command.includes('guard-legal-search.mjs')));
+    const legalMatcher = 'mcp__.*legifrance.*__Search_.*|mcp__piecebridge__legal\\.Search_.*|mcp__piecebridge__pm_(?:read|act)';
+    const legal = groups.find((group) => group.matcher === legalMatcher);
+    assert.ok(legal?.hooks[0].command.includes('guard-legal-search.mjs'));
+    for (const name of ['mcp__legifrance__Search_Jurisprudence', 'mcp__piecebridge__legal.Search_Code', 'mcp__piecebridge__pm_read', 'mcp__piecebridge__pm_act']) {
+      assert.ok(new RegExp(legalMatcher).test(name));
+    }
     assert.ok(groups.some((group) => group.matcher === 'Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob' && group.hooks[0].command.includes('guard-ontologie.mjs')));
     assert.ok(groups.some((group) => group.hooks[0].command === 'echo perso'));
     for (const event of ['SubagentStart', 'SubagentStop']) {
@@ -43,7 +48,7 @@ test('registers the Légifrance search guard and the sub-agent check in Codex ho
     assert.equal((await reconcileCodexHooks(applicationRoot, home)).ok, true);
     assert.equal((await reconcileCodexHooks(applicationRoot, home)).ok, true);
     const groups = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse as Array<{ matcher: string; hooks: Array<{ command: string }> }>;
-    const guards = groups.filter((group) => group.matcher === 'mcp__.*legifrance.*__Search_.*');
+    const guards = groups.filter((group) => group.matcher === 'mcp__.*legifrance.*__Search_.*|mcp__piecebridge__legal\\.Search_.*|mcp__piecebridge__pm_(?:read|act)');
     assert.equal(guards.length, 1);
     assert.ok(guards[0].hooks[0].command.includes('PIECEMAKER_HOOK_CLIENT=codex'));
     const cuaGuards = groups.filter((group) => group.matcher === '^(js|js_reset|mcp__cua_repl__js|mcp__cua_repl__js_reset)$');

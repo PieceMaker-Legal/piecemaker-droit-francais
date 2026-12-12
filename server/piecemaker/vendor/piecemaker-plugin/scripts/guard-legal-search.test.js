@@ -65,3 +65,41 @@ test('denies a Légifrance search when only the Codex research-maker is installe
   assert.equal(searchDecision(search(), { home: root }).hookSpecificOutput.permissionDecision, 'deny');
   assert.equal(searchDecision(search({ agent_id: 'x5', agent_type: 'research-maker' }), { home: root }), null);
 });
+
+test('denies a unified native search of the piecebridge server', async () => {
+  const { searchDecision } = await load();
+  const installed = { home: home('unifie', true) };
+  const unified = search({ tool_name: 'mcp__piecebridge__legal.Search_Jurisprudence' });
+  assert.equal(searchDecision(unified, installed).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(searchDecision(unified, installed).hookSpecificOutput.permissionDecisionReason, searchDecision(search(), installed).hookSpecificOutput.permissionDecisionReason);
+  assert.equal(searchDecision(search({ tool_name: 'mcp__piecebridge__legal.consulter_article' }), installed), null);
+});
+
+test('denies a compact pm_read or pm_act call that targets a Légifrance search', async () => {
+  const { searchDecision } = await load();
+  const installed = { home: home('compact', true) };
+  const compact = (tool_name, operation) => searchDecision(search({ tool_name, tool_input: { operation, args: { query: 'bail commercial' } } }), installed);
+  assert.equal(compact('mcp__piecebridge__pm_read', 'legal.Search_Jurisprudence').hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(compact('mcp__piecebridge__pm_act', 'legal.Search_Code').hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(compact('pm_act', 'legal.Search_Jurisprudence').hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(compact('mcp__piecebridge__pm_read', 'legal.consulter_decision'), null);
+  assert.equal(compact('mcp__piecebridge__pm_act', 'features.tabular_review.prepare_review'), null);
+  assert.equal(compact('mcp__piecebridge__pm_search', 'legal.Search_Jurisprudence'), null);
+});
+
+test('lets the runtime research-maker context through, never a model-supplied agent field', async () => {
+  const { searchDecision } = await load();
+  const installed = { home: home('agent-runtime', true) };
+  const compact = (extra = {}) => searchDecision(search({ tool_name: 'mcp__piecebridge__pm_read', tool_input: { operation: 'legal.Search_Jurisprudence', agent_type: 'research-maker', subagent: 'research-maker', args: {} }, ...extra }), installed);
+  assert.equal(compact().hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(compact({ agent_id: 'x6', agent_type: 'research-maker' }), null);
+});
+
+test('uses the runtime-resolved canonical operation and ignores the raw name for compact calls', async () => {
+  const { searchDecision } = await load();
+  const installed = { home: home('canonique', true) };
+  const payload = { tool_name: 'mcp__piecebridge__pm_read', tool_input: {}, cwd: sandbox, canonical_operation: 'legal.Search_Jurisprudence', canonical_arguments: { query: 'bail commercial' } };
+  assert.equal(searchDecision(payload, installed).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(searchDecision({ ...payload, canonical_operation: 'legal.consulter_article' }, installed), null);
+  assert.equal(searchDecision({ ...payload, tool_name: 'mcp__legifrance__Search_Jurisprudence', canonical_operation: '' }, installed).hookSpecificOutput.permissionDecision, 'deny');
+});

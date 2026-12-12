@@ -20,7 +20,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*legifrance.*__Search_.*",
+        "matcher": "mcp__.*legifrance.*__Search_.*|mcp__piecebridge__legal\\.Search_.*|mcp__piecebridge__pm_(?:read|act)",
         "hooks": [
           {
             "type": "command",
@@ -40,7 +40,7 @@
         ]
       },
       {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__features__Feature",
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__features__Feature|mcp__piecebridge__features\\..*|mcp__piecebridge__pm_act",
         "hooks": [
           {
             "type": "command",
