@@ -113,6 +113,39 @@ test('an SDK write to a registered feature file returns its verifier report', { 
   assert.equal(await toolbox.tools.get('Write')!.execute({ file_path: 'notes.md', content: 'Notes fictives.' }), 'Fichier enregistré.');
 });
 
+test('le contexte de sous-agent du runtime atteint la garde recherche avec les champs canoniques', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mistral-canonical-guard-'));
+  t.after(async () => { await fs.rm(root, { recursive: true, force: true }); });
+  await fs.mkdir(path.join(root, '.vibe', 'agents'), { recursive: true });
+  await fs.writeFile(path.join(root, '.vibe', 'agents', 'research-maker.toml'), 'instructions = "Recherche fictive."');
+  t.mock.method(providerSkillsService, 'listProviderSkills', async () => []);
+  const moduleUrl = (name: string) => JSON.stringify(pathToFileURL(path.resolve('node_modules/@modelcontextprotocol/sdk/dist/esm', name)).href);
+  const server = path.join(root, 'fixture.mjs');
+  await fs.writeFile(server, `
+import {Server} from ${moduleUrl('server/index.js')};
+import {StdioServerTransport} from ${moduleUrl('server/stdio.js')};
+import {ListToolsRequestSchema,CallToolRequestSchema} from ${moduleUrl('types.js')};
+const server=new Server({name:'fixture',version:'1.0.0'},{capabilities:{tools:{}}});
+server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[{name:'pm_read',description:'Lecteur compact fictif',inputSchema:{type:'object',properties:{operation:{type:'string'},args:{type:'object',additionalProperties:true}},required:['operation','args'],additionalProperties:false},annotations:{readOnlyHint:true}}]}));
+server.setRequestHandler(CallToolRequestSchema,async request=>({content:[{type:'text',text:'MCP-'+request.params.arguments.operation}]}));
+await server.connect(new StdioServerTransport());
+`);
+  await fs.writeFile(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { piecebridge: { command: process.execPath, args: [server] } } }));
+  const recherche = { operation: 'legal.Search_Jurisprudence', args: { query: 'bail commercial' } };
+  const principal = await createMistralTools(root, [], AbortSignal.timeout(30000), root);
+  try {
+    await assert.rejects(principal.tools.get('mcp__piecebridge__pm_read')!.execute(recherche), /réservée au sous-agent research-maker/);
+  } finally {
+    await principal.close();
+  }
+  const delegate = await createMistralTools(root, [], AbortSignal.timeout(30000), root, false, 'research-maker');
+  try {
+    assert.equal(await delegate.tools.get('mcp__piecebridge__pm_read')!.execute(recherche), 'MCP-legal.Search_Jurisprudence');
+  } finally {
+    await delegate.close();
+  }
+});
+
 test('le SDK Mistral découvre le MCP orchestrateur uniquement pour le coordinateur', async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'mistral-mcp-agent-'));
   t.after(() => fs.rm(home, { recursive: true, force: true }));

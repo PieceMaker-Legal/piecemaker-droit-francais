@@ -13,15 +13,22 @@ import type { Tool } from '@mistralai/mistralai/models/components';
 import { providerSkillsService } from '@/modules/providers/index.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 import { canonicalHookFields, isFeatureRunIdentity, isLegalSearchIdentity, resolveCallIdentity } from '@/modules/piecemaker-mcp/index.js';
-import type { CallIdentity } from '@/modules/piecemaker-mcp/index.js';
+import type { CallIdentity, CallIdentityContext } from '@/modules/piecemaker-mcp/index.js';
 
 import { vendorMcpServer } from '../mcp-declaration.js';
 import { readJson, readToml } from '../library/provider-connectors.js';
 import { normalizeProviderConnector } from '../library/connector-installation.js';
 
-export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir(), coordinator = false, agentType = '') {
+export type MistralSessionContext = { chat?: string | null; turn?: string | null };
+
+export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir(), coordinator = false, agentType = '', sessionContext: MistralSessionContext = {}) {
+  const identityContext = (subagent?: string | null): CallIdentityContext => ({
+    subagent: subagent ?? (agentType || null),
+    chat: sessionContext.chat ?? null,
+    turn: sessionContext.turn ?? null,
+  });
   const clients: Client[] = [];
-  const tools = new Map<string, { name: string; definition: Tool; readOnly: boolean; execute(input: Record<string, unknown>): Promise<string> }>();
+  const tools = new Map<string, { name: string; definition: Tool; readOnly: boolean; execute(input: Record<string, unknown>, subagent?: string | null): Promise<string> }>();
   const failures: string[] = [];
   const applicationRoot = findApplicationRoot(getModuleDirectory(import.meta.url));
   const guardScripts = [
@@ -49,7 +56,7 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
     child.stdin.end(input);
   });
 
-  const guard = async (toolName: string, input: Record<string, unknown>) => {
+  const guard = async (toolName: string, input: Record<string, unknown>, subagent?: string | null) => {
     let guarded = input;
     for (const script of guardScripts) {
       const result = await run(process.execPath, [script], JSON.stringify({ tool_name: toolName, tool_input: guarded, cwd }));
@@ -58,13 +65,14 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
       if (decision?.permissionDecision === 'deny') throw new Error(decision.permissionDecisionReason || 'Accès refusé par la protection PieceMaker.');
       if (decision?.updatedInput) guarded = decision.updatedInput;
     }
-    const identity = resolveCallIdentity(toolName, guarded, { subagent: agentType || null });
+    const identity = resolveCallIdentity(toolName, guarded, identityContext(subagent));
     if (identity && isLegalSearchIdentity(identity) && !HISTORICAL_SEARCH_TOOL.test(toolName)) {
+      const activeAgent = subagent ?? (agentType || '');
       const result = await run(process.execPath, [legalSearchScript], JSON.stringify({
         tool_name: toolName,
         tool_input: guarded,
         cwd,
-        ...(agentType ? { agent_type: agentType } : {}),
+        ...(activeAgent ? { agent_type: activeAgent } : {}),
         ...canonicalHookFields(identity),
       }));
       if (result.trim()) {
@@ -94,7 +102,7 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
   };
   const classify = (toolName: string, input: Record<string, unknown>) => run(process.execPath, [classifyScript], JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: toolName, tool_input: input, tool_response: { success: true }, cwd })).catch(() => undefined);
 
-  const add = (name: string, description: string, properties: Record<string, unknown>, required: string[], readOnly: boolean, execute: (input: Record<string, unknown>) => Promise<string>) => {
+  const add = (name: string, description: string, properties: Record<string, unknown>, required: string[], readOnly: boolean, execute: (input: Record<string, unknown>, subagent?: string | null) => Promise<string>) => {
     tools.set(name, { name, readOnly, execute, definition: { type: 'function', function: {
       name, description, parameters: { type: 'object', properties, required, additionalProperties: false },
     } } });
@@ -113,33 +121,33 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
     return file;
   };
   const string = { type: 'string' };
-  add('Read', 'Lire un fichier texte. Les pièces originales protégées et secrets sont refusés.', { file_path: string }, ['file_path'], true, async input => {
+  add('Read', 'Lire un fichier texte. Les pièces originales protégées et secrets sont refusés.', { file_path: string }, ['file_path'], true, async (input, subagent) => {
     const file = await target(input);
-    await guard('Read', { file_path: file });
+    await guard('Read', { file_path: file }, subagent);
     const info = await fs.stat(file);
     if (info.size > 1000000) throw new Error('Fichier trop volumineux : utilisez Bash pour une lecture ciblée.');
     return fs.readFile(file, 'utf8');
   });
-  add('Write', 'Écrire un fichier texte complet.', { file_path: string, content: string }, ['file_path', 'content'], false, async input => {
+  add('Write', 'Écrire un fichier texte complet.', { file_path: string, content: string }, ['file_path', 'content'], false, async (input, subagent) => {
     const file = await target(input);
-    await guard('Read', { file_path: file });
-    await guard('Write', { ...input, file_path: file });
+    await guard('Read', { file_path: file }, subagent);
+    await guard('Write', { ...input, file_path: file }, subagent);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, text(input, 'content'), 'utf8');
     return checked('Write', { file_path: file }, 'Fichier enregistré.');
   });
-  add('Edit', 'Remplacer un texte présent une seule fois dans un fichier.', { file_path: string, old_string: string, new_string: string }, ['file_path', 'old_string', 'new_string'], false, async input => {
+  add('Edit', 'Remplacer un texte présent une seule fois dans un fichier.', { file_path: string, old_string: string, new_string: string }, ['file_path', 'old_string', 'new_string'], false, async (input, subagent) => {
     const file = await target(input);
-    await guard('Read', { file_path: file });
-    await guard('Edit', { ...input, file_path: file });
+    await guard('Read', { file_path: file }, subagent);
+    await guard('Edit', { ...input, file_path: file }, subagent);
     const content = await fs.readFile(file, 'utf8');
     const old = text(input, 'old_string');
     if (!old || content.split(old).length !== 2) throw new Error('Le texte à remplacer doit être présent une seule fois.');
     await fs.writeFile(file, content.replace(old, () => text(input, 'new_string')), 'utf8');
     return checked('Edit', { file_path: file }, 'Modification enregistrée.');
   });
-  add('Bash', 'Exécuter une commande dans le dossier courant (shell Windows ou Unix selon le poste).', { command: string }, ['command'], false, async input => {
-    const guarded = await guard('Bash', { command: text(input, 'command') });
+  add('Bash', 'Exécuter une commande dans le dossier courant (shell Windows ou Unix selon le poste).', { command: string }, ['command'], false, async (input, subagent) => {
+    const guarded = await guard('Bash', { command: text(input, 'command') }, subagent);
     const output = await run(text(guarded, 'command'), [], undefined, true);
     await classify('Bash', guarded);
     return checked('Bash', guarded, output);
@@ -150,10 +158,10 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
     .filter(skill => !disabled.has(skill.name.toLowerCase()));
   if (skills.length) add('skill', 'Charger les instructions complètes d’un skill disponible. Suivre ses instructions et résoudre ses fichiers relatifs depuis son dossier.', {
     name: { type: 'string', enum: skills.map(skill => skill.name) },
-  }, ['name'], true, async input => {
+  }, ['name'], true, async (input, subagent) => {
     const skill = skills.find(item => item.name === text(input, 'name'));
     if (!skill) throw new Error('Skill indisponible dans ce dossier.');
-    await guard('Read', { file_path: skill.sourcePath });
+    await guard('Read', { file_path: skill.sourcePath }, subagent);
     return `Dossier du skill : ${path.dirname(skill.sourcePath)}\n\n${await fs.readFile(skill.sourcePath, 'utf8')}`;
   });
 
@@ -207,8 +215,8 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
               name: toolName,
               readOnly: tool.annotations?.readOnlyHint === true,
               definition: { type: 'function', function: { name: apiName, description: `${toolName}\n${tool.description ?? ''}`, parameters: tool.inputSchema } },
-              execute: async input => {
-                const guarded = await guard(toolName, input);
+              execute: async (input, subagent) => {
+                const guarded = await guard(toolName, input, subagent);
                 const result = await client.callTool({ name: tool.name, arguments: guarded }, undefined, { timeout: 120000, signal });
                 const blocks = Array.isArray(result.content) ? result.content : [];
                 const content = blocks.map(block => {
@@ -219,7 +227,7 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
                   return JSON.stringify(block);
                 }).join('\n') || JSON.stringify(result.structuredContent ?? result.toolResult) || '';
                 if (result.isError) throw new Error(content);
-                const identity = resolveCallIdentity(toolName, guarded, { subagent: agentType || null });
+                const identity = resolveCallIdentity(toolName, guarded, identityContext(subagent));
                 if (identity && isFeatureRunIdentity(identity)) return checked(toolName, guarded, content, identity);
                 return content;
               },

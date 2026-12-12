@@ -1192,6 +1192,19 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (orch.chatSessionId && ['post_message', 'edit_message', 'post_widget', 'update_widget', 'ask_decision', 'post_thread_card', 'close_decision'].includes(tool)) deps.chatChanged(orch.chatSessionId);
       return structuredClone(result);
     },
+    verifySessionRole(sessionKey: string, profile: 'fil' | 'coordinateur', caseRoot?: string) {
+      const threadOwner = state.threads.find(t => t.key === sessionKey);
+      if (profile === 'coordinateur') {
+        if (threadOwner) return { ok: false as const, reason: 'role_mismatch' as const };
+        if (orch.key !== sessionKey) return { ok: false as const, reason: 'invalid_session_key' as const };
+        if (!orch.running) return { ok: false as const, reason: 'inactive_session' as const };
+        return { ok: true as const };
+      }
+      if (orch.key === sessionKey) return { ok: false as const, reason: 'role_mismatch' as const };
+      if (!threadOwner) return { ok: false as const, reason: 'invalid_session_key' as const };
+      if (threadOwner.projectPath !== canonical(caseRoot ?? root)) return { ok: false as const, reason: 'wrong_folder' as const };
+      return { ok: true as const };
+    },
     chooseDecision: (decisionId: string, option: number) => close(decision(decisionId), option, 'user'),
     widgetAction(messageId: string, actionId: string, text?: string) {
       const card = message(messageId).widget ?? refuse(400, 'Carte widget requise.');
@@ -1335,6 +1348,13 @@ export function createOrchestratorService(deps: OrchestratorDependencies) {
       timer.unref();
     },
     stop() { clearInterval(timer); timer = undefined; },
+    verifyUnifiedSessionRole(root: string, sessionKey: string, profile: 'fil' | 'coordinateur', caseRoot?: string) {
+      const folder = canonical(root);
+      if (!projects.has(folder) && !existsSync(path.join(folder, '.piecemaker', 'orchestrateur', 'etat.json'))) {
+        return { ok: false as const, reason: 'invalid_session_key' as const };
+      }
+      return project(folder).verifySessionRole(sessionKey, profile, caseRoot);
+    },
     centralRoot,
     isCentral: (root: string) => Boolean(deps.centralRoot) && canonical(root) === centralRoot(),
     central: () => ({ project: centralRoot(), sessionId: project(centralRoot()).sessionId() }),

@@ -30,5 +30,15 @@ export {
   searchOperations,
 } from './discovery.js';
 export type { DescribedOperation, DiscoveryDescribeOutcome, DiscoveryEntry, DiscoverySearchOutcome } from './discovery.js';
+export { resolveUnifiedSession, unifiedDispatchContext } from './session.js';
+export type {
+  UnifiedRoleFailure,
+  UnifiedSessionRefusalReason,
+  UnifiedSessionAuthority,
+  UnifiedSessionContext,
+  UnifiedSessionOutcome,
+  UnifiedSessionRefusal,
+  UnifiedSessionRequest,
+} from './session.js';
 export { createUnifiedServer, runUnifiedServer, UNIFIED_SERVER_VERSION } from './server.js';
 export type { UnifiedServer, UnifiedServerLaunch, UnifiedServerMode } from './server.js';
