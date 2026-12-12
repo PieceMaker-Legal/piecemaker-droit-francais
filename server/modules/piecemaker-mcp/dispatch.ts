@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { Operation } from './catalogue.js';
+import { createLegalAdapter, validateLegalArguments } from './legal-adapter.js';
+import type { LegalAdapter, LegalAdapterContext, LegalToolContract } from './legal-adapter.js';
 import { createNodeAdapter } from './node-adapters.js';
 import type { NodeAdapter, NodeAdapterContext, NodeEngineName } from './node-adapters.js';
 import { resolveOperation } from './profiles.js';
@@ -10,6 +12,11 @@ import type { ExecutionProfile } from './profiles.js';
 export const META_OPERATION_IDS = ['pm_search', 'pm_describe', 'pm_read', 'pm_act'] as const;
 
 export type DispatchMode = 'read' | 'act';
+
+export type DispatchCallOptions = {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+};
 
 export type DispatchRefusalReason =
   | 'unknown_operation'
@@ -20,19 +27,19 @@ export type DispatchRefusalReason =
   | 'fixed_parameter'
   | 'session_parameter'
   | 'invalid_arguments'
-  | 'engine_unavailable'
+  | 'tool_unavailable'
   | 'session_closed';
 
 export type DispatchOutcome =
   | { refused: true; reason: DispatchRefusalReason; message: string }
   | { refused: false; result: CallToolResult };
 
-export type DispatchSessionContext = NodeAdapterContext & {
+export type DispatchSessionContext = NodeAdapterContext & LegalAdapterContext & {
   profile: ExecutionProfile;
 };
 
 export type DispatchSession = {
-  call(mode: DispatchMode, operationId: string, args: Record<string, unknown>): Promise<DispatchOutcome>;
+  call(mode: DispatchMode, operationId: string, args: Record<string, unknown>, options?: DispatchCallOptions): Promise<DispatchOutcome>;
   close(): Promise<void>;
 };
 
@@ -71,6 +78,7 @@ function runInput(operation: Operation, args: Record<string, unknown>): Record<s
 
 export function createDispatchSession(context: DispatchSessionContext): DispatchSession {
   const adapters = new Map<NodeEngineName, NodeAdapter>();
+  let legal: LegalAdapter | null = null;
   let closed = false;
 
   const adapterOf = (engine: NodeEngineName): NodeAdapter => {
@@ -82,7 +90,7 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
   };
 
   return {
-    async call(mode, operationId, args) {
+    async call(mode, operationId, args, options) {
       if (closed) return refusal('session_closed', `Session fermée : ${operationId} n’est plus accepté.`);
       if ((META_OPERATION_IDS as readonly string[]).includes(operationId)) {
         return refusal('meta_operation', `Un méta-outil ne peut pas appeler ${operationId}.`);
@@ -103,7 +111,15 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
         return refusal('session_parameter', `L’argument ${reserved} est fixé par la session et ne peut pas être fourni.`);
       }
       if (operation.origin.server === 'legifrance') {
-        return refusal('engine_unavailable', `Moteur Légifrance non disponible : ${operationId} ne peut pas s’exécuter.`);
+        const validated = validateLegalArguments(operation.contract as LegalToolContract, args);
+        if (!validated.ok) return refusal('invalid_arguments', `Arguments refusés par le contrat : ${validated.issues.join(' ; ')}`);
+        try {
+          const outcome = await (legal ??= createLegalAdapter(context)).callLegal(operation.origin.tool, validated.value, options);
+          if (outcome.refused) return refusal(outcome.reason, outcome.message);
+          return { refused: false, result: outcome.result };
+        } catch (error) {
+          return engineFailure(error);
+        }
       }
       if (operation.origin.server === 'features' || operation.origin.server === 'artifacts') {
         if ('action' in operation.origin.fixedParameters && 'action' in args) {
@@ -133,7 +149,9 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
       closed = true;
       const open = [...adapters.values()];
       adapters.clear();
-      await Promise.all(open.map((adapter) => adapter.close()));
+      const openLegal = legal;
+      legal = null;
+      await Promise.all([...open.map((adapter) => adapter.close()), openLegal ? openLegal.close() : undefined]);
     },
   };
 }

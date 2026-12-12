@@ -136,7 +136,7 @@ describe('dispatch des opérations Node', () => {
     }
   });
 
-  it('refuse les méta-outils récursifs, les opérations inconnues, hors profil et le moteur Légifrance', async () => {
+  it('refuse les méta-outils récursifs, les opérations inconnues, hors profil et les arguments juridiques invalides', async () => {
     const root = await newCaseRoot();
     const dossier = createDispatchSession({ profile: 'dossier', caseRoot: root });
     const coordinateur = createDispatchSession({ profile: 'coordinateur', caseRoot: root });
@@ -149,8 +149,7 @@ describe('dispatch des opérations Node', () => {
       expect(await coordinateur.call('read', 'artifacts.Artifact.list', {})).toMatchObject({ refused: true, reason: 'profile_forbidden' });
       expect(await fil.call('read', 'project.list_threads', {})).toMatchObject({ refused: true, reason: 'profile_forbidden' });
       const legal = await dossier.call('read', 'legal.consulter_article', {});
-      expect(legal).toMatchObject({ refused: true, reason: 'engine_unavailable' });
-      expect(legal.refused && legal.message).toContain('non disponible');
+      expect(legal).toMatchObject({ refused: true, reason: 'invalid_arguments' });
     } finally {
       await Promise.all([dossier.close(), coordinateur.close(), fil.close()]);
     }
