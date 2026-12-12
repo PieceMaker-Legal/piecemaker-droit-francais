@@ -18,7 +18,7 @@ import type {
 } from './types.js';
 
 const SESSION_TITLE = 'PieceMaker Agent';
-const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil'];
+const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'];
 const EMPTY_CITATION_SUFFIX = /\s*<CITATIONS>\s*\[\s*\]\s*<\/CITATIONS>\s*$/;
 
 function refuse(code: 400 | 403 | 404 | 409, message: string): never {
@@ -54,7 +54,7 @@ const settingsInput = z.strictObject({
   dream: z.strictObject({ enabled: z.boolean(), provider: choice, model: z.string().trim(), cron: z.string().trim().min(1) }).partial(),
 }).partial();
 const DREAM_DEFAULTS = { enabled: false, provider: 'auto' as const, model: '', cron: '0 3 * * *' };
-const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__fil', 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode'];
+const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__piecebridge', 'AskUserQuestion', 'ExitPlanMode'];
 const TRANSIENT_FAILURE = /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up/i;
 const MAX_TRANSIENT_RETRIES = 4;
 const RECYCLE_BURST_LIMIT = 3;
@@ -350,11 +350,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
       const result = await runTurn('coordinator', orch.sessionId, content, {
-        orchestratorMcp: true,
+        unifiedSession: { caseRoot: root, profile: 'coordinateur', sessionKey: orch.key },
         attachments: userMessages.flatMap(row => row.uploads ?? []),
         provider: p, model, effort: null, permissionMode: 'default',
-        allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__orchestrateur', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
-        disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__orchestrateur'), ...ORCHESTRATOR_DENIED])],
+        allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__piecebridge', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
+        disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__piecebridge'), ...ORCHESTRATOR_DENIED])],
       }, recap);
       turnResult = result;
       if (result.error || !result.started) throw new Error(result.error ?? 'Tour non démarré.');
@@ -508,8 +508,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const content = t.inFlight.input;
       const options: TurnOptions = {
         provider: t.provider, model: t.model, effort: t.effort, permissionMode: 'bypassPermissions',
-        allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__orchestrateur'), 'mcp__fil'],
-        disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__fil'), 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode',
+        unifiedSession: { caseRoot: t.projectPath, profile: 'fil', sessionKey: t.key },
+        allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__piecebridge'), 'mcp__piecebridge'],
+        disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__piecebridge'), 'AskUserQuestion', 'ExitPlanMode',
           ...(central && t.provider === 'claude' ? fence(t.projectPath) : [])],
       };
       const result = await runTurn('thread', t.sessionId, content, options);
@@ -835,7 +836,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     state.lookups.push({ id: lookupId, sessionId, question, at: now() });
     const options = { provider: p, model, effort: null, permissionMode: 'plan',
       allowedTools: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
-      disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil', 'mcp__orchestrateur'] };
+      disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__piecebridge'] };
     async function search() {
       let answer: string;
       try {

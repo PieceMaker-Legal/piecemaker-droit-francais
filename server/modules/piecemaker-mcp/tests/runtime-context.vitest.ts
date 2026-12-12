@@ -70,7 +70,7 @@ function orchestrateurFixture(options: { central?: boolean } = {}) {
     providers: async () => [{ provider: 'claude', authenticated: true, installed: true }],
     openSession: () => 'session-fictive',
     runTurn: (_sessionId, _userId, _content, turnOptions) => new Promise(resolve => {
-      (turnOptions.orchestratorMcp ? coordinatorTurns : threadTurns).push(pendingTurn(resolve));
+      (turnOptions.unifiedSession?.profile === 'coordinateur' ? coordinatorTurns : threadTurns).push(pendingTurn(resolve));
     }),
     previousPostIds: async () => new Set<string>(),
     chatChanged() {},

@@ -39,6 +39,16 @@ test('L04-artifact : la consigne nomme les outils et l’URL que les fils reçoi
   assert.doesNotMatch(THREAD_RULES, /list_project_artifacts/);
 });
 
+test('L11-piecebridge : les deux consignes nomment la surface piecebridge et la surface compacte', () => {
+  assert.match(ORCHESTRATOR_RULES, /Use the session_key in each wake for the piecebridge tools\./);
+  assert.match(ORCHESTRATOR_RULES, /operation names used in these rules \(project\.post_message, project\.start_thread/);
+  assert.match(ORCHESTRATOR_RULES, /only pm_search, pm_describe, pm_read and pm_act plus consulter_article and consulter_decision/);
+  assert.match(THREAD_RULES, /Your piecebridge tools \(session_key = the key below\)/);
+  assert.match(THREAD_RULES, /Never use the coordinator's tools \(project operations\)\./);
+  assert.match(THREAD_RULES, /call the operations named above through pm_read for read ones and pm_act for the others/);
+  assert.doesNotMatch(ORCHESTRATOR_RULES + THREAD_RULES, /orchestrateur tools|fil MCP server/);
+});
+
 test('L04-validation : la consigne de fin garde le document ouvert jusqu’à validation', () => {
   assert.match(ORCHESTRATOR_RULES, /A document, file or artifact does not end at delivery/);
   assert.match(ORCHESTRATOR_RULES, /Leave its thread open until they say it's good\./);

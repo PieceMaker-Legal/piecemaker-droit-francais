@@ -322,6 +322,13 @@
       "type": "injection",
       "sub": "prompt.ts",
       "col": 1
+    },
+    {
+      "id": "injection:coordinateur",
+      "label": "Consignes du coordinateur",
+      "type": "injection",
+      "sub": "prompt.ts",
+      "col": 1
     }
   ],
   "liens": [
@@ -354,6 +361,11 @@
       "de": "evt:appel-outil",
       "vers": "mcp:piecebridge",
       "note": "Les descriptions des méta-outils du serveur unifié partent avec la liste des outils, à chaque tour."
+    },
+    {
+      "de": "evt:message",
+      "vers": "injection:coordinateur",
+      "note": "Consignes du coordinateur envoyées à chaque tour du chat du projet."
     },
     {
       "de": "evt:message",
@@ -5424,6 +5436,46 @@
       "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
       "guillemet": "`",
       "ancre": "When unsure, leave the thread open."
+    },
+    {
+      "id": "injection-fil--surface-piecebridge",
+      "titre": "Consigne du fil : Outils piecebridge du fil",
+      "quand": "Au début de chaque tour de fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Your piecebridge tools (session_key = the key below): reply for an explicit answer"
+    },
+    {
+      "id": "injection-fil--surface-compacte",
+      "titre": "Consigne du fil : Surface compacte pm_read et pm_act",
+      "quand": "Au début de chaque tour de fil sur un client compact (SDK Mistral).",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "When your piecebridge tools are only pm_search, pm_describe, pm_read and pm_act"
+    },
+    {
+      "id": "injection-coordinateur--surface-piecebridge",
+      "titre": "Consigne du coordinateur : Outils piecebridge et surface compacte",
+      "quand": "Au premier tour du coordinateur et après chaque recyclage.",
+      "de": "injection:coordinateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Your PieceMaker tools come from the piecebridge MCP server"
+    },
+    {
+      "id": "injection-coordinateur--cle-session-piecebridge",
+      "titre": "Consigne du coordinateur : Clé de session des outils piecebridge",
+      "quand": "À chaque tour du coordinateur, dans le réveil.",
+      "de": "injection:coordinateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Use the session_key in each wake for the piecebridge tools"
     },
     {
       "id": "mcp-piecebridge--description-de-pm-search",

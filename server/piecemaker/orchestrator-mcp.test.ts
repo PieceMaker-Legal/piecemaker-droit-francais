@@ -4,50 +4,8 @@ import test from 'node:test';
 import type { IProviderRuntime } from '@/shared/interfaces.js';
 import type { AnyRecord, ProviderRuntimeContext } from '@/shared/types.js';
 
-import { installOrchestratorMcp, orchestratorMcp, unifiedMcpSession } from './orchestrator-mcp.js';
+import { installOrchestratorMcp, unifiedMcpSession } from './orchestrator-mcp.js';
 import { createUnifiedMcpRuntime } from './unified-mcp-runtime.js';
-
-for (const id of ['claude', 'codex'] as const) {
-  test(`${id} réserve le MCP orchestrateur aux tours du coordinateur`, async () => {
-    const fil = { command: 'node', args: ['fil.mjs'] };
-    const catalogues: AnyRecord[] = [];
-    const context: ProviderRuntimeContext = {
-      resolveProviderSessionId: () => null,
-      resolveResumeModel: async () => undefined,
-      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
-      normalizeMessage: () => [],
-      isProviderInstalled: async () => true,
-      createQuery: ({ prompt, options }) => {
-        catalogues.push(options.mcpServers);
-        return Object.assign(prompt, { interrupt: async () => {} });
-      },
-    };
-    const runtime: IProviderRuntime = {
-      abort: () => false,
-      async run(_command, options, _writer, runContext) {
-        if (id === 'claude') {
-          runContext.createQuery!({
-            prompt: (async function* () {})(),
-            options: { mcpServers: { fil } },
-          });
-        } else {
-          catalogues.push(options.libraryCodexOptions.config.mcp_servers);
-        }
-      },
-    };
-    installOrchestratorMcp({ id, runtime });
-
-    const options = { libraryCodexOptions: { config: { mcp_servers: { fil } } } };
-    const writer = { send() {} };
-    await runtime.run('Demande', { ...options, [orchestratorMcp]: true }, writer, context);
-    await runtime.run('Demande', { ...options, orchestratorMcp: true }, writer, context);
-
-    const coordinateur = catalogues[0];
-    assert.match(coordinateur.orchestrateur.args[0], /mcp[\\/]orchestrateur[\\/]server\.mjs$/);
-    assert.deepEqual(coordinateur.fil, fil);
-    assert.deepEqual(catalogues[1], { fil });
-  });
-}
 
 for (const id of ['claude', 'codex'] as const) {
   test(`${id} démarre piecebridge avec le profil vérifié et refuse une clé de coordination invalide`, async () => {
@@ -103,10 +61,50 @@ for (const id of ['claude', 'codex'] as const) {
       async () => runtime.run('Demande', { ...options, [unifiedMcpSession]: { ...session, sessionKey: 'cle-inventee-fictive' } }, writer, context),
       /Clé de session/,
     );
+  });
 
-    await runtime.run('Demande', { ...options, [orchestratorMcp]: true }, writer, context);
-    const historique = catalogues.at(-1)!;
-    assert.match(historique.orchestrateur.args[0], /mcp[\\/]orchestrateur[\\/]server\.mjs$/);
-    assert.equal(historique.piecebridge, undefined);
+  test(`${id} n’injecte ni piecebridge ni ancien serveur pour un tour sans session unifiée`, async () => {
+    const unified = createUnifiedMcpRuntime({
+      authority: { verifyUnifiedSessionRole: () => ({ ok: true as const }) },
+      applicationRoot: '/racine-fictive',
+    });
+    const fil = { command: 'node', args: ['fil.mjs'] };
+    const catalogues: AnyRecord[] = [];
+    const context: ProviderRuntimeContext = {
+      resolveProviderSessionId: () => null,
+      resolveResumeModel: async () => undefined,
+      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
+      normalizeMessage: () => [],
+      isProviderInstalled: async () => true,
+      createQuery: ({ prompt, options }) => {
+        catalogues.push(options.mcpServers);
+        return Object.assign(prompt, { interrupt: async () => {} });
+      },
+    };
+    const runtime: IProviderRuntime = {
+      abort: () => false,
+      async run(_command, options, _writer, runContext) {
+        if (id === 'claude') {
+          runContext.createQuery!({
+            prompt: (async function* () {})(),
+            options: { mcpServers: { fil } },
+          });
+        } else {
+          catalogues.push(options.libraryCodexOptions.config.mcp_servers);
+        }
+      },
+    };
+    installOrchestratorMcp({ id, runtime }, unified);
+
+    const options = { libraryCodexOptions: { config: { mcp_servers: { fil } } } };
+    const writer = { send() {} };
+    await runtime.run('Demande', options, writer, context);
+    await runtime.run('Demande', { ...options, unifiedMcpSession: false }, writer, context);
+
+    for (const catalogue of catalogues) {
+      assert.equal(catalogue.piecebridge, undefined);
+      assert.equal(catalogue.orchestrateur, undefined);
+      assert.deepEqual(catalogue.fil, fil);
+    }
   });
 }

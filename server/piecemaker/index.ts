@@ -40,7 +40,7 @@ import { installLegalCodeHarness } from './legal-code/legal-code-harness.js';
 import { openLibrary, installLibraryRuntime, installLibrarySkillVisibility } from './library/index.js';
 import { applyWorkspaceSkillVisibility } from './library/skill-visibility.js';
 import { createKnowledgeBackend } from './knowledge/index.js';
-import { installOrchestratorMcp, orchestratorMcp } from './orchestrator-mcp.js';
+import { installOrchestratorMcp, unifiedMcpSession } from './orchestrator-mcp.js';
 import { declarePieceMakerServer } from './mcp-declaration.js';
 import { declareBundledSkills } from './skill-declaration.js';
 import { installPmCommand } from './pm-command.js';
@@ -244,7 +244,11 @@ const orchestrator = createOrchestratorService({
   prepareDossier: brain.prepareCase,
   previousPostIds: async sessionId => {
     const { messages } = await providerHistory(sessionId);
-    const calls = new Set(messages.filter(m => m.kind === 'tool_use' && m.toolName === 'mcp__orchestrateur__post_message').map(m => m.toolId).filter(Boolean));
+    const calls = new Set(messages.filter(m => m.kind === 'tool_use' && (
+      m.toolName === 'mcp__orchestrateur__post_message'
+      || m.toolName === 'mcp__piecebridge__project.post_message'
+      || (m.toolName === 'mcp__piecebridge__pm_act' && readObjectRecord(m.toolInput)?.operation === 'project.post_message')
+    )).map(m => m.toolId).filter(Boolean));
     const ids = new Set<string>();
     for (const row of messages) {
       if (row.kind !== 'tool_result' || !row.toolId || !calls.has(row.toolId) || row.isError) continue;
@@ -292,7 +296,7 @@ const orchestrator = createOrchestratorService({
       options: {
         ...orchestratorTurnOptions(userId, options),
         attachments: options.attachments, model: options.model, effort: options.effort, piecemakerOrchestrator: true,
-        ...(options.orchestratorMcp ? { [orchestratorMcp]: true } : {}),
+        ...(options.unifiedSession ? { [unifiedMcpSession]: options.unifiedSession } : {}),
       },
     }, { runtime: providerRuntimeService });
     const events = result.started ? chatRunRegistry.getRun(sessionId)?.events ?? [] : [];
@@ -361,7 +365,7 @@ const hermes = installHermesPieceMaker(providerRuntimeService, applicationRoot);
 const unifiedMcp = createUnifiedMcpRuntime({ authority: orchestrator });
 installOrchestratorMcp(providerRegistry.resolveProvider('claude'), unifiedMcp);
 installOrchestratorMcp(providerRegistry.resolveProvider('codex'), unifiedMcp);
-installMistralSdk(providerRegistry.resolveProvider('mistral'), piecemakerHome());
+installMistralSdk(providerRegistry.resolveProvider('mistral'), piecemakerHome(), unifiedMcp);
 installMistralTokenUsage(providerTokenUsageService, sessionId => sessionsDb.getSessionById(sessionId), createMistralHistory(piecemakerHome()));
 installChatCitationHarness({ runtime: providerRuntimeService, sessions: sessionsService, store: citations, ensureProxy, folderHistory, pieceTitle: createPieceTitleResolver(getConnection) });
 installLegalCodeHarness({ runtime: providerRuntimeService, sessions: sessionsService, applicationRoot });

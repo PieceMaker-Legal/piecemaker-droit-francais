@@ -15,7 +15,7 @@ type Authorize = (tool: ToolEntry, input: Record<string, unknown>) => Promise<Re
 type Subagent = { slug: string; description: string; instructions: string; model: string | null };
 
 const SEARCH_TOOL = /^mcp__.*legifrance.*__Search_/;
-const RESEARCH_TOOL = /^mcp__.*legifrance.*__|^(Read|Grep|Glob)$/;
+const RESEARCH_TOOL = /^mcp__.*legifrance.*__|^mcp__piecebridge__(?:pm_read|consulter_article|consulter_decision)$|^(Read|Grep|Glob)$/;
 const COORDINATION_TOOL = /^mcp__orchestrateur__/;
 const LEGAL_RESEARCHER = 'research-maker';
 const MODELS: Record<string, string> = { 'mistral-small': 'mistral-small-latest', 'mistral-medium-3.5': 'mistral-medium-latest', 'glm-5.3': 'zai-glm-5-3', 'glm-5.2': 'zai-glm-5-2' };
@@ -63,7 +63,7 @@ export function delegateSubagents(toolbox: Toolbox, { cwd, userHome = os.homedir
     [apiName, { ...tool, execute: (input: Record<string, unknown>) => tool.execute(input, agent.slug) }]));
   const toolsFor = (agent: Subagent) => agent.slug === LEGAL_RESEARCHER
     ? delegated(agent, available.filter(([, tool]) => tool.readOnly && RESEARCH_TOOL.test(tool.name)))
-    : delegated(agent, available.filter(([, tool]) => !(reserveSearch && SEARCH_TOOL.test(tool.name)) && !COORDINATION_TOOL.test(tool.name)));
+    : delegated(agent, available.filter(([, tool]) => !(reserveSearch && SEARCH_TOOL.test(tool.name)) && !COORDINATION_TOOL.test(tool.name) && !tool.coordination));
   const delegates: string[] = [];
   for (const agent of agents) {
     const tools = toolsFor(agent);

@@ -146,3 +146,29 @@ test('un sous-agent ne reçoit jamais les droits de coordination de son parent e
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('les outils compacts de coordination du coordinateur ne passent jamais à un sous-agent, les lecteurs compacts si', async () => {
+  const root = workspace({ 'research-maker': 'Recherche fictive.', 'index-maker': 'Index fictif.' });
+  const requests: Parameters<typeof scripted>[1] = [];
+  const client = scripted([{ content: 'Recherche fictive rendue.' }, { content: 'Index vérifié.' }], requests);
+  const execute = async () => 'résultat fictif';
+  const box = delegateSubagents(
+    {
+      instructions: 'Skills disponibles', close: async () => {}, turnEnd: async () => '',
+      tools: new Map([
+        ['mcp__piecebridge__pm_act', { name: 'mcp__piecebridge__pm_act', readOnly: false, coordination: true as const, definition: definition('mcp__piecebridge__pm_act'), execute }],
+        ['mcp__piecebridge__pm_read', { name: 'mcp__piecebridge__pm_read', readOnly: true, definition: definition('mcp__piecebridge__pm_read'), execute }],
+      ]),
+    },
+    { cwd: root, userHome: root, client, fallbackModel: 'mistral-medium-latest', signal: new AbortController().signal, authorize: allow },
+  );
+  try {
+    await box.tools.get('research_maker')!.execute({ task: 'Durée du bail commercial ?' });
+    await box.tools.get('index_maker')!.execute({ task: 'Vérifie l’index.' });
+    const offered = (request: { tools?: Array<{ function: { name: string } }> }) => (request.tools ?? []).map(tool => tool.function.name);
+    assert.deepEqual(offered(requests[0]).sort(), ['mcp__piecebridge__pm_read']);
+    assert.deepEqual(offered(requests[1]).sort(), ['mcp__piecebridge__pm_read']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

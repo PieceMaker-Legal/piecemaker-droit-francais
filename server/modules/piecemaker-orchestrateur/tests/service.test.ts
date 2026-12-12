@@ -497,9 +497,12 @@ test('Une autorisation bloque le fil. Le choix libère la carte et la boîte par
   const a = await f.start('Analyser');
   const active = f.turns.at(-1)!;
   assert.ok(active.options.allowedTools.includes('Read'));
-  assert.ok(active.options.disallowedTools.includes('mcp__orchestrateur'));
-  assert.equal(f.turns[0].options.orchestratorMcp, true);
-  assert.equal(active.options.orchestratorMcp, undefined);
+  assert.ok(active.options.allowedTools.includes('mcp__piecebridge'));
+  assert.equal(f.turns[0].options.unifiedSession?.profile, 'coordinateur');
+  assert.equal(f.turns[0].options.unifiedSession?.sessionKey, (await f.state()).orchestrator.key);
+  assert.equal(active.options.unifiedSession?.profile, 'fil');
+  assert.equal(active.options.unifiedSession?.sessionKey, a.key);
+  assert.equal(active.options.unifiedSession?.caseRoot, a.projectPath);
   assert.equal(active.options.permissionMode, 'bypassPermissions');
   assert.ok(active.options.disallowedTools.includes('AskUserQuestion'));
   f.requests.set(a.sessionId!, [{ requestId: 'accord', toolName: 'Lire', input: {} }]);

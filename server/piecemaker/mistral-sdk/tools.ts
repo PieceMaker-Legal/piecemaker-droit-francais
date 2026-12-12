@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
@@ -12,23 +13,26 @@ import type { Tool } from '@mistralai/mistralai/models/components';
 
 import { providerSkillsService } from '@/modules/providers/index.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
-import { canonicalHookFields, isFeatureRunIdentity, isLegalSearchIdentity, resolveCallIdentity } from '@/modules/piecemaker-mcp/index.js';
-import type { CallIdentity, CallIdentityContext } from '@/modules/piecemaker-mcp/index.js';
+import { canonicalHookFields, isFeatureRunIdentity, isLegalSearchIdentity, resolveCallIdentity, UNIFIED_SERVER_NAME } from '@/modules/piecemaker-mcp/index.js';
+import type { CallIdentity, CallIdentityContext, UnifiedServer } from '@/modules/piecemaker-mcp/index.js';
 
-import { vendorMcpServer } from '../mcp-declaration.js';
+import type { UnifiedMcpLaunch, UnifiedMcpRuntime } from '../unified-mcp-runtime.js';
 import { readJson, readToml } from '../library/provider-connectors.js';
 import { normalizeProviderConnector } from '../library/connector-installation.js';
 
 export type MistralSessionContext = { chat?: string | null; turn?: string | null };
 
-export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir(), coordinator = false, agentType = '', sessionContext: MistralSessionContext = {}) {
+const REPLACED_UNIFIED_SERVERS = new Set(['piecemaker', 'orchestrateur', 'legifrance', 'features', 'artifacts', 'fil', UNIFIED_SERVER_NAME]);
+
+export async function createMistralTools(cwd: string, disabledSkills: unknown, signal: AbortSignal, userHome = os.homedir(), unifiedLaunch: UnifiedMcpLaunch | null = null, agentType = '', sessionContext: MistralSessionContext = {}, unified?: UnifiedMcpRuntime) {
   const identityContext = (subagent?: string | null): CallIdentityContext => ({
     subagent: subagent ?? (agentType || null),
     chat: sessionContext.chat ?? null,
     turn: sessionContext.turn ?? null,
   });
   const clients: Client[] = [];
-  const tools = new Map<string, { name: string; definition: Tool; readOnly: boolean; execute(input: Record<string, unknown>, subagent?: string | null): Promise<string> }>();
+  const facades: UnifiedServer[] = [];
+  const tools = new Map<string, { name: string; definition: Tool; readOnly: boolean; coordination?: true; execute(input: Record<string, unknown>, subagent?: string | null): Promise<string> }>();
   const failures: string[] = [];
   const applicationRoot = findApplicationRoot(getModuleDirectory(import.meta.url));
   const guardScripts = [
@@ -175,10 +179,70 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
   for (const [name, server] of Object.entries(readJson(path.join(cwd, '.mcp.json')).mcpServers ?? {})) {
     if (!configs.has(name) && server && typeof server === 'object') configs.set(name, server as Record<string, unknown>);
   }
-  if (coordinator) configs.set('orchestrateur', vendorMcpServer('orchestrateur'));
+  let piecebridgeDeclared = false;
+  if (unified) {
+    for (const name of [...configs.keys()]) {
+      if (name === UNIFIED_SERVER_NAME) piecebridgeDeclared = true;
+      if (REPLACED_UNIFIED_SERVERS.has(name)) configs.delete(name);
+    }
+  }
   const settings = { ...readJson(path.join(cwd, '.claude', 'settings.json')), ...readJson(path.join(cwd, '.claude', 'settings.local.json')) };
   const disabledServers = new Set(Array.isArray(settings.disabledMcpServers) ? settings.disabledMcpServers : []);
+  const registerServerTools = async (client: Client, name: string, coordination = false) => {
+    let cursor: string | undefined;
+    do {
+      const page = await client.listTools(cursor ? { cursor } : {}, { timeout: 15000, signal });
+      for (const tool of page.tools) {
+        const toolName = `mcp__${name}__${tool.name}`;
+        const apiName = /^[a-zA-Z0-9_-]{1,64}$/.test(toolName) ? toolName : `${toolName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}_${createHash('sha256').update(toolName).digest('hex').slice(0, 10)}`;
+        tools.set(apiName, {
+          name: toolName,
+          readOnly: tool.annotations?.readOnlyHint === true,
+          ...(coordination ? { coordination: true as const } : {}),
+          definition: { type: 'function', function: { name: apiName, description: `${toolName}\n${tool.description ?? ''}`, parameters: tool.inputSchema } },
+          execute: async (input, subagent) => {
+            const guarded = await guard(toolName, input, subagent);
+            const result = await client.callTool({ name: tool.name, arguments: guarded }, undefined, { timeout: 120000, signal });
+            const blocks = Array.isArray(result.content) ? result.content : [];
+            const content = blocks.map(block => {
+              if (block.type === 'text') return block.text;
+              if (block.type === 'image' || block.type === 'audio') return `[${block.type} : ${block.mimeType}]`;
+              if (block.type === 'resource') return block.resource.text ?? block.resource.uri;
+              if (block.type === 'resource_link') return block.uri;
+              return JSON.stringify(block);
+            }).join('\n') || JSON.stringify(result.structuredContent ?? result.toolResult) || '';
+            if (result.isError) throw new Error(content);
+            const identity = resolveCallIdentity(toolName, guarded, identityContext(subagent));
+            if (identity && isFeatureRunIdentity(identity)) return checked(toolName, guarded, content, identity);
+            return content;
+          },
+        });
+      }
+      cursor = page.nextCursor;
+    } while (cursor);
+  };
   try {
+    if (unified && (unifiedLaunch || piecebridgeDeclared)) {
+      signal.throwIfAborted();
+      const started = unified.startFacade({
+        ...(unifiedLaunch ?? { caseRoot: cwd, profile: 'dossier' }),
+        mode: 'compact',
+        subagent: unifiedLaunch?.subagent ?? (agentType || null),
+        chat: unifiedLaunch?.chat ?? sessionContext.chat ?? null,
+        turn: unifiedLaunch?.turn ?? sessionContext.turn ?? null,
+      });
+      if (!started.ok) {
+        failures.push(`${UNIFIED_SERVER_NAME} : ${started.message}`);
+      } else {
+        facades.push(started.facade);
+        const client = new Client({ name: 'piecemaker-mistral-sdk', version: '1.0.0' });
+        clients.push(client);
+        const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+        await started.facade.server.connect(serverTransport);
+        await client.connect(clientTransport);
+        await registerServerTools(client, UNIFIED_SERVER_NAME, unifiedLaunch?.profile === 'coordinateur');
+      }
+    }
     for (const [name, raw] of configs) {
       signal.throwIfAborted();
       if (raw.enabled === false || raw.disabled === true || disabledServers.has(name)) continue;
@@ -205,36 +269,7 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
             await client.connect(new SSEClientTransport(url, { requestInit }), { timeout: 15000, signal });
           }
         }
-        let cursor: string | undefined;
-        do {
-          const page = await client.listTools(cursor ? { cursor } : {}, { timeout: 15000, signal });
-          for (const tool of page.tools) {
-            const toolName = `mcp__${name}__${tool.name}`;
-            const apiName = /^[a-zA-Z0-9_-]{1,64}$/.test(toolName) ? toolName : `${toolName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}_${createHash('sha256').update(toolName).digest('hex').slice(0, 10)}`;
-            tools.set(apiName, {
-              name: toolName,
-              readOnly: tool.annotations?.readOnlyHint === true,
-              definition: { type: 'function', function: { name: apiName, description: `${toolName}\n${tool.description ?? ''}`, parameters: tool.inputSchema } },
-              execute: async (input, subagent) => {
-                const guarded = await guard(toolName, input, subagent);
-                const result = await client.callTool({ name: tool.name, arguments: guarded }, undefined, { timeout: 120000, signal });
-                const blocks = Array.isArray(result.content) ? result.content : [];
-                const content = blocks.map(block => {
-                  if (block.type === 'text') return block.text;
-                  if (block.type === 'image' || block.type === 'audio') return `[${block.type} : ${block.mimeType}]`;
-                  if (block.type === 'resource') return block.resource.text ?? block.resource.uri;
-                  if (block.type === 'resource_link') return block.uri;
-                  return JSON.stringify(block);
-                }).join('\n') || JSON.stringify(result.structuredContent ?? result.toolResult) || '';
-                if (result.isError) throw new Error(content);
-                const identity = resolveCallIdentity(toolName, guarded, identityContext(subagent));
-                if (identity && isFeatureRunIdentity(identity)) return checked(toolName, guarded, content, identity);
-                return content;
-              },
-            });
-          }
-          cursor = page.nextCursor;
-        } while (cursor);
+        await registerServerTools(client, name);
       } catch (error) {
         await client.close();
         failures.push(`${name} : ${error instanceof Error ? error.message : 'connexion impossible'}`);
@@ -249,6 +284,6 @@ export async function createMistralTools(cwd: string, disabledSkills: unknown, s
     tools,
     turnEnd,
     instructions: `Skills disponibles (charger avec skill avant utilisation) :\n${skills.map(skill => `${skill.name} : ${skill.description}`).join('\n')}\n${failures.length ? `Serveurs MCP indisponibles :\n${failures.join('\n')}` : ''}`,
-    close: async () => { await Promise.allSettled(clients.map(client => client.close())); },
+    close: async () => { await Promise.allSettled(clients.map(client => client.close())); await Promise.allSettled(facades.map(facade => facade.close())); },
   };
 }
