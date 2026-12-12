@@ -46,6 +46,32 @@ test('bascule vers l’IA quand la commande échoue', async () => {
   assert.match(onDemanderIa.mock.calls[0][0], /`pm docx sources acte\.docx` a échoué :\nDocument Word illisible\./);
 });
 
+test('affiche le motif renvoyé par le serveur quand la requête est refusée en JSON', async () => {
+  vi.mocked(authenticatedFetch)
+    .mockResolvedValueOnce(new Response(JSON.stringify({ workflows: [workflow] })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Session expirée.' }), { status: 401 }));
+  const onDemanderIa = vi.fn();
+  render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={vi.fn(() => true)} onDemanderIa={onDemanderIa} />);
+
+  fireEvent.click(await screen.findByText('Vérifier les sources'));
+  await waitFor(() => assert.equal(onDemanderIa.mock.calls.length, 1));
+  assert.match(onDemanderIa.mock.calls[0][0], /a échoué :\nSession expirée\./);
+  assert.equal(screen.queryByText('Exécution…'), null);
+});
+
+test('affiche le statut HTTP quand l’erreur du serveur n’est pas du JSON', async () => {
+  vi.mocked(authenticatedFetch)
+    .mockResolvedValueOnce(new Response(JSON.stringify({ workflows: [workflow] })))
+    .mockResolvedValueOnce(new Response('<html>Erreur interne</html>', { status: 500 }));
+  const onDemanderIa = vi.fn();
+  render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={vi.fn(() => true)} onDemanderIa={onDemanderIa} />);
+
+  fireEvent.click(await screen.findByText('Vérifier les sources'));
+  await waitFor(() => assert.equal(onDemanderIa.mock.calls.length, 1));
+  assert.match(onDemanderIa.mock.calls[0][0], /a échoué :\nHTTP 500/);
+  assert.equal(screen.queryByText('Exécution…'), null);
+});
+
 test('signale un passage introuvable et une liste personnelle illisible', async () => {
   vi.mocked(authenticatedFetch)
     .mockResolvedValueOnce(new Response(JSON.stringify({ workflows: [workflow], erreur: 'workflows.json est illisible.' })))

@@ -75,6 +75,20 @@ test('la route lance la commande du workflow sur le document du dossier', async 
   assert.equal((await lancer({ projectId: 'inconnu', id: 'echo', document: 'acte.docx' })).status, 400);
 });
 
+test('la route répond 500 avec l’erreur quand une lecture échoue pendant le lancement', async (t) => {
+  const dossier = await dossierTemporaire(t);
+  const app = express();
+  app.use(createWorkflowsRouter({ getProjectPathById: () => { throw new Error('base indisponible'); } }, path.join(dossier, 'workflows.json'), 'pm.mjs'));
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once('listening', resolve));
+  const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/workflows/lancer`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: 'p1', id: 'echo', document: 'acte.docx' }),
+  });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { ok: false, erreur: 'base indisponible' });
+});
+
 test('écrit, remplace et retire un workflow personnel sans toucher aux autres', async (t) => {
   const dossier = await dossierTemporaire(t);
   const fichier = path.join(dossier, 'sous', 'workflows.json');

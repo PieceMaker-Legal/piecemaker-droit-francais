@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 
 import { useOptionalProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
-import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
+import { askOpenChat, DocxChatInstanceContext } from '@/piecemaker/chat/useDocxCommentQuestions';
 import { forkSideConversation } from '@/piecemaker/chat/sideConversation';
 import { SessionTab } from '@/piecemaker/editor-tabs/SessionTab';
 import { ChatInterface } from '@/modules/chat';
@@ -51,7 +51,19 @@ function NewDocxChat({ onEstablished }: { onEstablished: (id: string) => void })
   );
 }
 
-export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee }: { projectId: string; path: string; demande?: string | null; onDemandeEnvoyee?: () => void }) {
+type DocxChatProps = { projectId: string; path: string; demande?: string | null; onDemandeEnvoyee?: () => void };
+
+export function DocxChatTab(props: DocxChatProps) {
+  const instanceId = useId();
+  return (
+    <DocxChatInstanceContext.Provider value={instanceId}>
+      <DocxChatContent {...props} />
+    </DocxChatInstanceContext.Provider>
+  );
+}
+
+function DocxChatContent({ projectId, path, demande = null, onDemandeEnvoyee }: DocxChatProps) {
+  const instanceId = useContext(DocxChatInstanceContext);
   const mainState = useOptionalProjectMainState();
   const mainSession = mainState?.selectedSession?.__projectId === projectId ? mainState.selectedSession.id : null;
   const [sessionId, setSessionId] = useState(() => storedSession(projectId, path));
@@ -64,6 +76,7 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
     return () => element?.removeEventListener(DOCX_CITED_EVENT, cited);
   }, [sessionId, mainSession]);
   const [status, setStatus] = useState<'idle' | 'starting' | 'failed'>('idle');
+  const demandeEnvoyee = useRef<string | null>(null);
 
   const start = async () => {
     if (!mainSession) return;
@@ -81,9 +94,16 @@ export function DocxChatTab({ projectId, path, demande = null, onDemandeEnvoyee 
 
   useEffect(() => {
     if (demande && !sessionId && status === 'idle') void start();
-    if (!demande || !sessionId) return undefined;
+    if (!demande) {
+      demandeEnvoyee.current = null;
+      return undefined;
+    }
+    if (demandeEnvoyee.current === demande || (!sessionId && mainSession)) return undefined;
     const timer = window.setInterval(() => {
-      if (askOpenChat(projectId, sessionId, demande)) onDemandeEnvoyee?.();
+      if (!askOpenChat(projectId, sessionId, demande, instanceId)) return;
+      window.clearInterval(timer);
+      demandeEnvoyee.current = demande;
+      onDemandeEnvoyee?.();
     }, ESSAI_DEMANDE_MS);
     return () => window.clearInterval(timer);
   });

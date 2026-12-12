@@ -2,8 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { DocxEditor, type DocxEditorRef } from '@eigenpal/docx-editor-react';
 import { parseDocx, type Document as DocxModel } from '@eigenpal/docx-editor-core';
 import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
-import { acceptChange, acceptChangeById, rejectChange, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
-import { extractTrackedChanges } from '@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges';
+import { acceptChangeById, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
 import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
 import { createComment } from '@eigenpal/docx-editor-core/prosemirror/commentOps';
 import { createCommentIdAllocator, PENDING_COMMENT_ID, seedCommentAllocator } from '@eigenpal/docx-editor-core/prosemirror/commentIdAllocator';
@@ -25,6 +24,7 @@ import { useTheme } from '@/shared/context/ThemeContext';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
 import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
+import { BODY_PART, trackedChangeCards, type TrackedChangeCard } from '@/piecemaker/docx/trackedChanges';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
 import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
@@ -68,61 +68,34 @@ function isSelectorTarget(target: EventTarget | null, selector: string) {
   return target instanceof Element && Boolean(target.closest(selector));
 }
 
-type TrackedChangeEntry = ReturnType<typeof extractTrackedChanges>['entries'][number];
 type PagedEditorHandle = NonNullable<ReturnType<DocxEditorRef['getEditorRef']>>;
-type TrackedChangeRange = { from: number; to: number };
 type IdentityTarget = Extract<DocumentTarget, { kind: 'identity' }>;
 type NoteTarget = Extract<DocumentTarget, { kind: 'note' }> & { documentPath: string };
 type ViewerTarget = IdentityTarget | NoteTarget;
 type IdentityLookupState = { projectId?: string; filePath: string; target: ViewerTarget | null };
 
-function addRevisionId(raw: unknown, into: Set<number | string>) {
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    into.add(raw);
-    into.add(String(raw));
-    return;
+function pagedEditorParts(editor: PagedEditorHandle | null): [string, EditorView][] {
+  if (!editor) return [];
+  const parts: [string, EditorView][] = [];
+  const body = editor.getView();
+  if (body) parts.push([BODY_PART, body]);
+  const headersAndFooters = editor.getHfPmViews?.();
+  if (!headersAndFooters) return parts;
+  for (const [rId, view] of headersAndFooters) {
+    if (view) parts.push([rId, view]);
   }
-  if (typeof raw === 'string' && raw !== '') {
-    into.add(raw);
-    const asNumber = Number(raw);
-    if (Number.isFinite(asNumber)) into.add(asNumber);
-  }
+  return parts;
 }
 
 function pagedEditorViews(editor: PagedEditorHandle | null): EditorView[] {
-  if (!editor) return [];
-  const views: EditorView[] = [];
-  const body = editor.getView();
-  if (body) views.push(body);
-  const headersAndFooters = editor.getHfPmViews?.();
-  if (!headersAndFooters) return views;
-  for (const view of headersAndFooters.values()) {
-    if (view) views.push(view);
-  }
-  return views;
+  return pagedEditorParts(editor).map(([, view]) => view);
 }
 
-function collectEntryTargets(entry: TrackedChangeEntry, ids: Set<number | string>, ranges: TrackedChangeRange[]) {
-  addRevisionId(entry.revisionId, ids);
-  addRevisionId(entry.insertionRevisionId, ids);
-  for (const id of entry.coalescedRevisionIds ?? []) addRevisionId(id, ids);
-  if (entry.to > entry.from) ranges.push({ from: entry.from, to: entry.to });
-}
-
-function applyTrackedChangeCommand(views: EditorView[], action: 'accept' | 'reject', ids: Set<number | string>, ranges: TrackedChangeRange[]) {
+function applyTrackedChangeCommand(view: EditorView, action: 'accept' | 'reject', ids: number[]) {
   let applied = false;
-  for (const view of views) {
-    for (const id of ids) {
-      const command = action === 'accept' ? acceptChangeById(id as number) : rejectChangeById(id as number);
-      if (command(view.state, view.dispatch)) applied = true;
-    }
-  }
-  if (applied) return true;
-  for (const view of views) {
-    for (const range of ranges) {
-      const command = action === 'accept' ? acceptChange(range.from, range.to) : rejectChange(range.from, range.to);
-      if (command(view.state, view.dispatch)) applied = true;
-    }
+  for (const id of ids) {
+    const command = action === 'accept' ? acceptChangeById(id) : rejectChangeById(id);
+    if (command(view.state, view.dispatch)) applied = true;
   }
   return applied;
 }
@@ -222,11 +195,27 @@ function footnoteSelection(container: HTMLElement) {
   return Number.isInteger(number) ? { quote, number, rect: selection.getRangeAt(0).getBoundingClientRect() } : null;
 }
 
+type CaretSpot = { node: Node; offset: number };
+
+function caretAt(point: { x: number; y: number }): CaretSpot | null {
+  const position = document.caretPositionFromPoint?.(point.x, point.y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+  const range = document.caretRangeFromPoint?.(point.x, point.y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+function footnoteOf(spot: CaretSpot) {
+  return (spot.node instanceof Element ? spot.node : spot.node.parentElement)?.closest('.layout-footnote-content') ?? null;
+}
+
 function selectFootnoteText(start: { x: number; y: number }, end: { x: number; y: number }) {
-  const from = document.caretRangeFromPoint?.(start.x, start.y);
-  const to = document.caretRangeFromPoint?.(end.x, end.y);
-  if (!from || !to || window.getSelection()?.toString()) return;
-  window.getSelection()?.setBaseAndExtent(from.startContainer, from.startOffset, to.startContainer, to.startOffset);
+  if (window.getSelection()?.toString()) return;
+  const from = caretAt(start);
+  const to = caretAt(end);
+  if (!from || !to) return;
+  const note = footnoteOf(from);
+  if (!note || note !== footnoteOf(to)) return;
+  window.getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
 }
 
 function footnoteRefRange(view: EditorView, number: number) {
@@ -273,6 +262,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const replacingDocumentRef = useRef(false);
   const [loaded, setLoaded] = useState<{ buffer: ArrayBuffer; version: number; filePath: string; artifact: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [enAttente, setEnAttente] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -283,7 +273,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const commentDraftRangeRef = useRef<{ from: number; to: number; text: string } | null>(null);
   const noteDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const [noteCommentAt, setNoteCommentAt] = useState<{ x: number; y: number } | null>(null);
-  const [trackedChanges, setTrackedChanges] = useState<TrackedChangeEntry[]>([]);
+  const [trackedChanges, setTrackedChanges] = useState<TrackedChangeCard[]>([]);
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -378,6 +368,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       setConflict(false);
       versionRef.current = version;
       setError(null);
+      setEnAttente(false);
       if (editor && parsed) {
         setLoaded((current) => current && current.artifact !== artifact ? { ...current, artifact } : current);
         const scroller = containerRef.current?.querySelector<HTMLElement>('.docx-editor__scroll-container');
@@ -469,10 +460,12 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         savedEditVersionRef.current = editVersion;
         setConflict(false);
         setError(null);
+        setEnAttente(false);
         return true;
       } catch (saveError) {
         if (epoch !== documentEpochRef.current) return false;
         setError(shownError(saveError));
+        setEnAttente(networkFailure(saveError));
         if (networkFailure(saveError)) saveTimerRef.current = window.setTimeout(() => { void save(); }, SAVE_RETRY_MS);
         return false;
       }
@@ -610,22 +603,20 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     };
   }, [loaded, passage?.nonce, passage?.quote]);
 
-  const refreshTrackedChanges = (view = editorRef.current?.getEditorRef()?.getView()) => {
-    setTrackedChanges(view ? extractTrackedChanges(view.state).entries : []);
+  const refreshTrackedChanges = () => {
+    setTrackedChanges(pagedEditorParts(editorRef.current?.getEditorRef() ?? null).flatMap(([part, view]) => trackedChangeCards(view.state, part)));
   };
 
-  const resolveTrackedChange = (entry: TrackedChangeEntry, action: 'accept' | 'reject') => {
+  const resolveTrackedChange = (entry: TrackedChangeCard, action: 'accept' | 'reject') => {
     const editor = editorRef.current?.getEditorRef() ?? null;
-    const view = editor?.getView();
-    if (!view) return;
-    const ids = new Set<number | string>();
-    const ranges: TrackedChangeRange[] = [];
-    collectEntryTargets(entry, ids, ranges);
-    if (!applyTrackedChangeCommand([view], action, ids, ranges)) return;
+    const view = pagedEditorParts(editor).find(([part]) => part === entry.part)?.[1];
+    if (!editor || !view) return;
+    const ids = [entry.revisionId, ...(entry.coalescedRevisionIds ?? [])];
+    if (!applyTrackedChangeCommand(view, action, ids)) return;
     userEditingRef.current = true;
-    editor?.relayout();
+    editor.relayout();
     scheduleSave();
-    refreshTrackedChanges(view);
+    refreshTrackedChanges();
   };
 
   const markUserEditing = () => { userEditingRef.current = true; };
@@ -904,6 +895,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         <button type="button" onClick={() => { void overwriteExternal(); }} className="underline">Enregistrer ma version</button>
       </div>}
       {error && <p className="border-b border-border px-3 py-1.5 text-xs text-destructive">{error}</p>}
+      {enAttente && <p role="status" className="border-b border-border px-3 py-1.5 text-xs text-muted-foreground">Enregistrement en attente. Nouvelle tentative automatique.</p>}
       {commentQuestions.notice && <p role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">{commentQuestions.notice}</p>}
       {loaded ? (
         <div className="relative flex min-h-0 flex-1">

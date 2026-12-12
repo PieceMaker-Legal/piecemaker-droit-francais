@@ -94,6 +94,8 @@ export function createWorkflowsRouter(projects: Projects, fichier: string, pmScr
       if (!workflow.commande) return response.json({ ok: false, erreur: 'Ce workflow n’a pas de commande pm.' });
       const valeurs = { document: path.relative(dossier, path.resolve(dossier, document)), ancre: workflow.ancre ?? '' };
       return response.json(await lancerPm(pmScript, argumentsPm(workflow.commande, valeurs), dossier));
+    }).catch((error: unknown) => {
+      response.status(500).json({ ok: false, erreur: error instanceof Error ? error.message : 'Workflow indisponible.' });
     });
   });
   return router;

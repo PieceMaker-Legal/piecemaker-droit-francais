@@ -39,7 +39,12 @@ export function DocxWorkflowsTab({ projectId, path, onCible, onDemanderIa }: Pro
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projectId, id: workflow.id, document: path }),
-    }).then((response) => response.json()).catch(() => ({ ok: false, erreur: 'Serveur injoignable.' }));
+    }).then(async (response) => {
+      const corps: { erreur?: unknown; error?: unknown } | null = await response.json().catch(() => null);
+      if (response.ok && corps) return corps as WorkflowResultat;
+      const erreur = typeof corps?.erreur === 'string' ? corps.erreur : typeof corps?.error === 'string' ? corps.error : `HTTP ${response.status}`;
+      return { ok: false, erreur } as WorkflowResultat;
+    }).catch(() => ({ ok: false, erreur: 'Serveur injoignable.' }));
     setEnCours(false);
     setResultat(reponse);
     if (!reponse.ok) demanderIa(workflow, `La commande \`pm ${remplirWorkflow(workflow.commande, { document: path, ancre: workflow.ancre })}\` a échoué :\n${reponse.erreur}`);

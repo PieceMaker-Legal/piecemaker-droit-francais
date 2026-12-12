@@ -1,10 +1,8 @@
-import { readFile } from 'node:fs/promises';
-
 import JSZip from 'jszip';
 
 import type { WorkflowElement, WorkflowStatut } from '../../../shared/piecemaker/workflows.js';
 
-import { DocxNoteCitationError, location, parseXml, readDocxNoteCitations, resolveDocxNoteSource } from './docx-note-citations.service.js';
+import { citationOf, DocxNoteCitationError, loadArchive, location, noteFingerprints, parseXml, readRecord, recordedSource, resolveRecordedSource } from './docx-note-citations.service.js';
 
 const WORD_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const ORDRE: WorkflowStatut[] = ['vert', 'jaune', 'rouge'];
@@ -26,9 +24,7 @@ function avantAppel(texte: string) {
   return fin.length <= LONGUEUR_CIBLE ? fin : fin.slice(-LONGUEUR_CIBLE).replace(/^\S*\s+/, '');
 }
 
-async function appels(file: string): Promise<Appel[]> {
-  let archive: JSZip;
-  try { archive = await JSZip.loadAsync(await readFile(file)); } catch { throw new DocxNoteCitationError('Document Word illisible.'); }
+async function appels(archive: JSZip): Promise<Appel[]> {
   const xml = await archive.file('word/document.xml')?.async('string');
   if (!xml) throw new DocxNoteCitationError('Document Word illisible.');
   const vus = new Map<string, Appel>();
@@ -45,12 +41,15 @@ async function appels(file: string): Promise<Appel[]> {
   return [...vus.values()];
 }
 
-async function verifierNote(project: string, filename: string, { type, id }: Appel) {
-  const citation = await readDocxNoteCitations(project, filename, type, id);
+async function verifierNote(project: string, relativeFile: string, record: Awaited<ReturnType<typeof readRecord>>, fingerprints: Map<string, string>, { type, id }: Appel) {
+  if (!Number.isSafeInteger(id) || id < 0) throw new DocxNoteCitationError('Identifiant de note invalide.');
+  const fingerprint = fingerprints.get(`${type}:${id}`);
+  if (!fingerprint) return { statut: 'rouge' as const, explication: 'Aucune source liée à cette note.' };
+  const citation = citationOf(record, relativeFile, { part: 'body', type, id, fingerprint });
   if (citation.status === 'stale') return { statut: 'rouge' as const, explication: 'La note a changé depuis sa liaison à ses sources.' };
   if (!citation.sources.length) return { statut: 'rouge' as const, explication: 'Aucune source liée à cette note.' };
   const lectures = await Promise.all(citation.sources.map(async (source) => {
-    const resultat = await resolveDocxNoteSource(project, filename, type, id, source.id);
+    const resultat = await resolveRecordedSource(project, recordedSource(record, type, fingerprint, source.id));
     const lecture = LECTURE[resultat.kind === 'unavailable' ? 'unavailable' : resultat.result.status] ?? LECTURE.unavailable;
     const statut = citation.status === 'ambiguous' && lecture.statut === 'vert' ? 'jaune' : lecture.statut;
     return { statut, texte: `${source.title ?? source.reference} : ${resultat.kind === 'unavailable' ? resultat.message : lecture.raison}` };
@@ -63,11 +62,16 @@ async function verifierNote(project: string, filename: string, { type, id }: App
 
 export async function checkDocxSources(project: string, filename: string): Promise<WorkflowElement[]> {
   const target = await location(project, filename);
+  const archive = await loadArchive(target.file);
+  const notes = await appels(archive);
+  if (!notes.length) return [];
+  const fingerprints = await noteFingerprints(archive, ['footnote', 'endnote']);
+  const record = await readRecord(target);
   const numeros = { footnote: 0, endnote: 0 };
   const elements: WorkflowElement[] = [];
-  for (const appel of await appels(target.file)) {
+  for (const appel of notes) {
     numeros[appel.type] += 1;
-    const verification = await verifierNote(project, filename, appel);
+    const verification = await verifierNote(project, target.relativeFile, record, fingerprints, appel);
     elements.push({
       titre: `${appel.type === 'footnote' ? 'Note' : 'Note de fin'} ${numeros[appel.type]}`,
       ...verification,

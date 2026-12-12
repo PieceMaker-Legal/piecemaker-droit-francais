@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, test, vi } from 'vitest';
 
-import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
+import { askOpenChat, useDocxCommentQuestions } from '@/piecemaker/chat/useDocxCommentQuestions';
 import { forkSideConversation } from '@/piecemaker/chat/sideConversation';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
 import { startChatPickComposer } from '@/modules/piecemaker-chat-picks/chatPickComposer';
 
-vi.mock('@/shared/context/WebSocketContext', () => ({ useWebSocket: () => ({ ws: null, sendMessage: vi.fn() }) }));
-vi.mock('@/piecemaker/chat/useDocxCommentQuestions', () => ({ askOpenChat: vi.fn() }));
+vi.mock('@/piecemaker/chat/useDocxCommentQuestions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/piecemaker/chat/useDocxCommentQuestions')>();
+  return { ...actual, askOpenChat: vi.fn(actual.askOpenChat) };
+});
 vi.mock('@/piecemaker/chat/sideConversation', () => ({ forkSideConversation: vi.fn(async () => 'session-volet') }));
 const etat = vi.hoisted(() => ({ sessionDossier: 'session-dossier' as string | null, nouveauChat: vi.fn() }));
+const envois = vi.hoisted(() => [] as { label: string; content?: string }[]);
 
 function ChatForm({ name }: { name: string }) {
   return <form data-slot="prompt-input"><label>{name}<textarea data-slot="prompt-input-textarea" /></label></form>;
@@ -21,9 +24,12 @@ vi.mock('@/piecemaker/editor-tabs/SessionTab', () => ({ SessionTab: ({ id }: { i
 vi.mock('@/modules/chat', () => ({
   ChatInterface: (props: { onNavigateToSession: (id: string) => void }) => {
     etat.nouveauChat(props);
+    useDocxCommentQuestions({ sessionId: null, input: '', setInput: () => undefined, queuedDraft: null, handleSubmit: async (_event, draft) => { envois.push({ label: 'volet', content: draft?.content }); } });
     return <ChatForm name="nouveau chat" />;
   },
 }));
+vi.mock('@/shared/context/SessionProtectionContext', () => ({ useProcessingSessions: () => new Map() }));
+vi.mock('@/shared/context/WebSocketContext', () => ({ useWebSocket: () => ({ ws: null, sendMessage: vi.fn() }) }));
 function submit(label: string, message: string) {
   const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: label });
   field.value = message;
@@ -39,13 +45,23 @@ function submit(label: string, message: string) {
 
 vi.mock('@/shared/context/UiPreferencesContext', () => ({ useUiPreferences: () => ({}) }));
 vi.mock('@/modules/project-workspace/context/ProjectsStateContext', () => ({
-  useOptionalProjectMainState: () => ({ selectedSession: etat.sessionDossier ? { id: etat.sessionDossier, __projectId: 'projet-fictif' } : null }),
+  useOptionalProjectMainState: () => ({
+    selectedProject: { projectId: 'projet-fictif' },
+    selectedSession: etat.sessionDossier ? { id: etat.sessionDossier, __projectId: 'projet-fictif' } : null,
+  }),
   useProjectMainState: () => ({ selectedProject: { projectId: 'projet-fictif' }, openSettings: vi.fn() }),
 }));
 
+function ChatPrincipal() {
+  useDocxCommentQuestions({ sessionId: null, input: '', setInput: () => undefined, queuedDraft: null, handleSubmit: async (_event, draft) => { envois.push({ label: 'principal', content: draft?.content }); } });
+  return <p>chat principal</p>;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(askOpenChat).mockReset();
   window.localStorage.clear();
+  envois.length = 0;
   etat.sessionDossier = 'session-dossier';
 });
 
@@ -66,7 +82,23 @@ test('démarre la conversation du volet puis y envoie la demande dès qu’elle 
 
   await waitFor(() => assert.equal(onDemandeEnvoyee.mock.calls.length, 1));
   assert.deepEqual(vi.mocked(forkSideConversation).mock.calls, [['session-dossier']]);
-  assert.deepEqual(vi.mocked(askOpenChat).mock.calls.at(-1), ['projet-fictif', 'session-volet', 'Vérifie acte.docx.']);
+  const appel = vi.mocked(askOpenChat).mock.calls.at(-1) as unknown[];
+  assert.deepEqual(appel.slice(0, 3), ['projet-fictif', 'session-volet', 'Vérifie acte.docx.']);
+  assert.ok(appel[3]);
+});
+
+test('deux chats vierges du même projet : seul le chat du volet reçoit la demande, une fois', async () => {
+  etat.sessionDossier = null;
+  const onDemandeEnvoyee = vi.fn();
+  render(
+    <>
+      <ChatPrincipal />
+      <DocxChatTab projectId="projet-fictif" path="acte.docx" demande="Vérifie acte.docx." onDemandeEnvoyee={onDemandeEnvoyee} />
+    </>,
+  );
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 650)); });
+  assert.deepEqual(envois, [{ label: 'volet', content: 'Vérifie acte.docx.' }]);
+  assert.equal(onDemandeEnvoyee.mock.calls.length, 1);
 });
 
 test('cite le document au premier envoi réussi, puis suit la session sans le répéter', async () => {

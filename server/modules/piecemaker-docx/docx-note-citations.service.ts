@@ -57,28 +57,33 @@ export function parseXml(xml: string) {
   }
 }
 
-async function noteFingerprint(file: string, type: NoteType, id: number) {
+export async function loadArchive(file: string): Promise<JSZip> {
   const bytes = await readFile(file);
   if (bytes.length > MAX_DOCX_BYTES) throw new DocxNoteCitationError('Document Word trop volumineux.', 413);
-  let archive: JSZip;
-  try { archive = await JSZip.loadAsync(bytes); } catch { throw new DocxNoteCitationError('Document Word illisible.'); }
+  try { return await JSZip.loadAsync(bytes); } catch { throw new DocxNoteCitationError('Document Word illisible.'); }
+}
+
+export async function noteFingerprints(archive: JSZip, types: NoteType[]) {
+  const fingerprints = new Map<string, string>();
   const documentPart = archive.file('word/document.xml');
-  const notePart = archive.file(`word/${type === 'footnote' ? 'footnotes' : 'endnotes'}.xml`);
-  if (!documentPart || !notePart) return null;
-  const [documentXml, notesXml] = await Promise.all([documentPart.async('string'), notePart.async('string')]);
-  const document = parseXml(documentXml);
-  const notes = parseXml(notesXml);
-  const referenceName = type === 'footnote' ? 'footnoteReference' : 'endnoteReference';
-  const referenced = [...document.getElementsByTagNameNS(WORD_NAMESPACE, referenceName)]
-    .some((element) => element.getAttributeNS(WORD_NAMESPACE, 'id') === String(id));
-  if (!referenced) return null;
-  const noteName = type === 'footnote' ? 'footnote' : 'endnote';
-  const note = [...notes.getElementsByTagNameNS(WORD_NAMESPACE, noteName)]
-    .find((element) => element.getAttributeNS(WORD_NAMESPACE, 'id') === String(id)
-      && (!element.getAttributeNS(WORD_NAMESPACE, 'type') || element.getAttributeNS(WORD_NAMESPACE, 'type') === 'normal'));
-  if (!note) return null;
-  const content = [...note.childNodes].map((node) => new XMLSerializer().serializeToString(node)).join('');
-  return hash(content);
+  if (!documentPart) return fingerprints;
+  const document = parseXml(await documentPart.async('string'));
+  for (const type of types) {
+    const referenceName = type === 'footnote' ? 'footnoteReference' : 'endnoteReference';
+    const referenced = new Set([...document.getElementsByTagNameNS(WORD_NAMESPACE, referenceName)].map((element) => element.getAttributeNS(WORD_NAMESPACE, 'id')));
+    const notePart = archive.file(`word/${type === 'footnote' ? 'footnotes' : 'endnotes'}.xml`);
+    if (!referenced.size || !notePart) continue;
+    const notes = parseXml(await notePart.async('string'));
+    const noteName = type === 'footnote' ? 'footnote' : 'endnote';
+    for (const note of [...notes.getElementsByTagNameNS(WORD_NAMESPACE, noteName)]) {
+      const id = note.getAttributeNS(WORD_NAMESPACE, 'id') ?? '';
+      const kind = note.getAttributeNS(WORD_NAMESPACE, 'type');
+      const key = `${type}:${id}`;
+      if (!referenced.has(id) || fingerprints.has(key) || (kind && kind !== 'normal')) continue;
+      fingerprints.set(key, hash([...note.childNodes].map((node) => new XMLSerializer().serializeToString(node)).join('')));
+    }
+  }
+  return fingerprints;
 }
 
 async function sourceFile(root: string, sourcePath: string) {
@@ -128,7 +133,7 @@ function validateSources(input: unknown): DocxNoteCitationSource[] {
   });
 }
 
-async function readRecord(target: NoteLocation): Promise<NoteRecord | null> {
+export async function readRecord(target: NoteLocation): Promise<NoteRecord | null> {
   try {
     const directory = await realpath(target.directory);
     if (!within(target.root, directory) || !(await stat(directory)).isDirectory()) throw new Error('Invalid note directory');
@@ -155,7 +160,7 @@ async function readRecord(target: NoteLocation): Promise<NoteRecord | null> {
 
 async function currentNote(target: NoteLocation, type: NoteType, id: number) {
   if (!Number.isSafeInteger(id) || id < 0) throw new DocxNoteCitationError('Identifiant de note invalide.');
-  const fingerprint = await noteFingerprint(target.file, type, id);
+  const fingerprint = (await noteFingerprints(await loadArchive(target.file), [type])).get(`${type}:${id}`);
   return fingerprint ? { part: 'body' as const, type, id, fingerprint } : null;
 }
 
@@ -167,20 +172,22 @@ function sourceMetadata(sources: DocxNoteCitationSource[]) {
   return sources.map(({ text, ...source }) => source);
 }
 
+export function citationOf(record: NoteRecord | null, relativeFile: string, note: NonNullable<DocxNoteCitation['note']>): DocxNoteCitation {
+  if (!record || record.documentPath !== relativeFile) return output(note, [], 'ordinary');
+  const matches = record.notes.filter((entry) => entry.note.type === note.type && entry.note.fingerprint === note.fingerprint);
+  const entry = matches[0];
+  if (!entry) {
+    const stale = record.notes.find((candidate) => candidate.note.type === note.type && candidate.ids.includes(note.id));
+    return stale ? output(note, sourceMetadata(stale.sources), 'stale') : output(note, [], 'ordinary');
+  }
+  return output(note, sourceMetadata(entry.sources), matches.length > 1 || entry.sources.some((source) => source.ambiguous) ? 'ambiguous' : entry.sources.length ? 'verified' : 'ordinary');
+}
+
 export async function readDocxNoteCitations(project: string, filename: string, type: NoteType, id: number): Promise<DocxNoteCitation> {
   const target = await location(project, filename);
   const note = await currentNote(target, type, id);
   if (!note) return { status: 'unavailable', sources: [] };
-  const record = await readRecord(target);
-  if (!record) return output(note, [], 'ordinary');
-  if (record.documentPath !== target.relativeFile) return output(note, [], 'ordinary');
-  const matches = record.notes.filter((entry) => entry.note.type === type && entry.note.fingerprint === note.fingerprint);
-  const entry = matches[0];
-  if (!entry) {
-    const stale = record.notes.find((candidate) => candidate.note.type === type && candidate.ids.includes(id));
-    return stale ? output(note, sourceMetadata(stale.sources), 'stale') : output(note, [], 'ordinary');
-  }
-  return output(note, sourceMetadata(entry.sources), matches.length > 1 || entry.sources.some((source) => source.ambiguous) ? 'ambiguous' : entry.sources.length ? 'verified' : 'ordinary');
+  return citationOf(await readRecord(target), target.relativeFile, note);
 }
 
 export function writeDocxNoteCitations(project: string, filename: string, type: NoteType, id: number, sourcesInput: unknown): Promise<DocxNoteCitation> {
@@ -249,13 +256,19 @@ export async function linkDocxNotePiece(project: string, filename: string, type:
   return writeDocxNoteCitations(project, filename, type, id, [resolved.source]);
 }
 
+export function recordedSource(record: NoteRecord | null, type: NoteType, fingerprint: string, sourceId: string) {
+  const noteEntry = record?.notes.find((entry) => entry.note.type === type && entry.note.fingerprint === fingerprint);
+  return noteEntry?.sources.find((entry) => entry.id === sourceId);
+}
+
 export async function resolveDocxNoteSource(project: string, filename: string, type: NoteType, id: number, sourceId: string): Promise<DocxNoteSourceResult> {
   const citation = await readDocxNoteCitations(project, filename, type, id);
   if (!citation.note || citation.status === 'stale' || citation.status === 'unavailable') return { kind: 'unavailable', message: 'La note a changé depuis sa liaison.' };
   const target = await location(project, filename);
-  const record = await readRecord(target);
-  const noteEntry = record?.notes.find((entry) => entry.note.type === type && entry.note.fingerprint === citation.note?.fingerprint);
-  const source = noteEntry?.sources.find((entry) => entry.id === sourceId);
+  return resolveRecordedSource(project, recordedSource(await readRecord(target), type, citation.note.fingerprint, sourceId));
+}
+
+export async function resolveRecordedSource(project: string, source: DocxNoteCitationSource | undefined): Promise<DocxNoteSourceResult> {
   if (!source) return { kind: 'unavailable', message: 'Source citée indisponible.' };
   const quote = source.quotes[0];
   if (!quote) return { kind: 'unavailable', message: 'Passage cité indisponible.' };

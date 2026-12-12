@@ -57,3 +57,40 @@ test('garde la fin du paragraphe, coupée sur un mot, quand le texte avant l’a
   assert.ok(element.cible && element.cible.length <= 160 && element.cible.startsWith('Mot '));
   assert.ok(element.cible.endsWith('Conformément à l’art. 3, M. Dupont paie.'));
 });
+
+test('ouvre le document et le registre une seule fois pendant une vérification', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pm-sources-check-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const zip = new JSZip();
+  zip.file('word/document.xml', `<w:document xmlns:w="${ns}"><w:body>
+    <w:p><w:r><w:t>Premier passage. Jean Dupont a signé.</w:t></w:r>${reference(2)}</w:p>
+    <w:p><w:r><w:t>Deuxième passage fictif.</w:t></w:r>${reference(3)}</w:p>
+    <w:p><w:r><w:t>Troisième passage.</w:t></w:r>${reference(4)}</w:p>
+  </w:body></w:document>`);
+  zip.file('word/footnotes.xml', `<w:footnotes xmlns:w="${ns}">${footnote(2)}${footnote(3)}${footnote(4)}</w:footnotes>`);
+  await writeFile(path.join(root, 'acte.docx'), await zip.generateAsync({ type: 'nodebuffer' }));
+  const piece = 'Début. Passage fictif. Fin.';
+  const autre = 'Autre texte fictif.';
+  await writeFile(path.join(root, 'piece.txt'), piece);
+  await writeFile(path.join(root, 'autre.txt'), autre);
+  const source = (id: string, file: string, contenu: string, quote: string, start: number) => ({
+    id, kind: 'text', reference: file, documentPath: file, fingerprint: createHash('sha256').update(contenu).digest('hex'),
+    provenance: 'vérification fictive', completeness: 'complete', quotes: [{ quote, start, end: start + quote.length }],
+  });
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 2, [source('s1', 'piece.txt', piece, 'Passage fictif', 7)]);
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 3, [
+    source('s2', 'piece.txt', piece, 'Passage fictif', 7),
+    source('s3', 'autre.txt', autre, 'texte fictif', 6),
+  ]);
+  await writeFile(path.join(root, 'autre.txt'), 'Autre texte modifié.');
+  const loads = t.mock.method(JSZip, 'loadAsync');
+
+  const elements = await checkDocxSources(root, 'acte.docx');
+
+  assert.equal(loads.mock.callCount(), 1);
+  assert.deepEqual(elements, [
+    { titre: 'Note 1', statut: 'vert', explication: 'piece.txt : extrait retrouvé mot pour mot', cible: 'Premier passage. Jean Dupont a signé.' },
+    { titre: 'Note 2', statut: 'rouge', explication: 'piece.txt : extrait retrouvé mot pour mot ; autre.txt : la source a changé depuis la liaison', cible: 'Deuxième passage fictif.' },
+    { titre: 'Note 3', statut: 'rouge', explication: 'Aucune source liée à cette note.', cible: 'Troisième passage.' },
+  ]);
+});

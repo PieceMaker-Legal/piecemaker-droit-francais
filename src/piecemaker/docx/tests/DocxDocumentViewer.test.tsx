@@ -3,9 +3,12 @@ import { readFileSync } from 'node:fs';
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, test, vi } from 'vitest';
+import { schema } from '@eigenpal/docx-editor-core/prosemirror';
 import { acceptChangeById, rejectChangeById } from '@eigenpal/docx-editor-core/prosemirror/commands';
 import { extractTrackedChanges } from '@eigenpal/docx-editor-core/prosemirror/utils/extractTrackedChanges';
 import type { RenderedDomContext } from '@eigenpal/docx-editor-core/plugin-api';
+import { formatDate } from '@eigenpal/docx-editor-core/utils/comments';
+import { EditorState } from 'prosemirror-state';
 
 import { ProjectArtifactDialog } from '@/modules/piecemaker-artifacts';
 import DocxDocumentViewer from '@/piecemaker/docx/DocxDocumentViewer';
@@ -18,6 +21,8 @@ const selectedText = vi.hoisted(() => ({ value: '' }));
 const selectedCommentId = vi.hoisted(() => ({ value: null as number | null }));
 const scrollToCommentId = vi.hoisted(() => vi.fn());
 const scrollToChangeId = vi.hoisted(() => vi.fn());
+const footerViews = vi.hoisted(() => new Map<string, unknown>());
+const addMarkCalls = vi.hoisted(() => vi.fn());
 
 vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi.fn() }));
 
@@ -68,6 +73,9 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
   const React = await import('react');
   const emptyMarks = { marks: () => [], nodeAfter: null, nodeBefore: null };
   const commentType = { create: (attrs: unknown) => attrs };
+  const insertionType = { name: 'insertion' };
+  const revisionText = { type: { name: 'text' }, attrs: {}, isInline: true, isText: true, text: 'ajout', nodeSize: 5, marks: [{ type: insertionType, attrs: { revisionId: 7, author: 'Jean', date: '2026-01-15T10:00:00Z' } }] };
+  const noteRef = { type: { name: 'text' }, attrs: {}, isInline: true, isText: true, text: '1', nodeSize: 1, marks: [{ type: { name: 'footnoteRef' }, attrs: { id: 7, noteType: 'footnote' } }] };
   const view = {
     state: {
       selection: { $from: emptyMarks, from: 1, to: 9 },
@@ -75,11 +83,11 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
       doc: {
         content: { size: 100 },
         textBetween: () => selectedText.value,
-        descendants: () => undefined,
+        descendants: (visit: (node: unknown, position: number) => void) => { visit(revisionText, 1); visit(noteRef, 10); },
         nodesBetween: (_from: number, _to: number, visit: (node: { marks: unknown[] }) => void) => visit({ marks: selectedCommentId.value === null ? [] : [{ type: commentType, attrs: { commentId: selectedCommentId.value } }] }),
       },
-      schema: { marks: { comment: commentType } },
-      tr: { addMark() { return this; } },
+      schema: { marks: { comment: commentType, insertion: insertionType } },
+      tr: { addMark(...args: unknown[]) { addMarkCalls(...args); return this; } },
     },
     dispatch: vi.fn(),
     focus: editorFocus,
@@ -116,7 +124,7 @@ vi.mock('@eigenpal/docx-editor-react', async () => {
         scrollToCommentId,
         getEditorRef: () => ({
           getView: () => view,
-          getHfPmViews: () => new Map(),
+          getHfPmViews: () => footerViews,
           relayout: vi.fn(),
           scrollToChangeId,
           highlightRange: vi.fn(),
@@ -159,12 +167,10 @@ beforeEach(() => {
   vi.mocked(api.readFileBlob).mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
   vi.mocked(acceptChangeById).mockImplementation(() => () => true);
   vi.mocked(rejectChangeById).mockImplementation(() => () => true);
-  vi.mocked(extractTrackedChanges).mockReturnValue({
-    entries: [{ type: 'insertion', text: 'ajout', author: 'Jean', revisionId: 7, from: 1, to: 6 }],
-    commentToRevision: new Map(),
-  });
+  vi.mocked(extractTrackedChanges).mockReturnValue({ entries: [], commentToRevision: new Map() });
   vi.mocked(documentTargetFromEvent).mockReturnValue(undefined);
   scrollToChangeId.mockImplementation(() => true);
+  footerViews.clear();
 });
 
 afterEach(() => {
@@ -184,15 +190,14 @@ test('opens the identity consultation beside the mounted DOCX and closes back to
     const mountedEditor = screen.getByTestId('docx-editor');
 
     fireEvent.click(screen.getByTestId('identity-trigger'));
+    await vi.waitFor(() => assert.equal(opened[0]?.detail.consultation.text, 'Jean Dupont'));
     await screen.findByRole('status');
     assert.equal(opened[0].detail.consultation.projectId, 'project-fictif');
-    assert.equal(opened[0].detail.consultation.text, 'Jean Dupont');
     assert.equal(screen.getByTestId('docx-editor'), mountedEditor);
     assert.equal(vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT').length, 0);
 
     fireEvent.click(screen.getByTestId('identity-trigger'));
-    await act(async () => { await Promise.resolve(); });
-    assert.equal(opened.at(-1)?.detail.consultation.text, 'Société Exemple SAS');
+    await vi.waitFor(() => assert.equal(opened.at(-1)?.detail.consultation.text, 'Société Exemple SAS'));
 
     act(() => opened.at(-1)?.detail.onClose());
     await screen.findByRole('button', { name: 'Volet' });
@@ -459,6 +464,40 @@ test('a proposal card click centers the tracked change and Valider accepts it', 
 
   fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
   assert.ok(vi.mocked(acceptChangeById).mock.calls.map(([id]) => id).includes(7));
+});
+
+test('l’onglet Propositions affiche la date de chaque modification suivie', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+  await screen.findByRole('button', { name: 'sample.docx' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Propositions' }));
+  assert.ok(screen.getByText(formatDate('2026-01-15T10:00:00Z')));
+});
+
+test('une modification du pied de page avec le même numéro que le corps se refuse seule', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  const footerState = EditorState.create({
+    doc: schema.node('doc', null, [schema.node('paragraph', null, [schema.text('pied', [schema.marks.insertion.create({ revisionId: 7, author: 'Jean', date: '2026-01-15T10:00:00Z' })])])]),
+    schema,
+  });
+  const footerView = { state: footerState, dispatch: vi.fn(), focus: vi.fn() };
+  footerViews.set('rId9', footerView);
+  const commandStates: EditorState[] = [];
+  vi.mocked(rejectChangeById).mockImplementation(() => (state) => { commandStates.push(state); return true; });
+
+  render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+  await screen.findByRole('button', { name: 'sample.docx' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Propositions' }));
+
+  const footerCard = within(screen.getAllByRole('article', { name: 'Modification suivie' })[1]);
+  assert.ok(footerCard.getByText('Ajouté « pied »'));
+  fireEvent.click(footerCard.getByRole('button', { name: 'Refuser' }));
+  assert.deepEqual(commandStates, [footerState]);
+
+  fireEvent.click(within(screen.getAllByRole('article', { name: 'Modification suivie' })[1]).getByTitle('Voir dans le document'));
+  assert.equal(footerView.dispatch.mock.calls.length, 1);
+  assert.equal(footerView.focus.mock.calls.length, 1);
+  assert.equal(scrollToChangeId.mock.calls.length, 0);
 });
 
 test('closing before the debounce saves before closing the document', async () => {
@@ -808,23 +847,61 @@ test('a new comment is still created when reloading the document removed its dra
   }
 });
 
-test('a network failure while saving shows no error and retries the save', async () => {
-  vi.useFakeTimers();
+test('a network failure while saving shows a pending message, then the retry clears it', async () => {
   let offline = true;
-  vi.mocked(api.readFileBlob).mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } as Response);
   vi.mocked(authenticatedFetch).mockImplementation(async (_url, options) => {
     if (options?.method === 'PUT' && offline) throw new TypeError('Load failed');
     return new Response(JSON.stringify({ version: 1 }), { status: 200 });
   });
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
-  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  const editor = screen.getByRole('button', { name: 'sample.docx' });
-  fireEvent.pointerDown(editor);
-  fireEvent.click(editor);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  await screen.findByRole('button', { name: 'sample.docx' });
+  fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
+  vi.useFakeTimers();
+  const reply = screen.getAllByRole('textbox', { name: 'Répondre au commentaire' })[0];
+  fireEvent.change(reply, { target: { value: 'Accord.' } });
+  fireEvent.keyDown(reply, { key: 'Enter' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+  assert.ok(screen.getByText('Accord.'));
+  assert.ok(screen.getByText('Enregistrement en attente. Nouvelle tentative automatique.'));
   assert.equal(screen.queryByText(/Load failed/), null);
   offline = false;
   await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
   const puts = vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT');
   assert.equal(puts.length, 2);
+  assert.ok(screen.getByText('Accord.'));
+  assert.equal(screen.queryByText('Enregistrement en attente. Nouvelle tentative automatique.'), null);
+});
+
+test('un glisser dans une note sans sélection native commente le passage choisi dans cette note', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  const view = render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+  await screen.findByRole('button', { name: 'sample.docx' });
+  const area = document.createElement('div');
+  area.className = 'layout-footnote-area';
+  const content = document.createElement('div');
+  content.className = 'layout-footnote-content';
+  content.textContent = '1 Note fictive au texte choisi';
+  area.appendChild(content);
+  view.container.firstElementChild!.appendChild(area);
+  const caret = vi.fn((x: number) => ({ offsetNode: content.firstChild, offset: x }));
+  const rangeProto = Range.prototype as Range & { getBoundingClientRect?: () => DOMRect };
+  const rectStubbed = !rangeProto.getBoundingClientRect;
+  Object.defineProperty(document, 'caretPositionFromPoint', { configurable: true, value: caret });
+  if (rectStubbed) rangeProto.getBoundingClientRect = () => new DOMRect(10, 20, 30, 10);
+  try {
+    fireEvent.mouseDown(content, { clientX: 2, clientY: 5 });
+    fireEvent.mouseUp(content, { clientX: 6, clientY: 5 });
+    assert.deepEqual(caret.mock.calls.map(([x]) => x), [2, 6]);
+    assert.equal(window.getSelection()?.toString(), 'Note');
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Commenter' }));
+    assert.ok(screen.getByText('Note'));
+    assert.ok(screen.getByRole('textbox', { name: 'Nouveau commentaire' }));
+    assert.ok(addMarkCalls.mock.calls.some(([from, to]) => from === 10 && to === 11));
+  } finally {
+    Reflect.deleteProperty(document, 'caretPositionFromPoint');
+    if (rectStubbed) Reflect.deleteProperty(rangeProto, 'getBoundingClientRect');
+    window.getSelection()?.removeAllRanges();
+  }
 });

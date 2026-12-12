@@ -30,9 +30,14 @@ export function highlightIdentities(root: HTMLElement, terms: readonly string[])
   const registry = CSS.highlights;
   const patterns = terms.map(termPattern);
   let frame = 0;
+  let own: Range[] = [];
   const apply = () => {
     frame = 0;
-    registry.set(HIGHLIGHT_NAME, new Highlight(...[...root.querySelectorAll('.layout-paragraph')].flatMap((paragraph) => paragraphRanges(paragraph, patterns))));
+    const highlight = registry.get(HIGHLIGHT_NAME) ?? new Highlight();
+    own.forEach((range) => highlight.delete(range));
+    own = [...root.querySelectorAll('.layout-paragraph')].flatMap((paragraph) => paragraphRanges(paragraph, patterns));
+    own.forEach((range) => highlight.add(range));
+    registry.set(HIGHLIGHT_NAME, highlight);
   };
   const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(apply); });
   observer.observe(root, { childList: true, subtree: true, characterData: true });
@@ -40,6 +45,9 @@ export function highlightIdentities(root: HTMLElement, terms: readonly string[])
   return () => {
     observer.disconnect();
     cancelAnimationFrame(frame);
-    registry.delete(HIGHLIGHT_NAME);
+    const highlight = registry.get(HIGHLIGHT_NAME);
+    own.forEach((range) => highlight?.delete(range));
+    own = [];
+    if (highlight?.size === 0) registry.delete(HIGHLIGHT_NAME);
   };
 }
