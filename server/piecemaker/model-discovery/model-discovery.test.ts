@@ -4,6 +4,7 @@ import test from 'node:test';
 import type { ProviderModelsDefinition } from '@/shared/types.js';
 
 import { listCodexModels } from './codex-catalog.js';
+
 import { installModelDiscovery } from './index.js';
 
 const curatedCatalog: ProviderModelsDefinition = { OPTIONS: [{ value: 'curated', label: 'Curated' }], DEFAULT: 'curated' };
@@ -106,4 +107,14 @@ test('maps codex model/list pages to options with their reasoning efforts', asyn
 
 test('rejects an empty catalog so the curated one is served instead', async () => {
   await assert.rejects(listCodexModels(async () => ({ data: [], nextCursor: null })), /listed no models/);
+});
+
+test('une mise à jour remplace le catalogue même pendant la découverte initiale', async () => {
+  const { models, registry } = fakeRegistry();
+  let calls = 0;
+  const refresh = installModelDiscovery(registry, {
+    discoverers: { codex: async () => catalogOf(String(++calls)) },
+  });
+  await refresh('codex');
+  assert.equal((await models.getSupportedModels()).DEFAULT, '2');
 });

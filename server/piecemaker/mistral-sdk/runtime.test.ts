@@ -35,11 +35,11 @@ function fixtureTools(execute: (input: Record<string, unknown>) => Promise<strin
 }
 
 function fixtureClient(replies: Array<Array<unknown>>, requests: unknown[] = []) {
-  return () => ({ client: { chat: { stream: async (request: unknown) => {
+  return async () => ({ client: { chat: { stream: async (request: unknown) => {
     requests.push(structuredClone(request));
     const reply = replies.shift()!;
     return (async function* () { for (const delta of reply) yield { data: { choices: [{ delta }] } }; })();
-  } } }, close: async () => {} }) as unknown as ReturnType<typeof mistralSdkAuth.createClient>;
+  } } }, close: async () => {} }) as unknown as Awaited<ReturnType<typeof mistralSdkAuth.createClient>>;
 }
 
 test('GLM 5.3 is selectable in the SDK catalog and streams using the Mistral model ID', async t => {
@@ -109,7 +109,7 @@ test('an exhausted Mistral budget is shown and kept in the session history', asy
   const { home, history } = await setup(t);
   const events: NormalizedMessage[] = [];
   const billing = Object.assign(new Error('API error occurred: Status 402'), { statusCode: 402, body: '{"message":"Budget fictif épuisé.","code":"2304"}' });
-  const auth = () => ({ client: { chat: { stream: async () => { throw billing; } } }, close: async () => {} }) as unknown as ReturnType<typeof mistralSdkAuth.createClient>;
+  const auth = async () => ({ client: { chat: { stream: async () => { throw billing; } } }, close: async () => {} }) as unknown as Awaited<ReturnType<typeof mistralSdkAuth.createClient>>;
   await assert.rejects(
     createMistralSdkRuntime(history, async () => [], home, auth, fixtureTools(async () => '')).run('bonjour', { sessionId: 'mistral-sdk-budget' }, { userId: 1, send: event => events.push(event as NormalizedMessage) }, context),
     /Status 402/,
@@ -258,7 +258,7 @@ test('a subscription rejection shows the same readable error live and after relo
   const { history, home } = await setup(t);
   const events: NormalizedMessage[] = [];
   const body = JSON.stringify({ message: 'This model is not available in your subscription tier', code: 'forbidden' });
-  const auth = () => ({ client: { chat: { stream: async () => { throw Object.assign(new Error('Status 403. Body: ' + body), { statusCode: 403, body }); } } }, close: async () => {} }) as unknown as ReturnType<typeof mistralSdkAuth.createClient>;
+  const auth = async () => ({ client: { chat: { stream: async () => { throw Object.assign(new Error('Status 403. Body: ' + body), { statusCode: 403, body }); } } }, close: async () => {} }) as unknown as Awaited<ReturnType<typeof mistralSdkAuth.createClient>>;
   const runtime = createMistralSdkRuntime(history, async () => [], home, auth, fixtureTools(async () => ''));
   const sessionId = 'mistral-sdk-abonnement';
   await assert.rejects(runtime.run('Bonjour', { sessionId }, { userId: 1, send: event => events.push(event as NormalizedMessage) }, context),
@@ -289,7 +289,7 @@ test('an invalid model name shows a readable error instead of the raw API body',
   const { history, home } = await setup(t);
   const events: NormalizedMessage[] = [];
   const body = JSON.stringify({ object: 'error', message: 'Invalid model: modele-fictif', type: 'invalid_model' });
-  const auth = () => ({ client: { chat: { stream: async () => { throw Object.assign(new Error('Status 400. Body: ' + body), { statusCode: 400, body }); } } }, close: async () => {} }) as unknown as ReturnType<typeof mistralSdkAuth.createClient>;
+  const auth = async () => ({ client: { chat: { stream: async () => { throw Object.assign(new Error('Status 400. Body: ' + body), { statusCode: 400, body }); } } }, close: async () => {} }) as unknown as Awaited<ReturnType<typeof mistralSdkAuth.createClient>>;
   const runtime = createMistralSdkRuntime(history, async () => [], home, auth, fixtureTools(async () => ''));
   await assert.rejects(runtime.run('Bonjour', { sessionId: 'mistral-sdk-modele' }, { userId: 1, send: event => events.push(event as NormalizedMessage) }, context),
     (error: Error) => /ne connaît pas ce modèle/.test(error.message) && !error.message.includes('{'));
@@ -299,13 +299,13 @@ test('an invalid model name shows a readable error instead of the raw API body',
 test('le compteur Mistral montre le contexte du dernier appel sur la fenêtre du modèle', async t => {
   const { home, history } = await setup(t);
   const events: NormalizedMessage[] = [];
-  const auth = () => ({ client: {
+  const auth = async () => ({ client: {
     models: { retrieve: async ({ modelId }: { modelId: string }) => ({ id: modelId, maxContextLength: 256_000 }) },
     chat: { stream: async () => (async function* () {
       yield { data: { choices: [{ delta: { content: 'Réponse.' } }] } };
       yield { data: { choices: [{ delta: {} }], usage: { promptTokens: 41_000, completionTokens: 900, totalTokens: 41_900 } } };
     })() },
-  }, close: async () => {} }) as unknown as ReturnType<typeof mistralSdkAuth.createClient>;
+  }, close: async () => {} }) as unknown as Awaited<ReturnType<typeof mistralSdkAuth.createClient>>;
   await createMistralSdkRuntime(history, async () => [], home, auth, fixtureTools(async () => '')).run('Question', { sessionId: 'mistral-sdk-compteur', model: 'mistral-medium-latest' }, { userId: 1, send: (event: unknown) => events.push(event as NormalizedMessage) } as never, context);
   const budget = events.find(event => event.kind === 'status' && event.text === 'token_budget')?.tokenBudget;
   assert.deepEqual(budget, { used: 41_900, total: 256_000, inputTokens: 41_000, outputTokens: 900, breakdown: { input: 41_000, output: 900 } });

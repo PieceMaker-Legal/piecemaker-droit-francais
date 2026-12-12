@@ -74,6 +74,8 @@ export function createMistralSdkAuthService(
       return this.status(userId);
     },
 
+    clearCatalogs: () => catalogs.clear(),
+
     createClient(userId: number) {
       const apiKey = key(userId);
       if (!apiKey) throw new AppError('Connectez-vous à Mistral depuis les paramètres.', { statusCode: 401, code: 'MISTRAL_NOT_CONNECTED' });
@@ -99,7 +101,7 @@ export function createMistralSdkAuthService(
       const entry = {
         credential, expiresAt: now + 600_000, refreshAfter: refresh ? now + 60_000 : 0, pending: true,
         result: Promise.resolve().then(async () => {
-          const connection = this.createClient(userId);
+          const connection = await this.createClient(userId);
           try {
             return await connection.client.models.list(undefined, { timeoutMs: 5_000, retries: { strategy: 'none' } });
           } finally {
@@ -116,7 +118,7 @@ export function createMistralSdkAuthService(
     },
 
     async checkConnection(userId: number) {
-      const connection = this.createClient(userId);
+      const connection = await this.createClient(userId);
       try {
         const response = await connection.client.chat.complete({
           model: 'mistral-small-latest', maxTokens: 32,

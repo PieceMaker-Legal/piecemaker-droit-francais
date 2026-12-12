@@ -2,6 +2,8 @@ import path from 'node:path';
 
 import type { CodexOptions } from '@openai/codex-sdk';
 
+import { providerSessions } from '../provider-updates/sessions.js';
+
 export function buildCodexClientOptions(libraryDisabledSkills: unknown, permissionMode?: string): CodexOptions {
   const paths = Array.isArray(libraryDisabledSkills)
     ? libraryDisabledSkills.map((skill) => (skill as { path?: unknown } | null)?.path).filter((file): file is string => typeof file === 'string' && path.isAbsolute(file))
@@ -16,5 +18,6 @@ export function buildCodexClientOptions(libraryDisabledSkills: unknown, permissi
       : permissionMode === 'acceptEdits'
         ? { sandbox_mode: 'workspace-write', approval_policy: 'never' }
         : {};
-  return { config: { sandbox_workspace_write: { network_access: true }, ...modeConfig, ...skills } };
+  const codexPathOverride = providerSessions.current('codex');
+  return { ...(codexPathOverride ? { codexPathOverride } : {}), config: { sandbox_workspace_write: { network_access: true }, ...modeConfig, ...skills } };
 }

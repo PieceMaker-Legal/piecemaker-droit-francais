@@ -62,7 +62,7 @@ import { createExternalFileRouter, createFileLinksRouter } from './file-links.js
 import { createShellEnvironmentRouter, resolveDesktopShellEnvironment } from './shell-environment.js';
 import { createInstitutionalTermsRouter, openInstitutionalTerms } from './institutional-terms.js';
 import { installModelDiscovery } from './model-discovery/index.js';
-import { discoverCodexModels } from './model-discovery/codex-catalog.js';
+import { installProviderUpdates } from './provider-updates/index.js';
 import { startProjectRegistry } from './project-registry.js';
 import { createFolderHistory } from './folder-history/history.js';
 import { createQuotaHandoffRouter } from './quota-handoff.js';
@@ -272,7 +272,11 @@ installLibrarySkillVisibility(providerSkillsService, library.store);
 installLibraryRuntime(providerRuntimeService, sessionsService, library.store);
 installOrchestratorRuntime(providerRuntimeService, sessionsService, orchestrator, id => sessionsDb.getSessionById(id)?.project_path ?? null);
 installSessionProxyRuntime(providerRuntimeService, anonymizer, () => [...projectsDb.getProjectPaths(), ...projectsDb.getArchivedProjectPaths()]);
-installModelDiscovery(providerRegistry, { discoverers: { codex: discoverCodexModels } });
+installProviderUpdates(providerRuntimeService, getApplicationDataRoot(), provider => {
+  if (provider === 'mistral') mistralSdkAuth.clearCatalogs();
+  if (provider === 'codex') void refreshModels(provider);
+});
+const refreshModels = installModelDiscovery(providerRegistry);
 const timesheet = createTimesheetBackend(piecemakerHome());
 const knowledge = createKnowledgeBackend(applicationRoot);
 const remoteRouter = startRemoteAccess(applicationRoot);

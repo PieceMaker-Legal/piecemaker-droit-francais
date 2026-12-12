@@ -56,7 +56,7 @@ test('SDK requests are anonymized through hudsucker, responses restored, and pro
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   });
-  const connection = createMistralClient('fictitious-test-key');
+  const connection = await createMistralClient('fictitious-test-key');
   t.after(() => connection.close());
   assert.equal((await connection.client.models.list()).data?.[0]?.type, 'base');
   const request = { model: 'mistral-small-latest', messages: [{ role: 'user' as const, content: 'Bonjour Jean Dupont' }] };

@@ -60,7 +60,7 @@ export function createMistralTabularBridge(options: {
     response.on('close', () => { if (!response.writableEnded) controller.abort(); });
     const result = await options.runInProject(project.project_id, async () => {
       options.ensureProxy();
-      const connection = authenticate(cap.userId);
+      const connection = await authenticate(cap.userId);
       try {
         const model = ({ 'mistral-small': 'mistral-small-latest', 'mistral-medium-3.5': 'mistral-medium-latest', 'glm-5.3': 'zai-glm-5-3', 'glm-5.2': 'zai-glm-5-2' } as Record<string, string>)[body.model as string] || body.model as string;
         const messages: ChatCompletionRequest['messages'] = [{ role: 'system', content: body.system as string }, ...body.messages as ChatCompletionRequest['messages']];

@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import readline from 'node:readline';
 
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -7,6 +6,8 @@ import express from 'express';
 
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
 import { asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
+
+import { codexAppServer } from './model-discovery/codex-catalog.js';
 
 export type LimitWindow = { id: 'five_hour' | 'seven_day'; usedPercent: number; resetsAt: string | null };
 
@@ -107,8 +108,8 @@ export async function readClaudeUsage(): Promise<unknown> {
 }
 
 export async function readCodexRateLimits(): Promise<unknown> {
-  const launcher = createRequire(import.meta.url).resolve('@openai/codex/bin/codex.js');
-  const child = spawn(process.execPath, [launcher, 'app-server'], { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] });
+  const { command, args } = codexAppServer();
+  const child = spawn(command, args, { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] });
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const fail = (error: Error) => { for (const entry of pending.values()) entry.reject(error); pending.clear(); };
   child.on('error', fail);

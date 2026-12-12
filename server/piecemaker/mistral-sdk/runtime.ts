@@ -56,7 +56,7 @@ function describeMistralError(error: unknown): string {
 const MISTRAL_DEFAULT_CONTEXT_WINDOW = 128_000;
 const contextWindows = new Map<string, Promise<number>>();
 
-type MistralClient = ReturnType<typeof mistralSdkAuth.createClient>['client'];
+type MistralClient = Awaited<ReturnType<typeof mistralSdkAuth.createClient>>['client'];
 
 function mistralContextWindow(client: MistralClient, model: string): Promise<number> {
   const known = contextWindows.get(model);
@@ -162,7 +162,7 @@ export function createMistralSdkRuntime(
       const finished = new Promise<void>(resolve => { finish = resolve; });
       active.set(sessionId, { controller, finished });
       const cwd = path.resolve(String(options.cwd || options.projectPath || process.cwd()));
-      let connection: ReturnType<typeof authenticate> | undefined;
+      let connection: Awaited<ReturnType<typeof authenticate>> | undefined;
       let toolbox: Awaited<ReturnType<typeof loadTools>> | undefined;
       let exitCode = 0;
       let record: Awaited<ReturnType<typeof history.load>> = null;
@@ -181,7 +181,7 @@ export function createMistralSdkRuntime(
         transcript.push(...(record?.transcript ?? []));
         messages.push(...(record?.messages ?? []));
         tokenUsage = record?.tokenUsage;
-        connection = authenticate(userId);
+        connection = await authenticate(userId);
         writer.setSessionId?.(nativeId);
         if (!context.resolveProviderSessionId(options.sessionId)) emit({ kind: 'session_created', newSessionId: nativeId });
         if (!record && !nativeId.startsWith('mistral-sdk-')) {
