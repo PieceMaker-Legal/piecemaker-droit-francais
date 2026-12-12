@@ -19,3 +19,16 @@ export { createDispatchSession } from './dispatch.js';
 export type { DispatchCallOptions, DispatchOutcome, DispatchRefusalReason, DispatchSession, DispatchSessionContext } from './dispatch.js';
 export { createLegalAdapter, DICTIONNAIRE_JURIDIQUE_URI, validateLegalArguments } from './legal-adapter.js';
 export type { LegalAdapter, LegalAdapterContext, LegalCallOptions, LegalCallOutcome, LegalJsonSchema, LegalToolContract, LegalValidation } from './legal-adapter.js';
+export {
+  DEFAULT_SEARCH_LIMIT,
+  MAX_DESCRIBE_OPERATIONS,
+  MAX_SEARCH_LIMIT,
+  describeOperations,
+  operationAnnotations,
+  operationDescription,
+  operationInputSchema,
+  searchOperations,
+} from './discovery.js';
+export type { DescribedOperation, DiscoveryDescribeOutcome, DiscoveryEntry, DiscoverySearchOutcome } from './discovery.js';
+export { createUnifiedServer, runUnifiedServer, UNIFIED_SERVER_VERSION } from './server.js';
+export type { UnifiedServer, UnifiedServerLaunch, UnifiedServerMode } from './server.js';

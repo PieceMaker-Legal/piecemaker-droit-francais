@@ -177,6 +177,13 @@
       "col": 2
     },
     {
+      "id": "mcp:piecebridge",
+      "label": "MCP piecebridge",
+      "type": "mcp",
+      "sub": "unified/server.mjs",
+      "col": 2
+    },
+    {
       "id": "mcp:mistral",
       "label": "Outils Mistral",
       "type": "mcp",
@@ -342,6 +349,11 @@
       "de": "evt:appel-outil",
       "vers": "mcp:fil",
       "note": "Les descriptions partent avec la liste des outils, à chaque tour."
+    },
+    {
+      "de": "evt:appel-outil",
+      "vers": "mcp:piecebridge",
+      "note": "Les descriptions des méta-outils du serveur unifié partent avec la liste des outils, à chaque tour."
     },
     {
       "de": "evt:message",
@@ -5412,6 +5424,116 @@
       "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
       "guillemet": "`",
       "ancre": "When unsure, leave the thread open."
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-search",
+      "titre": "Description de l'outil pm_search",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant toute recherche d'opération.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Recherche locale, sans réseau, parmi les opérations"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-query-pm-search",
+      "titre": "Paramètre query (pm_search)",
+      "quand": "Dans le schéma de pm_search, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Mots recherchés dans les identifiants et les descriptions des opérations."
+    },
+    {
+      "id": "mcp-piecebridge--parametre-limit-pm-search",
+      "titre": "Paramètre limit (pm_search)",
+      "quand": "Dans le schéma de pm_search, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Nombre de résultats demandés, de 1 à 8 ; cinq par défaut."
+    },
+    {
+      "id": "mcp-piecebridge--parametre-cursor-pm-search",
+      "titre": "Paramètre cursor (pm_search)",
+      "quand": "Dans le schéma de pm_search, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Curseur next_cursor de la page précédente, absent pour la première page."
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-describe",
+      "titre": "Description de l'outil pm_describe",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant toute demande de contrat.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Restitue le contrat exact d’une à trois opérations"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-operations-pm-describe",
+      "titre": "Paramètre operations (pm_describe)",
+      "quand": "Dans le schéma de pm_describe, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Identifiants des opérations à décrire, de un à trois."
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-read",
+      "titre": "Description de l'outil pm_read",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant tout appel compact en lecture.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Appelle en lecture seule l’opération demandée"
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-act",
+      "titre": "Description de l'outil pm_act",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant tout appel compact en action.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Appelle en action l’opération demandée"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-operation-pm-read-et-pm-act",
+      "titre": "Paramètre operation (pm_read et pm_act)",
+      "quand": "Dans le schéma partagé de pm_read et pm_act, lu par le modèle à chaque appel compact.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Identifiant de l’opération à appeler"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-args-pm-read-et-pm-act",
+      "titre": "Paramètre args (pm_read et pm_act)",
+      "quand": "Dans le schéma partagé de pm_read et pm_act, lu par le modèle à chaque appel compact.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Arguments de l’opération, validés par son contrat exact."
+    },
+    {
+      "id": "mcp-piecebridge--parametre-session-key-operations-de-relais",
+      "titre": "Paramètre session_key (opérations de relais en mode natif)",
+      "quand": "Dans le schéma des opérations fil et orchestrateur exposées en mode natif, et dans leur contrat restitué par pm_describe.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/discovery.ts",
+      "guillemet": "'",
+      "ancre": "Clé de session reçue dans le wake ou le premier message."
     }
   ]
 }
