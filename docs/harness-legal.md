@@ -41,7 +41,11 @@ Deux points de branchement distincts :
   (citations du suivi et de `pm catala verifier`)
   passent par `consulter_article` et `consulter_decision` du MCP : ils lisent
   donc ces caches avant tout appel PISTE. `catleg check-expiry` et `catleg
-  diff` restent en direct (code catleg non modifié).
+  diff` restent en direct (code catleg non modifié). Le serveur unifié
+  `piecebridge` expose ces deux lecteurs dans ses trois profils
+  (`legal.consulter_article` en natif, `consulter_article` en compact,
+  `pm_read` sur l'opération) ; le harnais résout l'identité canonique pour
+  tous ces noms (`docs/mcp-unifie.md`).
 - `server/piecemaker/harness/decisions.cjs` — extrait le texte intégral et le
   titre d'un résultat `consulter_decision` ou `consulter_article`.
 - `server/piecemaker/harness/citation-turn.ts` — comportement de Mike : texte

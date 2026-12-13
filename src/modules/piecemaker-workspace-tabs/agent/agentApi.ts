@@ -58,6 +58,7 @@ export type AgentThread = {
   updatedAt: string;
   resolved: boolean;
   replies: Array<{ at: string; text: string; outputs?: AgentOutput[] }>;
+  checklist?: { text: string; at: string } | null;
   error: string | null;
 };
 export type AgentDeliverable = { id: string; kind: 'document' | 'piece' | 'artifact'; ref: string; title: string; state: 'brouillon' | 'a_relire' | 'valide'; threadId: string | null; updatedAt: string };
@@ -86,6 +87,7 @@ export type AgentState = {
   orchestrator: { running: boolean; provider: AgentProvider | null; sessionId: string | null };
   providers: Array<{ provider: AgentProvider; installed: boolean; authenticated: boolean }>;
   memory: { text: string; revision: number; updatedAt: string | null };
+  memorySubjects: { total: number; names: string[] };
   artifacts: Array<{ url: string; title: string; updated_at?: string }>;
   files: Array<{ name: string; size: number; updatedAt: string }>;
   storage: { used: number; total: number };

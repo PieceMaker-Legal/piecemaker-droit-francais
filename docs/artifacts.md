@@ -2,6 +2,8 @@
 
 Reprise, dans PieceMaker, de la fonction Artifacts de Claude : l'agent publie des pages HTML et des documents Word pour le dossier, l'avocat les voit dans l'onglet **Artifacts**, en garde les versions et les commente. Les quatre outils reprennent les paramètres de ceux de Claude ; un lien s'écrit `piecemaker://artifact/<id>`, un template `piecemaker://template/<nom>`.
 
+Le serveur MCP `artifacts` reste le moteur. Le serveur unifié `piecebridge` expose ses opérations dans son profil `dossier`, en mode natif comme via `pm_read`/`pm_act` (`docs/mcp-unifie.md`) ; l'état `seen` reste propre à chaque session.
+
 ```mermaid
 flowchart LR
   A[Agent] -->|Artifact publish / read / list| S[".piecemaker/artifacts/items/<id>/"]

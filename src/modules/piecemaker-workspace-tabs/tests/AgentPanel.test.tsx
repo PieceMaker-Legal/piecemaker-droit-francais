@@ -25,6 +25,11 @@ vi.mock('@/shared/authToken', () => ({
     if (url.includes('/case?')) return calls.pair;
     if (url.endsWith('/case/goal')) return { ...(calls.pair as object), goals: [{ name: (body as { goal: string }).goal, goal: (body as { text: string }).text, memory: '', archive: '' }] };
     if (url.endsWith('/case/about') || url.endsWith('/case/roadmap')) return { ...(calls.pair as object), ...(url.endsWith('/about') ? { about: (body as { text: string }).text } : { roadmap: (body as { roadmap: unknown }).roadmap }) };
+    if (url.endsWith('/deliverable')) {
+      const current = calls.state as AgentState;
+      calls.state = { ...current, revision: current.revision + 1, deliverables: current.deliverables.map((row) => row.id === (body as { id: string }).id ? { ...row, state: (body as { state: AgentState['deliverables'][number]['state'] }).state } : row) };
+      return {};
+    }
     return {};
   }),
 }));
@@ -87,6 +92,7 @@ function state(): AgentState {
     orchestrator: { running: false, provider: 'claude', sessionId: 'agent-1' },
     providers: [{ provider: 'claude', installed: true, authenticated: true }],
     memory: { text: '', revision: 0, updatedAt: null },
+    memorySubjects: { total: 0, names: [] },
     artifacts: [],
     files: [],
     storage: { used: 0, total: 0 },
@@ -125,7 +131,7 @@ it('liste les fils, les décisions à traiter et ouvre le chat du fil dans le vo
   expect(screen.getByTestId('location').textContent).toBe('/session/agent-1');
   fireEvent.click(screen.getByRole('button', { name: 'Retour aux fils de discussion' }));
   expect(screen.queryByText('Session s1 dans /dossiers/exemple-fil')).toBeNull();
-  expect(screen.getByText('Fils de discussion')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'Fils de discussion' }).getAttribute('aria-selected')).toBe('true');
 });
 
 it('limite le catalogue Auto au fournisseur effectif et envoie le choix par défaut', async () => {
@@ -290,6 +296,14 @@ it('réunit les instructions et les réglages et permet d’arrêter chaque type
   }
 });
 
+it('dit que l’enregistrement de la mémoire générale garde les autres sujets', async () => {
+  const data = state();
+  data.memorySubjects = { total: 2, names: ['contrat', 'fiscal'] };
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Paramètres' }));
+  expect(await screen.findByText('2 autre(s) sujet(s) de mémoire gardé(s) : cet enregistrement ne touche que la mémoire générale.')).toBeTruthy();
+});
 
 it('ouvre un fil de l’agent central dans un volet imbriqué, avec son dossier, puis revient au chat principal', async () => {
   const data = state();
@@ -462,6 +476,7 @@ it('liste les dossiers de l’agent central dans le contexte, en ajoute un et mo
 it('montre le titre d’une routine et, au clic, son explication, sa répétition et l’artéfact créé', async () => {
   const data = state();
   const at = '2026-01-05T08:00:00Z';
+  data.artifacts = [{ url: 'piecemaker://artifact/veille-1', title: 'Veille du lundi', updated_at: at }];
   data.threads = [{ ...thread, id: 'f2', title: 'Veille jurisprudence', replies: [{ at, text: 'Fait.', outputs: [{ kind: 'artifact', ref: 'piecemaker://artifact/veille-1', title: 'Veille du lundi' }] }] }];
   data.schedules = [{ id: 's3', kind: 'cron', text: '', at: null, nextRunAt: at, cron: '0 8 * * 1', thread: { title: 'Veille jurisprudence', instructions: 'Relever les arrêts récents.', provider: 'claude' }, lastFiredAt: null }];
   calls.state = data;
@@ -474,12 +489,8 @@ it('montre le titre d’une routine et, au clic, son explication, sa répétitio
   expect(screen.getByText(/Relever les arrêts récents\./)).toBeTruthy();
   expect(screen.getByText('Chaque lundi à 08 h 00')).toBeTruthy();
   const card = screen.getByRole('button', { name: 'Ouvrir l’artéfact : Veille du lundi' });
-  const show = vi.fn();
-  window.addEventListener('piecemaker:artifacts-show', show);
   fireEvent.click(card);
-  window.removeEventListener('piecemaker:artifacts-show', show);
-  expect(show).toHaveBeenCalled();
-  expect((window as unknown as { __piecemakerArtifactsShow: { artifact: string } }).__piecemakerArtifactsShow.artifact).toBe('veille-1');
+  expect(await screen.findByRole('dialog', { name: 'Veille du lundi' })).toBeTruthy();
 });
 
 it('range les tâches arrêtées en Inactif et ne les supprime qu’après confirmation', async () => {
@@ -542,4 +553,82 @@ it('règle le fournisseur par défaut des fils, qui suit le chat principal tant 
   fireEvent.change(select, { target: { value: 'claude' } });
   await act(async () => undefined);
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/settings', body: { project: CENTRAL, defaultProvider: 'claude' }, method: 'PUT' });
+});
+
+it('range les fils de l’onglet Fils en accordéons ouverts, « En attente de votre part » en premier', async () => {
+  const data = state();
+  data.threads = [
+    { ...thread, id: 'f-attente', title: 'Relire le bail', state: 'review_ready', sessionId: 's-attente' },
+    { ...thread, id: 'f-cours', title: 'Rédiger la note', state: 'working' },
+    { ...thread, id: 'f-termine', title: 'Classer les pièces', state: 'done', sessionId: 's-termine' },
+    { ...thread, id: 'f-echec', title: 'Vérifier la date', state: 'failed', sessionId: 's-echec' },
+  ];
+  calls.state = data;
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  await screen.findByText('Relire le bail');
+  const groups = [...document.querySelectorAll('[data-session-state]')];
+  expect(groups.map((group) => group.getAttribute('data-session-state'))).toEqual(['attention', 'running', 'done', 'failed']);
+  expect(groups[0].textContent).toContain('Relire le bail');
+  expect(groups[1].textContent).toContain('Rédiger la note');
+  groups.forEach((group) => expect(group.querySelector('button')?.getAttribute('aria-expanded')).toBe('true'));
+  fireEvent.click(groups[1].querySelector('button')!);
+  expect(groups[1].querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Rédiger la note')).toBeNull();
+  expect(screen.getByText('Classer les pièces')).toBeTruthy();
+});
+
+it.each(['recherche', 'filtre'])('affiche un fil dans un groupe replié avec le critère %s', async (criterion) => {
+  calls.state = { ...state(), decisions: [], threads: [
+    thread,
+    { ...thread, id: 'f2', title: 'Classer les pièces', state: 'done' },
+  ] };
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  await screen.findByText(thread.title);
+  const group = screen.getByRole('region', { name: 'sessionGroups.running' });
+  fireEvent.click(within(group).getByRole('button', { name: /sessionGroups.running/ }));
+  expect(screen.queryByText(thread.title)).toBeNull();
+
+  if (criterion === 'recherche') {
+    fireEvent.click(screen.getByRole('button', { name: 'Rechercher' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Rechercher un fil' }), { target: { value: 'synthèse' } });
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrer' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'En cours' }));
+  }
+  expect(screen.getByText(thread.title)).toBeTruthy();
+  expect(screen.queryByText('Classer les pièces')).toBeNull();
+
+  if (criterion === 'recherche') {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Rechercher un fil' }), { target: { value: 'sans résultat' } });
+    expect(screen.getByText('Aucun fil ne correspond.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Rechercher un fil' }), { target: { value: '' } });
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrer' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Tous les états' }));
+  }
+  expect(screen.queryByText(thread.title)).toBeNull();
+  expect(screen.getByText('Classer les pièces')).toBeTruthy();
+});
+
+it('valide un livrable sans fil et affiche son état après relecture', async () => {
+  calls.state = { ...state(), deliverables: [{ id: 'livrable-fictif', kind: 'document', ref: 'note-fictive.docx', title: 'Note fictive', state: 'brouillon', threadId: null, updatedAt: '2026-01-01T00:00:00Z' }] };
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contexte' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Valider' }));
+  await screen.findByText('Validé');
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/deliverable', body: { project: PROJECT, id: 'livrable-fictif', state: 'valide' }, method: 'PUT' });
+});
+
+it('affiche la liste de progression d’un fil une seule fois, et un fil sans liste reste lisible', async () => {
+  calls.state = { ...state(), threads: [
+    { ...thread, id: 'f-liste', title: 'Préparer le bordereau', checklist: { text: 'Bordereau\n✓ Pièces classées\n✱ Pièce 2 à vérifier', at: '2026-01-01T11:00:00Z' } },
+    { ...thread, id: 'f-sans-liste', title: 'Relire le bail', state: 'review_ready' },
+  ] };
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  await screen.findByText('Préparer le bordereau');
+  const lists = document.querySelectorAll('[data-checklist]');
+  expect(lists).toHaveLength(1);
+  expect(lists[0].getAttribute('data-checklist')).toBe('f-liste');
+  expect(lists[0].textContent).toBe('Bordereau\n✓ Pièces classées\n✱ Pièce 2 à vérifier');
+  expect(screen.getByText('Relire le bail')).toBeTruthy();
 });

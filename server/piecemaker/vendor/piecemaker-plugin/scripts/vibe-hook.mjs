@@ -3,16 +3,25 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { CATALOGUE } from './lib/herisson.mjs';
 import { readHookPayload } from './lib/hook-io.mjs';
 
 const TOOLS = { read_file: 'Read', write_file: 'Write', edit: 'Edit', search_replace: 'Edit', grep: 'Grep', task: 'Task', 'subagent.spawn': 'Task', 'process.start': 'Bash' };
+const MCP_TOOL = /^(?:mcp_)?((?:[^.]*legifrance[^._]*)|(?:features|artifacts|fil|orchestrateur|piecebridge))[._](.+)$/i;
+
+const FEATURE_OPERATIONS = new Map(CATALOGUE.flatMap((feature) => feature.commandes.map((command) => [
+  `features_${feature.nom}_${command.nom}`, `features.${feature.nom}.${command.nom}`,
+])));
 
 export function claudeToolName(name) {
   const tool = String(name || '').replace(/^file_system\./, '');
   if (TOOLS[tool]) return TOOLS[tool];
   if (/bash$|^windows_shell$/.test(tool)) return 'Bash';
-  const mcp = /^(?:mcp_)?([^.]*legifrance[^._]*)[._](.+)$/i.exec(tool);
-  return mcp ? `mcp__${mcp[1]}__${mcp[2]}` : tool;
+  const mcp = MCP_TOOL.exec(tool);
+  if (!mcp) return tool;
+  const server = mcp[1].toLowerCase();
+  const operation = server === 'piecebridge' ? FEATURE_OPERATIONS.get(mcp[2]) ?? mcp[2].replace(/^legal_/, 'legal.') : mcp[2];
+  return `mcp__${server}__${operation}`;
 }
 
 function claudeInput(tool, input) {

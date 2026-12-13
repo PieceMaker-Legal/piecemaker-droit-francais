@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
+import { openMemory } from '../memory.js';
 import { openProjectStore } from '../store.js';
 import { createOrchestratorService } from '../service.js';
 import type { OrchestratorDependencies, TurnOptions, TurnResult } from '../types.js';
@@ -44,6 +45,47 @@ function fixture(ctx: TestContext) {
   const call = async (tool: string, args: Record<string, unknown> = {}) => service.call(central, (await state()).orchestrator.key, tool, args);
   return { central, dupont, exemple, autre, service, opened, turns, reports, state, call };
 }
+
+test('L’agent central distingue le récapitulatif lancé du fil interrompu au redémarrage', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.exemple], recycleAfter: 1 });
+  f.service.postUserMessage(f.central, 'Premier tour', 1);
+  await flush();
+  f.turns[0].end({ started: true, error: null, usage: {
+    samples: [{ input: 20, output: 3, cacheRead: 0, cacheWrite: 5 }],
+  } });
+  await flush();
+  assert.equal((await f.state()).metrics.turns[0].recapsSent, 0);
+
+  f.service.postUserMessage(f.central, 'Démarrer un fil', 1);
+  await flush();
+  await f.call('start_thread', {
+    title: 'Fil fictif', instructions: 'Lire', ack_project: 'Je lance', ack_thread: 'Je lis',
+    folder: f.exemple,
+  });
+  await flush();
+  f.turns[1].end({ started: true, error: null, usage: {
+    samples: [{ input: 30, output: 5, cacheRead: 10, cacheWrite: 0 }, { input: 50, output: 2, cacheRead: 30, cacheWrite: 0 }],
+  } });
+  await flush();
+  f.service.stop();
+
+  const { metrics } = openProjectStore(f.central).state;
+  assert.deepEqual(metrics.recycles, [{ provider: 'claude', reason: 'turn_limit', count: 2 }]);
+  assert.deepEqual(metrics.turns.map(({ role, provider, outcome, attempts, recapsSent, observedCalls }) =>
+    [role, provider, outcome, attempts, recapsSent, observedCalls]), [
+    ['coordinator', 'claude', 'success', 2, 1, 3],
+    ['thread', 'claude', 'interrupted', 1, 0, 0],
+  ]);
+  assert.deepEqual(metrics.turns[0].tokens, {
+    input: { known: 100, unknownTurns: 0 },
+    output: { known: 10, unknownTurns: 0 },
+    cacheRead: { known: 40, unknownTurns: 0 },
+    cacheWrite: { known: 5, unknownTurns: 0 },
+  });
+  assert.deepEqual(metrics.turns[1].tokens.input, { known: null, unknownTurns: 1 });
+  assert.deepEqual(openProjectStore(f.central).state.metrics, metrics);
+});
 
 test('L’agent central ouvre sa conversation dans son propre dossier et choisit ses dossiers parmi les dossiers connus', async ctx => {
   const f = fixture(ctx);
@@ -265,4 +307,20 @@ test('La réponse d’un fil revient à l’agent central avec le rapport du Hé
   for (let i = 0; i < 5; i++) await flush();
   const wake = f.turns.find(turn => turn.content.includes('<system-report>'));
   assert.ok(wake, 'le réveil de l’agent central porte le rapport');
+});
+
+test('L07-isolation : un fil central lit et écrit seulement la mémoire de son dossier', async ctx => {
+  const f = fixture(ctx);
+  f.service.updateSettings(f.central, { folders: [f.autre, f.exemple] });
+  f.service.postUserMessage(f.central, 'Prépare le dossier fictif', 1);
+  await flush();
+  await f.call('start_thread', { title: 'Fil fictif', instructions: 'Lire', ack_project: 'Je lance', ack_thread: 'Je lis', folder: f.autre });
+  await flush();
+  const thread = (await f.state()).threads[0];
+  await f.service.call(f.central, thread.key, 'write_memory', { subject: 'fiscal', text: 'Dossier fictif', revision: 0 });
+  assert.equal(openMemory(f.autre).read('fiscal').text, 'Dossier fictif');
+  assert.equal(openMemory(f.exemple).read('fiscal').text, '');
+  await assert.rejects(f.service.call(f.central, thread.key, 'write_memory', { subject: 'fiscal', text: 'Autre', revision: 1, folder: f.exemple }));
+  await assert.rejects(f.service.call(f.central, thread.key, 'read_memory', { folder: f.exemple }));
+  assert.equal((await f.service.call(f.central, thread.key, 'read_memory', { subject: 'fiscal' }) as { text: string }).text, 'Dossier fictif');
 });

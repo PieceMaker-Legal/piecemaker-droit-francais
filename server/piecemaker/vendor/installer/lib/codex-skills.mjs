@@ -117,7 +117,7 @@ function isPieceMakerLegalSearch(handler) {
 function codexLegalSearchGroup(repoRoot) {
   const script = path.join(pluginRoot(repoRoot), 'scripts', 'guard-legal-search.mjs');
   return {
-    matcher: 'mcp__.*legifrance.*__Search_.*',
+    matcher: 'mcp__.*legifrance.*__Search_.*|mcp__piecebridge__legal\\.Search_.*|mcp__piecebridge__pm_(?:read|act)',
     hooks: [{
       type: 'command',
       command: `PIECEMAKER_HOOK_CLIENT=codex node ${JSON.stringify(script)}`,
@@ -223,7 +223,7 @@ function isPieceMakerHerisson(handler) {
 function codexHerissonGroup(repoRoot) {
   const script = path.join(pluginRoot(repoRoot), 'scripts', 'herisson.mjs');
   return {
-    matcher: '^(Bash|apply_patch|mcp__features__Feature)$',
+    matcher: '^(Bash|apply_patch|mcp__features__Feature|mcp__piecebridge__features\\..*|mcp__piecebridge__pm_act)$',
     hooks: [{
       type: 'command',
       command: `PIECEMAKER_HOOK_CLIENT=codex node ${JSON.stringify(script)}`,

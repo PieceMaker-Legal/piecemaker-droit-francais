@@ -177,6 +177,13 @@
       "col": 2
     },
     {
+      "id": "mcp:piecebridge",
+      "label": "MCP piecebridge",
+      "type": "mcp",
+      "sub": "unified/server.mjs",
+      "col": 2
+    },
+    {
       "id": "mcp:mistral",
       "label": "Outils Mistral",
       "type": "mcp",
@@ -308,6 +315,20 @@
       "type": "herisson",
       "sub": "herisson.json",
       "col": 2
+    },
+    {
+      "id": "injection:fil-orchestrateur",
+      "label": "Consignes du fil",
+      "type": "injection",
+      "sub": "prompt.ts",
+      "col": 1
+    },
+    {
+      "id": "injection:coordinateur",
+      "label": "Consignes du coordinateur",
+      "type": "injection",
+      "sub": "prompt.ts",
+      "col": 1
     }
   ],
   "liens": [
@@ -335,6 +356,16 @@
       "de": "evt:appel-outil",
       "vers": "mcp:fil",
       "note": "Les descriptions partent avec la liste des outils, à chaque tour."
+    },
+    {
+      "de": "evt:appel-outil",
+      "vers": "mcp:piecebridge",
+      "note": "Les descriptions des méta-outils du serveur unifié partent avec la liste des outils, à chaque tour."
+    },
+    {
+      "de": "evt:message",
+      "vers": "injection:coordinateur",
+      "note": "Consignes du coordinateur envoyées à chaque tour du chat du projet."
     },
     {
       "de": "evt:message",
@@ -375,6 +406,16 @@
       "de": "evt:mistral",
       "vers": "hook:mistral",
       "note": "Contrôles exécutés en code avant chaque outil Mistral."
+    },
+    {
+      "de": "evt:mistral",
+      "vers": "hook:guard-legal-search",
+      "note": "Pour les appels du serveur unifié piecebridge (noms natifs legal.Search_* et appels compacts pm_read/pm_act), la garde recherche s’exécute en code, avec l’opération résolue du registre et le contexte de sous-agent fourni par le runtime."
+    },
+    {
+      "de": "evt:mistral",
+      "vers": "herisson",
+      "note": "Après une commande Feature concernée (outil Feature historique, nom natif features.* ou appel compact pm_act du serveur unifié), le Hérisson reçoit l'identité Features résolue et lance son vérificateur."
     },
     {
       "de": "evt:mistral",
@@ -1546,7 +1587,7 @@
       "quand": "Chargée avec la liste des outils, avant tout usage d'Artifact.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
@@ -1556,7 +1597,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: an .html page or a .docx document in the case folder"
     },
@@ -1566,7 +1607,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish with asset=true: several files to upload."
     },
@@ -1576,7 +1617,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "An artifact link piecemaker://artifact/<id>"
     },
@@ -1586,7 +1627,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: fallback title when the page has no <title>."
     },
@@ -1596,7 +1637,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: one sentence for the gallery card."
     },
@@ -1606,7 +1647,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: one generic word (chart, calendar, document…)"
     },
@@ -1616,7 +1657,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: a short name for this version."
     },
@@ -1626,7 +1667,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: exact replacements applied to file_path"
     },
@@ -1636,7 +1677,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: supporting files {published path: source"
     },
@@ -1646,7 +1687,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: the template to create from (piecemaker://template/<name>)"
     },
@@ -1656,7 +1697,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: runtime capabilities the page declares, e.g."
     },
@@ -1666,7 +1707,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: also pin it, only when the lawyer asked."
     },
@@ -1676,7 +1717,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish: discard the newer version on a conflict, only when"
     },
@@ -1686,7 +1727,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "publish with url: upload to the asset store instead of publishing"
     },
@@ -1696,7 +1737,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "read: one published file (or an asset id)"
     },
@@ -1706,7 +1747,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "read: an older version."
     },
@@ -1716,7 +1757,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "list: which listing (files, versions and assets need url)."
     },
@@ -1726,7 +1767,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "list: only the artifacts made from this template (type_url)."
     },
@@ -1736,7 +1777,7 @@
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "quickstart: document (writing to edit or pass around), slides"
     },
@@ -1956,7 +1997,7 @@
       "quand": "Chargée avec la liste des outils, avant tout usage d'ArtifactData.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "Shared database of an artifact, the one its page reads and writes"
     },
@@ -1966,7 +2007,7 @@
       "quand": "Dans le schéma d'ArtifactData et d'ArtifactComments. Texte identique dans les deux outils.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "The artifact link piecemaker://artifact/<id>.",
       "rang": 0
@@ -1977,7 +2018,7 @@
       "quand": "Dans le schéma d'ArtifactData et d'ArtifactComments. Texte identique dans les deux outils.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "The artifact link piecemaker://artifact/<id>.",
       "rang": 1
@@ -1988,7 +2029,7 @@
       "quand": "Dans le schéma de l'outil ArtifactData, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "Collection path: an odd number (1-15) of"
     },
@@ -1998,7 +2039,7 @@
       "quand": "Dans le schéma de l'outil ArtifactData, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "Document id (one segment): get, set, update, str_replace, delete."
     },
@@ -2008,7 +2049,7 @@
       "quand": "Dans le schéma de l'outil ArtifactData, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "set and update: the document fields."
     },
@@ -2018,7 +2059,7 @@
       "quand": "Dans le schéma de l'outil ArtifactData, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "set and update: a JSON file of the case holding the fields"
     },
@@ -2028,7 +2069,7 @@
       "quand": "Dans le schéma de l'outil ArtifactData, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "The version you last read. Required on a write"
     },
@@ -2038,7 +2079,7 @@
       "quand": "Dans le schéma de l'outil ArtifactData, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: the top-level string field."
     },
@@ -2048,7 +2089,7 @@
       "quand": "Dans le schéma de l'outil ArtifactData, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "[field, operator, value] triples; operator: eq, ne, in, not-in"
     },
@@ -2058,7 +2099,7 @@
       "quand": "Chargée avec la liste des outils, avant tout usage d'ArtifactComments.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "Artifact comments. annotate opens the comments pane"
     },
@@ -2068,7 +2109,7 @@
       "quand": "Dans le schéma de l'outil ArtifactComments, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "reply, resolve: the thread. read: just this thread."
     },
@@ -2078,7 +2119,7 @@
       "quand": "Dans le schéma de l'outil ArtifactComments, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "reply: plain text, at most 4096 bytes."
     },
@@ -2088,7 +2129,7 @@
       "quand": "Dans le schéma de l'outil ArtifactComments, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "annotate: a version other than the latest."
     },
@@ -2098,7 +2139,7 @@
       "quand": "Chargée avec la liste des outils, avant tout usage d'ArtifactTemplates.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "The template library of the artifacts (the lawyer\\'s own"
     },
@@ -2108,7 +2149,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "run: the script name, as the template declares it."
     },
@@ -2118,7 +2159,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "run: the script arguments; paths are relative to the case folder."
     },
@@ -2128,7 +2169,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "list: words that must all appear in the name, title or description."
     },
@@ -2138,7 +2179,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "read: the template (piecemaker://template/<name>)."
     },
@@ -2148,7 +2189,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "read: a file of the template, default its page."
     },
@@ -2158,7 +2199,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "sync: the repository URL to use from now on."
     },
@@ -2168,7 +2209,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "save: the artifact to turn into a template."
     },
@@ -2178,7 +2219,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "save: the template name (lowercase, digits, \"-\")."
     },
@@ -2188,7 +2229,7 @@
       "quand": "Dans le schéma de l'outil ArtifactTemplates, lu par le modèle à chaque appel.",
       "de": "mcp:artifacts",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "save: the README.md the next author reads first"
     },
@@ -2768,7 +2809,7 @@
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil Feature).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "PieceMaker features: the tabs of the case. For new work"
     },
@@ -2778,7 +2819,7 @@
       "quand": "Quand le modèle remplit le paramètre intent de l'action quickstart (schéma de l'outil Feature).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "quickstart: what the lawyer asks for (review = tabular review"
     },
@@ -2788,7 +2829,7 @@
       "quand": "Schéma de l'outil Feature, affiché à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Feature name, from list."
     },
@@ -2798,7 +2839,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "read: one reference of the feature, as listed by read."
     },
@@ -2808,7 +2849,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "run: command name, as listed by read."
     },
@@ -2818,7 +2859,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "run: parameters of the command, by name."
     },
@@ -2828,7 +2869,7 @@
       "quand": "Schéma de l'outil Feature, à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "open: a file of the case, relative to the case folder."
     },
@@ -2878,7 +2919,7 @@
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil FeatureData).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Database of a feature. Reads: get (collection + doc_id)"
     },
@@ -2888,7 +2929,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Collection path: an odd number (1-15) of"
     },
@@ -2898,7 +2939,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Document id (one segment): get, set, update, str_replace, delete."
     },
@@ -2908,7 +2949,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "set and update: the document fields."
     },
@@ -2918,7 +2959,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "set, update, str_replace, delete: the version you last read. Requ"
     },
@@ -2928,7 +2969,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: the top-level string field."
     },
@@ -2938,7 +2979,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: the exact text to replace, once in the field unless"
     },
@@ -2948,7 +2989,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: the replacement text."
     },
@@ -2958,7 +2999,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "str_replace: replace every occurrence."
     },
@@ -2968,7 +3009,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "next_cursor of a previous result."
     },
@@ -2978,7 +3019,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "[field, operator, value] triples; operator: eq, ne, in, not-in, lt"
     },
@@ -2988,7 +3029,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "query only: a single page, no next_cursor."
     },
@@ -2998,7 +3039,7 @@
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "batch: the writes, each document at most once."
     },
@@ -3008,7 +3049,7 @@
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil FeatureComments).",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Comment threads the lawyer leaves on elements of a feature tab."
     },
@@ -3018,7 +3059,7 @@
       "quand": "Schéma de FeatureComments à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "reply, resolve: the thread. read: just this thread."
     },
@@ -3028,7 +3069,7 @@
       "quand": "Schéma de FeatureComments à chaque tour où l'outil est exposé.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "reply: plain text, at most 4096 bytes."
     },
@@ -3988,7 +4029,7 @@
       "quand": "Quand l'orchestrateur publie une réponse dans le chat du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Publie un message dans le chat du projet."
     },
@@ -3998,7 +4039,7 @@
       "quand": "Quand l'orchestrateur corrige un de ses messages déjà publiés.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Corrige un message de l’orchestrateur."
     },
@@ -4008,7 +4049,7 @@
       "quand": "Quand l'orchestrateur réagit à un message du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Ajoute une réaction de l’orchestrateur à un message."
     },
@@ -4018,7 +4059,7 @@
       "quand": "Quand l'orchestrateur retire une de ses réactions.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Retire une réaction de l’orchestrateur."
     },
@@ -4028,7 +4069,7 @@
       "quand": "Quand l'orchestrateur publie une carte (boutons, brouillon, comparaison, étapes).",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Publie une carte interactive. Une action de l’avocat déclenche"
     },
@@ -4038,7 +4079,7 @@
       "quand": "Quand l'orchestrateur modifie une carte déjà publiée.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Met à jour une carte déjà publiée."
     },
@@ -4048,7 +4089,7 @@
       "quand": "Quand l'orchestrateur soumet un choix à l'avocat.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Publie une carte de décision. Le choix de l’avocat revient dans"
     },
@@ -4058,7 +4099,7 @@
       "quand": "Quand l'orchestrateur ferme une décision après le choix de l'avocat ou la retire.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Ferme une décision en enregistrant un choix ou en retirant la carte."
     },
@@ -4068,7 +4109,7 @@
       "quand": "Quand l'orchestrateur présente au projet une décision remontée par un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Présente la décision d’un fil dans le chat du projet et transmet"
     },
@@ -4078,7 +4119,7 @@
       "quand": "Quand l'orchestrateur lance un fil de travail.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Crée un fil, publie sa carte et lance le travail ou le met en attente."
     },
@@ -4088,7 +4129,7 @@
       "quand": "Quand l'orchestrateur écrit à un fil existant.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Envoie un message au fil. Un fil résolu se rouvre et un fil occupé"
     },
@@ -4098,9 +4139,9 @@
       "quand": "Quand l'orchestrateur consulte les réponses et livrables d'un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Lit les réponses, les livrables et les derniers messages du fil."
+      "ancre": "Lit les réponses, les livrables et les messages récents du fil, par pages."
     },
     {
       "id": "mcp-orchestrateur--outil-list-threads-liste-des-fils",
@@ -4108,9 +4149,39 @@
       "quand": "Quand l'orchestrateur liste les fils du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Liste les fils par activité avec leur état et leurs livrables."
+      "ancre": "Liste les fils par activité récente, par pages, avec leur état et leurs livrables."
+    },
+    {
+      "id": "mcp-orchestrateur--outil-read-project-chat-lecture-du-chat-du-proje",
+      "titre": "Outil read_project_chat : lecture du chat du projet",
+      "quand": "Quand l'orchestrateur lit les messages du chat du projet.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Lit les messages du chat du projet, par pages."
+    },
+    {
+      "id": "mcp-orchestrateur--outil-read-messages-by-id-lecture-de-messages-pa",
+      "titre": "Outil read_messages_by_id : lecture de messages par identifiant",
+      "quand": "Quand l'orchestrateur relit des messages du chat par identifiant.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Lit des messages du chat du projet par identifiant. Un identifiant hors du projet est omis."
+    },
+    {
+      "id": "mcp-orchestrateur--outil-read-pending-lecture-des-attentes",
+      "titre": "Outil read_pending : lecture des attentes",
+      "quand": "Quand l'orchestrateur consulte une catégorie d'attentes du projet.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Lit une catégorie d’attentes, par pages : décisions ouvertes, autorisations, mises à jour retenues, rappels uniques ou vérifications."
     },
     {
       "id": "mcp-orchestrateur--outil-rename-thread-renommage-d-un-fil",
@@ -4118,7 +4189,7 @@
       "quand": "Quand l'orchestrateur renomme un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Renomme le fil."
     },
@@ -4128,7 +4199,7 @@
       "quand": "Quand l'orchestrateur termine un fil ou le remet en relecture.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Marque le fil comme terminé ou le remet en relecture."
     },
@@ -4138,7 +4209,7 @@
       "quand": "Quand l'orchestrateur programme ou annule un rappel sur un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Programme ou annule un rappel pour le fil."
     },
@@ -4148,7 +4219,7 @@
       "quand": "Quand l'orchestrateur change le modèle d'un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Change le modèle ou son niveau de raisonnement pour les prochains tour"
     },
@@ -4158,7 +4229,7 @@
       "quand": "Quand l'orchestrateur programme un rappel à une date donnée.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Programme un rappel unique à destination de l’orchestrateur."
     },
@@ -4168,7 +4239,7 @@
       "quand": "Quand l'orchestrateur crée une routine qui lance un fil à intervalle régulier.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Programme le lancement récurrent d’un fil."
     },
@@ -4178,7 +4249,7 @@
       "quand": "Quand l'orchestrateur supprime une routine.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Supprime une routine."
     },
@@ -4188,7 +4259,7 @@
       "quand": "Quand l'orchestrateur liste les routines du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Liste les routines du projet."
     },
@@ -4198,7 +4269,7 @@
       "quand": "Quand l'orchestrateur lance une recherche rapide.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Lance une recherche rapide en lecture seule."
     },
@@ -4208,9 +4279,9 @@
       "quand": "Quand l'orchestrateur lit la mémoire du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Lit la mémoire du projet et sa révision."
+      "ancre": "Lit la mémoire du projet, sujet par sujet"
     },
     {
       "id": "mcp-orchestrateur--outil-update-memory-remplacement-de-la-memoire",
@@ -4218,9 +4289,9 @@
       "quand": "Quand l'orchestrateur met à jour la mémoire du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Remplace le texte complet de la mémoire si la révision est à jour."
+      "ancre": "Remplace le texte complet d’un sujet de mémoire si la révision est à jour."
     },
     {
       "id": "mcp-orchestrateur--outil-get-project-settings-lecture-des-reglages",
@@ -4228,7 +4299,7 @@
       "quand": "Quand l'orchestrateur lit les réglages du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Lit les réglages du projet."
     },
@@ -4238,7 +4309,7 @@
       "quand": "Quand l'orchestrateur modifie les réglages du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Modifie les réglages fournis pour le projet."
     },
@@ -4248,7 +4319,7 @@
       "quand": "Quand l'orchestrateur vérifie les fournisseurs installés et connectés.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Indique quels fournisseurs sont installés et connectés, avec les modèl"
     },
@@ -4258,7 +4329,7 @@
       "quand": "Quand l'orchestrateur liste les dossiers accessibles aux fils.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Liste les dossiers connus et indique ceux auxquels les fils peuvent"
     },
@@ -4268,7 +4339,7 @@
       "quand": "Quand l'orchestrateur propose à l'avocat de connecter un fournisseur ou un connecteur.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Propose à l’avocat de connecter un fournisseur ou un connecteur."
     },
@@ -4278,7 +4349,7 @@
       "quand": "Quand l'orchestrateur liste les serveurs MCP d'un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Liste les serveurs MCP déclarés dans le dossier du fil."
     },
@@ -4288,9 +4359,9 @@
       "quand": "Quand l'orchestrateur liste les artifacts du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Liste les artifacts du projet."
+      "ancre": "Liste les artifacts du projet, les plus récents d’abord."
     },
     {
       "id": "mcp-orchestrateur--outil-list-deliverables-liste-des-livrables",
@@ -4298,7 +4369,7 @@
       "quand": "Quand l'orchestrateur liste les livrables du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Liste les livrables du projet."
     },
@@ -4308,7 +4379,7 @@
       "quand": "Quand l'orchestrateur crée ou met à jour un livrable.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Crée ou met à jour un livrable du projet."
     },
@@ -4318,7 +4389,7 @@
       "quand": "Quand l'orchestrateur propose une mise en route à l'avocat.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Propose une mise en route. L’accord de l’avocat applique les instructi"
     },
@@ -4328,7 +4399,7 @@
       "quand": "Quand l'orchestrateur n'a rien à publier pour un message.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Termine le tour sans publier de réponse."
     },
@@ -4338,7 +4409,7 @@
       "quand": "Quand l'orchestrateur appelle start_thread ou message_thread avec des messages à transmettre.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Identifiants des messages du projet à transmettre au fil."
     },
@@ -4348,7 +4419,7 @@
       "quand": "Quand l'orchestrateur crée un fil (start_thread, create_routine, propose_project_setup).",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Avec auto, le serveur choisit un fournisseur connecté."
     },
@@ -4358,7 +4429,7 @@
       "quand": "Quand l'orchestrateur crée un fil, une routine ou une mise en route.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Dossier de travail du fil, pris dans list_devices. Obligatoire"
     },
@@ -4368,7 +4439,7 @@
       "quand": "Quand l'orchestrateur publie une carte à étapes (post_widget, update_widget).",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Étape à faire, en cours ou terminée."
     },
@@ -4378,7 +4449,7 @@
       "quand": "Quand l'orchestrateur publie une carte avec boutons.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Identifiant renvoyé dans widget_action après le clic."
     },
@@ -4388,7 +4459,7 @@
       "quand": "Quand l'orchestrateur publie une carte de comparaison.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Valeurs de la ligne dans l’ordre des colonnes."
     },
@@ -4398,7 +4469,7 @@
       "quand": "Quand l'orchestrateur lance un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Message publié avec la carte du fil dans le chat du projet."
     },
@@ -4408,7 +4479,7 @@
       "quand": "Quand l'orchestrateur lance un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Message d’ouverture transmis au fil."
     },
@@ -4418,7 +4489,7 @@
       "quand": "Quand l'orchestrateur lance un fil ou change le modèle d'un fil. Libellé identique aux deux outils : l'ancre n'est pas unique dans le fichier.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Niveau de raisonnement du modèle.",
       "rang": 0
@@ -4429,7 +4500,7 @@
       "quand": "Quand l'orchestrateur lance un fil ou change le modèle d'un fil. Libellé identique aux deux outils : l'ancre n'est pas unique dans le fichier.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Niveau de raisonnement du modèle.",
       "rang": 1
@@ -4440,9 +4511,9 @@
       "quand": "Quand l'orchestrateur lit un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Nombre maximal de réponses et de messages récents, 20 par défaut."
+      "ancre": "Nombre maximal d’éléments par collection, 50 par défaut."
     },
     {
       "id": "mcp-orchestrateur--parametre-resolved-de-set-thread-resolved",
@@ -4450,7 +4521,7 @@
       "quand": "Quand l'orchestrateur termine ou rouvre la relecture d'un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Vrai pour terminer le fil, faux pour le remettre en relecture."
     },
@@ -4460,7 +4531,7 @@
       "quand": "Quand l'orchestrateur programme un rappel sur un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Délai en jours, de 0 à 30. Zéro annule le rappel."
     },
@@ -4470,7 +4541,7 @@
       "quand": "Quand l'orchestrateur programme un rappel unique.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Date et heure du rappel au format ISO 8601, avec fuseau horaire."
     },
@@ -4480,7 +4551,7 @@
       "quand": "Quand l'orchestrateur crée une routine.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Cinq champs dans l’ordre minute, heure, jour du mois, mois et jour"
     },
@@ -4490,9 +4561,9 @@
       "quand": "Quand l'orchestrateur met à jour la mémoire du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Révision de la mémoire renvoyée par read_memory."
+      "ancre": "Révision du sujet renvoyée par read_memory."
     },
     {
       "id": "mcp-orchestrateur--parametre-default-provider-de-update-project-set",
@@ -4500,7 +4571,7 @@
       "quand": "Quand l'orchestrateur modifie les réglages du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Fournisseur par défaut des nouveaux fils ; chat : le même que le chat principal."
     },
@@ -4510,7 +4581,7 @@
       "quand": "Quand l'orchestrateur modifie les réglages du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Modèle des nouveaux fils pour chaque fournisseur."
     },
@@ -4520,7 +4591,7 @@
       "quand": "Quand l'orchestrateur modifie les réglages du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Nombre maximal de fils simultanés par fournisseur."
     },
@@ -4530,7 +4601,7 @@
       "quand": "Quand l'orchestrateur ajoute des dossiers autorisés aux fils.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Dossiers supplémentaires autorisés pour les fils. Tout nouvel accès ex"
     },
@@ -4540,7 +4611,7 @@
       "quand": "Quand l'orchestrateur modifie les réglages du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Nombre de tours avant le renouvellement de la session de l’orchestrate"
     },
@@ -4550,7 +4621,7 @@
       "quand": "Quand l'orchestrateur propose une connexion à l'avocat.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Nom du fournisseur ou du connecteur de la Bibliothèque à connecter."
     },
@@ -4560,7 +4631,7 @@
       "quand": "Quand l'orchestrateur propose une connexion à l'avocat.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Proposer une reconnexion au service."
     },
@@ -4570,7 +4641,7 @@
       "quand": "Quand l'orchestrateur crée ou met à jour un livrable.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Identifiant du livrable existant. Omettre pour en créer un."
     },
@@ -4580,7 +4651,7 @@
       "quand": "Quand l'orchestrateur crée ou met à jour un livrable.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Chemin relatif au dossier ou référence de l’artifact. Obligatoire"
     },
@@ -4590,9 +4661,19 @@
       "quand": "Quand l'orchestrateur crée ou met à jour un livrable.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "État du livrable. Seul l’avocat peut le valider."
+    },
+    {
+      "id": "mcp-orchestrateur--parametre-version-de-update-deliverable",
+      "titre": "Paramètre version de update_deliverable",
+      "quand": "Quand l'orchestrateur crée ou met à jour un livrable.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Version ou empreinte du contenu. Une valeur différente de la version enregistrée renvoie le livrable à relire."
     },
     {
       "id": "mcp-orchestrateur--parametre-chose-de-close-decision",
@@ -4600,7 +4681,7 @@
       "quand": "Quand l'orchestrateur ferme une décision.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Index du choix, à partir de zéro. Omettre pour retirer la décision."
     },
@@ -4610,7 +4691,7 @@
       "quand": "Quand l'orchestrateur publie un message dans le chat du projet.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Envoyer aussi une notification à l’avocat."
     },
@@ -4620,7 +4701,7 @@
       "quand": "Quand l'orchestrateur publie un message joignant des décisions.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Identifiants des décisions à joindre au message."
     },
@@ -4630,7 +4711,7 @@
       "quand": "Quand l'orchestrateur propose une mise en route.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Fils à lancer après l’accord de l’avocat."
     },
@@ -4640,7 +4721,7 @@
       "quand": "Quand l'orchestrateur termine un tour sans réponse.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/contracts.mjs",
       "guillemet": "'",
       "ancre": "Rien à ajouter, message destiné à un autre agent ou nouvelles à regrou"
     },
@@ -4660,7 +4741,7 @@
       "quand": "Quand l'orchestrateur (post_message) ou un fil (reply) publie une réponse avec pièces jointes.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
       "ancre": "Fichiers, artifacts ou liens joints au message."
     },
@@ -4670,9 +4751,19 @@
       "quand": "Quand un message publié joint un fichier, un artifact ou un lien.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
       "ancre": "Chemin du fichier, référence de l’artifact ou URL du lien."
+    },
+    {
+      "id": "mcp-orchestrateur--parametre-version-des-pieces-jointes-replyfields",
+      "titre": "Paramètre version des pièces jointes (replyFields)",
+      "quand": "Quand un message publié joint un fichier ou un artifact dont la version change.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
+      "guillemet": "'",
+      "ancre": "Version ou empreinte du contenu. Une valeur différente de la version enregistrée renvoie le livrable à relire."
     },
     {
       "id": "mcp-orchestrateur--parametre-options-decisionfields",
@@ -4680,7 +4771,7 @@
       "quand": "Quand l'orchestrateur (ask_decision) ou un fil (ask_decision) demande une décision.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
       "ancre": "Deux à quatre choix présentés à l’avocat avec leurs conséquences."
     },
@@ -4690,7 +4781,7 @@
       "quand": "Quand une décision est demandée par l'orchestrateur ou un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
       "ancre": "Index de l’option recommandée, à partir de zéro."
     },
@@ -4700,7 +4791,7 @@
       "quand": "Quand une décision est demandée par l'orchestrateur ou un fil.",
       "de": "mcp:orchestrateur",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
       "ancre": "Motif de la recommandation."
     },
@@ -4710,7 +4801,7 @@
       "quand": "Quand un fil répond à son tour de travail.",
       "de": "mcp:fil",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
       "ancre": "Répond au tour du fil. Les fichiers et artifacts joints deviennent"
     },
@@ -4720,7 +4811,7 @@
       "quand": "Quand un fil demande une décision (et prévient l'orchestrateur).",
       "de": "mcp:fil",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
       "ancre": "Demande une décision pour le fil et avertit l’orchestrateur par un"
     },
@@ -4730,9 +4821,79 @@
       "quand": "Quand un fil envoie un message à l'orchestrateur.",
       "de": "mcp:fil",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/fil/server.mjs",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
       "ancre": "Transmet un message du fil à l’orchestrateur par un événement"
+    },
+    {
+      "id": "mcp-fil--outil-update-progress-checklist",
+      "titre": "Outil update_progress_checklist : Mise à jour de la liste de progression",
+      "quand": "Quand un fil met à jour sa liste de progression visible.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Remplace la liste de progression visible du fil. Ses mises à jour ne publient aucun message."
+    },
+    {
+      "id": "mcp-fil--outil-read-memory-lecture-de-la-memoire-du-dossier",
+      "titre": "Outil read_memory : lecture de la mémoire du dossier",
+      "quand": "Quand un fil lit la mémoire de son dossier.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Lit la mémoire du dossier du fil, sujet par sujet"
+    },
+    {
+      "id": "mcp-fil--outil-write-memory-remplacement-d-un-sujet-du-dossier",
+      "titre": "Outil write_memory : remplacement d’un sujet de mémoire",
+      "quand": "Quand un fil met à jour un sujet de la mémoire de son dossier.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Remplace le texte d’un sujet de mémoire du dossier du fil si la révision est à jour."
+    },
+    {
+      "id": "mcp-fil--outil-rename-thread",
+      "titre": "Outil rename_thread : Renommage du fil",
+      "quand": "Quand un fil change son titre.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Renomme le fil."
+    },
+    {
+      "id": "mcp-fil--outil-set-thread-resolved",
+      "titre": "Outil set_thread_resolved : Résolution du fil par le fil",
+      "quand": "Quand un fil se marque terminé ou se remet en relecture.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Marque le fil comme terminé, ou le remet en relecture."
+    },
+    {
+      "id": "mcp-fil--outil-set-thread-reminder",
+      "titre": "Outil set_thread_reminder : Rappel programmé par le fil",
+      "quand": "Quand un fil programme ou annule son rappel.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Programme un rappel pour le fil, ou l’annule."
+    },
+    {
+      "id": "mcp-fil--outil-no-reply-needed",
+      "titre": "Outil no_reply_needed : fin de tour silencieuse",
+      "quand": "Quand un fil termine son tour sans message au projet.",
+      "de": "mcp:fil",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Termine le tour sans transmettre de réponse au projet. Une réponse ou un livrable déjà envoyé reste transmis."
     },
     {
       "id": "hook-mistral--refus-protection-piecemaker-par-defaut",
@@ -5083,6 +5244,348 @@
       "fichier": "server/piecemaker/vendor/piecemaker-plugin/scripts/verify-subagent.mjs",
       "guillemet": "'",
       "ancre": "Correct these errors or gaps before you give your report."
+    },
+    {
+      "id": "injection-fil--outils-checklist-fin",
+      "titre": "Consigne du fil : Outils de suivi, de nom, de résolution, de rappel et de silence",
+      "quand": "Au début de chaque tour de fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Also update_progress_checklist, rename_thread, set_thread_resolved, set_thread_reminder and no_reply_needed. They act on your own thread only."
+    },
+    {
+      "id": "injection-fil--checklist",
+      "titre": "Consigne du fil : Liste de progression",
+      "quand": "Au début de chaque tour de fil, pour un travail en plusieurs étapes.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Only the latest checklist stays. Its updates send no message."
+    },
+    {
+      "id": "injection-fil--checklist-propre",
+      "titre": "Consigne du fil : Étapes propres au fil",
+      "quand": "Au début de chaque tour de fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Your checklist holds only the steps you do yourself."
+    },
+    {
+      "id": "injection-fil--presence",
+      "titre": "Consigne du fil : Présence de l’avocat",
+      "quand": "À chaque relais du coordinateur et à chaque décision.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Presence: each coordinator relay and each decision states when the user last wrote"
+    },
+    {
+      "id": "injection-fil--80-mots",
+      "titre": "Consigne du fil : Réponses courtes après 30 minutes",
+      "quand": "Quand l’avocat n’a pas écrit depuis plus de 30 minutes.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "keep your replies under 80 words, unless the user asked a question."
+    },
+    {
+      "id": "injection-fil--deux-reponses",
+      "titre": "Consigne du fil : Deux réponses non demandées",
+      "quand": "Après deux réponses non demandées de suite.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "After two replies in a row that nobody asked for, report further progress only in the checklist."
+    },
+    {
+      "id": "injection-fil--rappel",
+      "titre": "Consigne du fil : Rappel de reprise",
+      "quand": "Quand un travail doit reprendre plus tard.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "For work to pick up later, set a reminder with set_thread_reminder (1 to 30 days)."
+    },
+    {
+      "id": "injection-fil--silence",
+      "titre": "Consigne du fil : Fin de tour silencieuse",
+      "quand": "Quand rien n’est dû au projet.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "When nothing is owed, end the turn with no_reply_needed"
+    },
+    {
+      "id": "injection-fil--resolution",
+      "titre": "Consigne du fil : Terminer ou rouvrir le fil",
+      "quand": "Quand le travail est achevé, ou quand un travail nouveau est demandé.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "When the work has ended and nothing is owed, set_thread_resolved with true."
+    },
+    {
+      "id": "injection-fil--sous-agents",
+      "titre": "Consigne du fil : Sous-agents et recherche approfondie",
+      "quand": "Au début de chaque tour de fil, avant un travail lourd.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Do not use subagents, workflows, or deep research unless the user, a CLAUDE.md file, or a skill asks for it, because they can be time and token intensive.",
+      "rang": 1
+    },
+    {
+      "id": "injection-fil--liste-etapes",
+      "titre": "Consigne du fil : Liste à l'ouverture et à chaque étape",
+      "quand": "Au début d'un tour de fil pour un travail en plusieurs étapes.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "With several steps, create the checklist when you start"
+    },
+    {
+      "id": "injection-fil--attente-tiers",
+      "titre": "Consigne du fil : Travail en attente d'un tiers",
+      "quand": "Quand un travail dépend d'une personne ou d'un autre fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "If work waits on someone else, say what you wait on with reply or ask_decision"
+    },
+    {
+      "id": "injection-fil--premier-reveil",
+      "titre": "Consigne du fil : Premier réveil",
+      "quand": "Au premier tour d'un fil, après l'accusé de réception du coordinateur.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "The coordinator has already acknowledged the user, so do not greet the user or react."
+    },
+    {
+      "id": "injection-fil--relances-sans-fin",
+      "titre": "Consigne du fil : Relances espacées et arrêt",
+      "quand": "Quand un fil vérifie plusieurs fois le même point sans changement.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Do not keep checking forever: after a few checks with no change"
+    },
+    {
+      "id": "injection-fil--attente-boucle",
+      "titre": "Consigne du fil : Pas d'attente ni de boucle de sondage",
+      "quand": "Quand un fil est tenté d'attendre ou de sonder dans un tour.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "A sleep or a polling loop inside a turn holds the thread and does nothing."
+    },
+    {
+      "id": "injection-fil--messages-entre-fils",
+      "titre": "Consigne du fil : Message du coordinateur ou d'un autre fil",
+      "quand": "Après un message du coordinateur ou d'un autre fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "After a message from the coordinator or another thread, reply to the user only with a result"
+    },
+    {
+      "id": "injection-fil--liste-finale",
+      "titre": "Consigne du fil : Liste à l'état final avant la dernière réponse",
+      "quand": "Avant la dernière réponse d'un travail terminé.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Before the last reply of a finished task, set the checklist to its final state."
+    },
+    {
+      "id": "injection-fil--document-ouvert",
+      "titre": "Consigne du fil : Document livré laissé ouvert pour relecture",
+      "quand": "Quand le fil livre un document, un fichier ou un artifact.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "A document, file or artifact does not end at delivery",
+      "rang": 1
+    },
+    {
+      "id": "injection-fil--doute-reste-ouvert",
+      "titre": "Consigne du fil : En cas de doute, fil laissé ouvert",
+      "quand": "Quand un fil ne sait pas s'il peut être résolu.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "When unsure, leave the thread open."
+    },
+    {
+      "id": "injection-fil--surface-piecebridge",
+      "titre": "Consigne du fil : Outils piecebridge du fil",
+      "quand": "Au début de chaque tour de fil.",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Your piecebridge tools (session_key = the key below): reply for an explicit answer"
+    },
+    {
+      "id": "injection-fil--surface-compacte",
+      "titre": "Consigne du fil : Surface compacte pm_read et pm_act",
+      "quand": "Au début de chaque tour de fil sur un client compact (SDK Mistral).",
+      "de": "injection:fil-orchestrateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "When your piecebridge tools are only pm_search, pm_describe, pm_read and pm_act"
+    },
+    {
+      "id": "injection-coordinateur--surface-piecebridge",
+      "titre": "Consigne du coordinateur : Outils piecebridge et surface compacte",
+      "quand": "Au premier tour du coordinateur et après chaque recyclage.",
+      "de": "injection:coordinateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Your PieceMaker tools come from the piecebridge MCP server"
+    },
+    {
+      "id": "injection-coordinateur--cle-session-piecebridge",
+      "titre": "Consigne du coordinateur : Clé de session des outils piecebridge",
+      "quand": "À chaque tour du coordinateur, dans le réveil.",
+      "de": "injection:coordinateur",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-orchestrateur/prompt.ts",
+      "guillemet": "`",
+      "ancre": "Use the session_key in each wake for the piecebridge tools"
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-search",
+      "titre": "Description de l'outil pm_search",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant toute recherche d'opération.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Recherche locale, sans réseau, parmi les opérations"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-query-pm-search",
+      "titre": "Paramètre query (pm_search)",
+      "quand": "Dans le schéma de pm_search, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Mots recherchés dans les identifiants et les descriptions des opérations."
+    },
+    {
+      "id": "mcp-piecebridge--parametre-limit-pm-search",
+      "titre": "Paramètre limit (pm_search)",
+      "quand": "Dans le schéma de pm_search, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Nombre de résultats demandés, de 1 à 8 ; cinq par défaut."
+    },
+    {
+      "id": "mcp-piecebridge--parametre-cursor-pm-search",
+      "titre": "Paramètre cursor (pm_search)",
+      "quand": "Dans le schéma de pm_search, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Curseur next_cursor de la page précédente, absent pour la première page."
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-describe",
+      "titre": "Description de l'outil pm_describe",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant toute demande de contrat.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Restitue le contrat exact d’une à trois opérations"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-operations-pm-describe",
+      "titre": "Paramètre operations (pm_describe)",
+      "quand": "Dans le schéma de pm_describe, lu par le modèle à chaque appel.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Identifiants des opérations à décrire, de un à trois."
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-read",
+      "titre": "Description de l'outil pm_read",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant tout appel compact en lecture.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Appelle en lecture seule l’opération demandée"
+    },
+    {
+      "id": "mcp-piecebridge--description-de-pm-act",
+      "titre": "Description de l'outil pm_act",
+      "quand": "Chargée avec la liste des outils du serveur unifié, avant tout appel compact en action.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Appelle en action l’opération demandée"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-operation-pm-read-et-pm-act",
+      "titre": "Paramètre operation (pm_read et pm_act)",
+      "quand": "Dans le schéma partagé de pm_read et pm_act, lu par le modèle à chaque appel compact.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Identifiant de l’opération à appeler"
+    },
+    {
+      "id": "mcp-piecebridge--parametre-args-pm-read-et-pm-act",
+      "titre": "Paramètre args (pm_read et pm_act)",
+      "quand": "Dans le schéma partagé de pm_read et pm_act, lu par le modèle à chaque appel compact.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Arguments de l’opération, validés par son contrat exact."
+    },
+    {
+      "id": "mcp-piecebridge--parametre-session-key-operations-de-relais",
+      "titre": "Paramètre session_key (opérations de relais en mode natif)",
+      "quand": "Dans le schéma des opérations fil et orchestrateur exposées en mode natif, et dans leur contrat restitué par pm_describe.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/discovery.ts",
+      "guillemet": "'",
+      "ancre": "Clé de session reçue dans le wake ou le premier message."
     }
   ]
 }

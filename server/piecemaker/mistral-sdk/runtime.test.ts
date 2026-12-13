@@ -174,6 +174,33 @@ test('plan mode hides writes and rejects an unsolicited write call', async t => 
   assert.ok(!advertised.some(tool => tool.function.name === 'probe'));
 });
 
+test('plan mode masks pm_act and refuses an injected compact action', async t => {
+  const { home, history } = await setup(t);
+  let executions = 0;
+  const requests: unknown[] = [];
+  const compact = (name: string, readOnly: boolean) => ({
+    name, readOnly,
+    execute: async () => { executions++; return ''; },
+    definition: { type: 'function' as const, function: { name, parameters: { type: 'object', properties: { operation: { type: 'string' }, args: { type: 'object', additionalProperties: true } }, required: ['operation', 'args'], additionalProperties: false } } },
+  });
+  const tools = (async () => ({
+    instructions: 'Skills disponibles : fictitious-skill', close: async () => {}, turnEnd: async () => '',
+    tools: new Map([['pm_act', compact('pm_act', false)], ['pm_read', compact('pm_read', true)]]),
+  })) satisfies typeof createMistralTools;
+  const events: NormalizedMessage[] = [];
+  const runtime = createMistralSdkRuntime(history, async () => [], home, fixtureClient([
+    [{ toolCalls: [{ id: 'abcdef123', function: { name: 'pm_act', arguments: '{"operation":"features.tabular_review.prepare_review","args":{}}' } }] }], [{ content: 'Plan seulement.' }],
+  ], requests), tools);
+  await runtime.run('planifier', { sessionId: 'mistral-sdk-plan-compact', permissionMode: 'plan' }, { userId: 1, send: event => events.push(event as NormalizedMessage) }, context);
+  assert.equal(executions, 0);
+  const advertised = (requests[0] as { tools?: Array<{ function: { name: string } }> }).tools ?? [];
+  assert.ok(!advertised.some(tool => tool.function.name === 'pm_act'));
+  assert.ok(advertised.some(tool => tool.function.name === 'pm_read'));
+  const injected = events.find(event => event.kind === 'tool_use' && event.toolName === 'pm_act' && event.toolResult);
+  assert.equal(injected?.toolResult && typeof injected.toolResult === 'object' ? (injected.toolResult as { isError?: boolean }).isError : undefined, true);
+  assert.match(String(injected && typeof injected.toolResult === 'object' ? (injected.toolResult as { content?: unknown }).content ?? '' : ''), /indisponible/);
+});
+
 test('abort during a tool call emits one completion and leaves a resumable transcript', async t => {
   const { home, history } = await setup(t);
   const events: NormalizedMessage[] = [];

@@ -19,7 +19,7 @@ L'interface est intégrée directement aux composants CloudCLI (choix explicite 
 | `server/piecemaker/vendor/mcp/orchestrateur/server.mjs` | MCP des outils de l'orchestrateur. |
 | `server/piecemaker/vendor/mcp/fil/server.mjs` | MCP des outils d'un fil. |
 | `server/piecemaker/vendor/mcp/orchestrateur/client.mjs` | Client commun : appelle `POST /api/piecemaker/local/orchestrateur/call` sur la boucle locale (découverte du port comme `vendor/installer/lib/conversion-client.mjs`). |
-| `server/piecemaker/mcp-declaration.ts` | `orchestrateur` et `fil` ajoutés à `BUNDLED_SERVERS`. |
+| `server/piecemaker/mcp-declaration.ts` | Déclare `fil` dans le projet et retire les anciennes déclarations partagées d’`orchestrateur`. |
 | `server/piecemaker/orchestrator-runtime.ts` | Enregistre les messages du compositeur et sert les pages d’historique du chat depuis l’état du dossier. |
 | `src/modules/sidebar/SidebarCentralAgentButton.tsx` | Bouton « PieceMaker Agent central » en tête de la liste des dossiers (`SidebarProjectList`, qui retire de la liste le dossier propre de l'agent central) : `POST /central/session` puis sélection de la session. |
 | `src/modules/piecemaker-workspace-tabs/agent/useCentralAgent.ts` | `GET /central` une fois par page : chemin, projet et session de l'agent central. |
@@ -77,15 +77,26 @@ Réservé à l’agent central. Un clic sur un fil ouvre sa session dans un vole
 
 Par dossier, dans `<dossier>/.piecemaker/orchestrateur/` :
 - `etat.json` : `ProjectState` (réglages, messages du chat, décisions, fils, livrables, minuteries, recherches rapides, état de l'orchestrateur). Écriture atomique (`.tmp` puis `rename`), `revision` incrémentée à chaque écriture.
-- `memoire.md` : mémoire du projet ; sa révision est dans `memoire.json` (`{ revision, updatedAt }`). `update_memory` remplace tout le texte et refuse une révision périmée.
+- `memoire/` : mémoire du projet, un fichier Markdown par sujet (`general.md` pour le sujet général). `memoire/index.json` garde la révision et la date de chaque sujet. `update_memory` et `write_memory` remplacent le texte d'un seul sujet et refusent une révision périmée ; sans sujet, ils touchent le sujet `general`. Les anciens `memoire.md` et `memoire.json` deviennent le sujet `general` à l'ouverture et restent en place. Un lien symbolique dans l'arborescence de la mémoire est refusé.
 - `fichiers/` : dossier des fichiers partagés entre les fils, indiqué à l'orchestrateur et à chaque fil.
 
 Au redémarrage du serveur : un fil `working` ou `blocked` repasse `failed` avec l'erreur « Interrompu : serveur redémarré » (puis relance automatique, voir plus bas) ; `orchestrator.running` repasse à faux et les événements en attente sont conservés.
 
 ## Sessions
 
+Le MCP `orchestrateur` est disponible pendant les tours privés du coordinateur PieceMaker Agent, dans les dossiers et dans l’agent central. Le compositeur du volet Agent transmet les messages à ce coordinateur. Le chat ordinaire, les fils, la recherche rapide et Dream ne reçoivent pas ce MCP.
+
 - **Chat du dossier.** Le bouton et les routes de session renvoient toujours `chatSessionId`. La migration conserve l’identifiant précédent. Le coordinateur utilise le modèle du compositeur dans une session privée distincte, désignée par `sessionId`.
-- **Recyclage.** Le serveur remplace la session privée après un échec, un changement de fournisseur, `settings.recycleAfter` tours ou un contexte supérieur à 70 %. Le premier tour privé reçoit les règles et un récapitulatif du dossier. Le tour suivant reçoit les événements en attente.
+- **Recyclage.** Le serveur remplace la session privée après un échec, un changement de fournisseur, `settings.recycleAfter` tours ou un contexte supérieur à 70 %. Le premier tour privé reçoit les règles et un récapitulatif du dossier, limité à 16 000 unités UTF-16, introduction comprise. Chaque section donne son nombre exact d'éléments et les premiers. Le reste se lit par page :
+  - fils et rappels : `list_threads` ;
+  - livrables : `list_deliverables` ;
+  - attentes : `read_pending` (`decisions`, `authorizations`, `updates`, `schedules`, `verifications`) ;
+  - routines : `list_routines` ;
+  - chat : `read_project_chat` ;
+  - mémoire : `read_memory` ;
+  - réglages : `get_project_settings`.
+
+Si le récapitulatif dépasse la limite, il raccourcit d'abord les textes, puis réduit le nombre d'éléments. Le tour suivant reçoit les événements en attente.
 - **Fil** : une session CloudCLI par fil, dans le dossier ou dans un dossier autorisé (`settings.folders`). Premier message : `formatThreadKickoff(...)`. Outils Claude : préférences de l'utilisateur (`<provider>Permissions`, comme `taches` dans `server/piecemaker/index.ts`) plus `allowedTools += 'mcp__fil'`, `disallowedTools += 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode'`, `permissionMode: 'bypassPermissions'` (auto-approbation : Claude `bypassPermissions`, Codex `danger-full-access` + `approvalPolicy: never`, Mistral `--auto-approve`) ; aucune permission ne bloque un fil, les hooks PreToolUse de PieceMaker (protection des pièces, ontologie) s'appliquent toujours. L'état `blocked` ne sert plus qu'aux questions posées à l'avocat (`ask_decision`).
 - **Recherche rapide** (`lookup`) : session à part, `permissionMode: 'plan'` (lecture seule), modèle le moins cher ; sa réponse revient en wake `lookup_result`. Pas de fil créé.
 - Les tours partent par `runDetachedChatTurn` (comme `taches`), donc une session ouverte dans le chat CloudCLI rejoue le flux en direct.
@@ -154,8 +165,11 @@ Paramètres en snake_case. Chaque outil renvoie du JSON. Un refus est une erreur
 | `post_thread_card` | `decision_id`, `text?` | Remonte la carte de décision d'un fil dans le chat du projet ; le choix est envoyé au fil et signalé à l'orchestrateur. |
 | `start_thread` | `title`, `instructions`, `ack_project`, `ack_thread`, `context_message_ids?`, `provider?: auto|claude|codex|mistral`, `model?`, `effort?`, `folder?` | Crée le fil, poste `ack_project` avec la carte du fil, lance (ou met en file). Refus si le provider n'est pas connecté (le message dit d'utiliser `suggest_connectors`). |
 | `message_thread` | `thread_id`, `text`, `context_message_ids?` | Envoie au fil (rouvre un fil résolu) ; pendant un tour, va dans `inbox`. |
-| `read_thread` | `thread_id`, `limit?` | Réponses du fil, livrables, derniers messages de sa session. |
-| `list_threads` | `state?` | Fils triés par activité, avec état et livrables. |
+| `read_thread` | `thread_id`, `limit?` (1 à 100, 50 par défaut), `order?` (`recent_first` par défaut, ou `oldest_first`), `history_cursor?`, `replies_cursor?`, `full_bodies?` | Réponses du fil (`replies`) et messages de sa session (`history`), chacun en pages `{items, next_cursor}`. Un corps dépasse 8 192 octets : il est coupé et `truncated` vaut vrai. `full_bodies` rend les 20 premiers éléments entiers. Le curseur de `replies` est la position dans la liste, faute d'identifiant stable : si la liste change entre deux pages, une réponse peut être sautée ou répétée. |
+| `list_threads` | `cursor?`, `limit?` (1 à 100, 20 par défaut), `since?` (ISO 8601 avec fuseau), `state?` | Renvoie `{threads, total, next_cursor}`, triés par activité récente. Chaque fil indique `reminder_at` (rappel en cours, ou `null`). `total` compte les fils filtrés. Un `cursor` invalide renvoie 400. |
+| `read_project_chat` | `cursor?`, `limit?` (50 par défaut), `order?`, `full_bodies?` | Messages publics du chat du projet en pages `{messages, next_cursor}`. |
+| `read_messages_by_id` | `message_ids` (de 1 à 8), `full_bodies?` | Messages publics désignés. Un identifiant hors du projet est omis. |
+| `read_pending` | `kind` (`decisions`, `authorizations`, `updates`, `schedules`, `verifications`), `cursor?`, `limit?` | Attentes d'une catégorie, de la plus ancienne à la plus récente, en pages `{items, next_cursor}`. `authorizations` inclut les autorisations d'outil et les demandes d'accès à un dossier (`folder`). Les curseurs de `updates` et `verifications` sont la position dans la liste, faute d'identifiant stable : si la liste change entre deux pages, une entrée peut être sautée ou répétée. |
 | `rename_thread` | `thread_id`, `title` | |
 | `set_thread_resolved` | `thread_id`, `resolved` | `done` / retour à `review_ready`. |
 | `set_thread_reminder` | `thread_id`, `days` (0 annule, 30 max) | |
@@ -169,7 +183,7 @@ Paramètres en snake_case. Chaque outil renvoie du JSON. Un refus est une erreur
 | `list_devices` | — | Dossiers autorisés : dossier du projet, `settings.folders`, autres dossiers PieceMaker connus (non autorisés). |
 | `suggest_connectors` | `target`, `reconnect?`, `reason?` | Carte de connexion (`connect`) : provider (`claude`, `codex`, `mistral`) ou connecteur de la Bibliothèque. |
 | `list_thread_connectors` | `thread_id` | Serveurs MCP déclarés dans le dossier du fil. |
-| `list_project_artifacts` | — | Artifacts du dossier (`.piecemaker/artifacts`). |
+| `list_project_artifacts` | `limit?` (1 à 100, 25 par défaut) | Artifacts du dossier (`.piecemaker/artifacts`), les plus récents d'abord. |
 | `list_deliverables` / `update_deliverable` | — / `deliverable_id?`, `kind?`, `ref?`, `title?`, `state?` (sauf `valide`), `thread_id?` | |
 | `propose_project_setup` | `instructions?`, `threads: [{title, instructions, provider?}]` | Carte de mise en route ; l'accord applique les instructions, lance les fils, ajoute un événement `setup`. |
 | `no_reply_needed` | `reason: nothing_to_add|not_for_me|holding_updates` | |

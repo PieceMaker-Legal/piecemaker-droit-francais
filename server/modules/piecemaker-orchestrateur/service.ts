@@ -8,16 +8,17 @@ import { isImageAttachmentDescriptor } from '@/shared/image-attachments.js';
 
 import { detectQuotaLimit } from '../../../shared/piecemaker/quota-limit.js';
 
-import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage } from './prompt.js';
+import { formatDreamAnalyzer, formatDreamOrganizer, formatPreamble, formatThreadKickoff, formatThreadMessage, formatWake, isChatMessage, threadPresence } from './prompt.js';
+import { openMemory } from './memory.js';
 import { openProjectStore } from './store.js';
 import { RUNNABLE_PROVIDERS, THREAD_STATES } from './types.js';
 import type {
   ChatMessage, Decision, Deliverable, OrchestratorDependencies, ProviderChoice, Reaction,
-  Settings, Thread, ThreadReply, TurnOptions, TurnResult, WakeEvent,
+  RecycleReason, Settings, Thread, ThreadReply, TurnOptions, TurnOutcome, TurnResult, TurnRole, WakeEvent,
 } from './types.js';
 
 const SESSION_TITLE = 'PieceMaker Agent';
-const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil'];
+const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'];
 const EMPTY_CITATION_SUFFIX = /\s*<CITATIONS>\s*\[\s*\]\s*<\/CITATIONS>\s*$/;
 
 function refuse(code: 400 | 403 | 404 | 409, message: string): never {
@@ -31,7 +32,7 @@ const publicText = z.string().transform(text => {
 });
 const choice = z.enum(['auto', ...RUNNABLE_PROVIDERS]);
 const index = z.number().int().nonnegative();
-const outputs = z.array(z.object({ kind: z.enum(['file', 'artifact', 'link']), ref: string, title: string.optional() })).default([]);
+const outputs = z.array(z.object({ kind: z.enum(['file', 'artifact', 'link']), ref: string, title: string.optional(), version: string.optional() })).default([]);
 const threadInput = z.object({ title: string, instructions: string, provider: choice.optional(), folder: string.optional() });
 const contexts = z.array(string).default([]);
 const widget = z.object({
@@ -53,15 +54,55 @@ const settingsInput = z.strictObject({
   dream: z.strictObject({ enabled: z.boolean(), provider: choice, model: z.string().trim(), cron: z.string().trim().min(1) }).partial(),
 }).partial();
 const DREAM_DEFAULTS = { enabled: false, provider: 'auto' as const, model: '', cron: '0 3 * * *' };
-const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__fil', 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode'];
+const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__piecebridge', 'AskUserQuestion', 'ExitPlanMode'];
+const TRANSIENT_FAILURE = /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up/i;
+const MAX_TRANSIENT_RETRIES = 4;
+const RECYCLE_BURST_LIMIT = 3;
+const RECYCLE_BURST_WINDOW_MS = 600000;
 const deliverableInput = z.object({
   deliverable_id: string.optional(), thread_id: string.optional(), title: string.optional(),
-  kind: z.enum(['document', 'piece', 'artifact']).optional(), ref: string.optional(),
+  kind: z.enum(['document', 'piece', 'artifact']).optional(), ref: string.optional(), version: string.optional(),
   state: z.enum(['brouillon', 'a_relire']).optional(),
 });
+type DeliverableKey = Pick<Deliverable, 'threadId' | 'kind' | 'ref'>;
+function deliverableRef(kind: Deliverable['kind'], ref: string): string {
+  return kind === 'artifact' ? ref : path.posix.normalize(ref);
+}
 function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = schema.safeParse(input);
   return result.success ? result.data : refuse(400, 'Paramètres invalides : ' + result.error.message);
+}
+const BODY_BYTES = 8192;
+const FULL_BODIES = 20;
+const PENDING_KINDS = ['decisions', 'authorizations', 'updates', 'schedules', 'verifications'] as const;
+const pageLimit = z.number().int().min(1).max(100).default(50);
+const pageOrder = z.enum(['recent_first', 'oldest_first']).default('recent_first');
+const threadLimit = z.number().int().min(1).max(100).default(20);
+function cutBody(text: string, full: boolean) {
+  if (full || Buffer.byteLength(text) <= BODY_BYTES) return { text, truncated: false };
+  let bytes = 0;
+  let end = 0;
+  for (const char of text) {
+    bytes += Buffer.byteLength(char);
+    if (bytes > BODY_BYTES) break;
+    end += char.length;
+  }
+  return { text: text.slice(0, end), truncated: true };
+}
+function page<T extends { id: string }>(rows: T[], limit: number, order: 'recent_first' | 'oldest_first', cursor?: string) {
+  const sorted = order === 'recent_first' ? rows.slice().reverse() : rows;
+  const found = cursor === undefined ? -1 : sorted.findIndex(row => row.id === cursor);
+  if (cursor !== undefined && found < 0) refuse(400, 'Curseur invalide.');
+  const start = found + 1;
+  const items = sorted.slice(start, start + limit);
+  return { items, next_cursor: start + limit < sorted.length ? items.at(-1)?.id ?? null : null };
+}
+const threadKey = (t: Thread): [string, string] => [t.updatedAt, t.id];
+const keyBefore = (a: [string, string], b: [string, string]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+const threadCursor = (t: Thread) => Buffer.from(JSON.stringify(threadKey(t))).toString('base64url');
+function decodeThreadCursor(cursor: string): [string, string] {
+  const value: unknown = (() => { try { return JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { return null; } })();
+  return Array.isArray(value) && value.length === 2 && value.every(part => typeof part === 'string') ? [value[0], value[1]] : refuse(400, 'Curseur invalide.');
 }
 function canonical(folder: string): string {
   const absolute = path.resolve(folder);
@@ -125,6 +166,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   if (state.dream?.running) state.dream.running = false;
   const now = () => deps.now().toISOString();
   const later = (ms: number) => new Date(deps.now().getTime() + ms).toISOString();
+  const presenceOf = (t: Thread) => threadPresence(orch.lastUserAt, t.replies.filter(reply => !orch.lastUserAt || reply.at > orch.lastUserAt).length, deps.now());
   const find = <T extends { id: string }>(list: T[], value: unknown, name: string) =>
     list.find(row => row.id === value) ?? refuse(404, name + ' introuvable.');
   const message = (id: unknown) => find(state.messages, id, 'Message');
@@ -132,13 +174,16 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   const thread = (id: unknown) => find(state.threads, id, 'Fil');
   const decision = (id: unknown) => find(state.decisions, id, 'Décision');
   const active = (t: Thread) => t.state === 'working' || t.state === 'blocked';
-  const runs = new Map<string, { reply?: ThreadReply; startedAt?: string }>();
+  const runs = new Map<string, { reply?: ThreadReply; startedAt?: string; silent?: boolean }>();
   let manualRecycle = false;
   let currentBatch: WakeEvent[] = [];
   let generation = 0;
   let retryAt = 0;
   let waitingForQuota = false;
   let holdInFlight = false;
+  let transientRetries = 0;
+  let recycleTimes: number[] = [];
+  let recycleBurstAlerted = false;
   const providerSuspensions = orch.providerSuspensions ??= {};
   const id = (prefix: string) => prefix + '_' + randomUUID();
   const dossiers = () => [...new Set(deps.approvedFolders().map(canonical))].filter(folder => folder !== root);
@@ -183,6 +228,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function wake(type: WakeEvent['type'], trust: WakeEvent['trust'], text: string, extra: Partial<WakeEvent> = {}) {
     orch.pending.push({ type, trust, text, at: now(), ...extra });
+    if (transientRetries >= MAX_TRANSIENT_RETRIES && holdInFlight) transientRetries = 0;
     holdInFlight = false;
     save();
     if (orch.chatSessionId && ['message', 'decision', 'widget_action'].includes(type)) deps.chatChanged(orch.chatSessionId);
@@ -236,9 +282,34 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     }).catch(() => {}).finally(() => { recovery = undefined; });
     return recovery;
   }
-  function resetSession() {
+  async function runTurn(role: TurnRole, sessionId: string, content: string, options: TurnOptions, recap = false) {
+    const attempt = id('turn');
+    state.metrics.inFlight[attempt] = { role, provider: options.provider };
+    save();
+    let result: TurnResult | undefined;
+    try {
+      result = await deps.runTurn(sessionId, orch.userId, content, options);
+      return result;
+    } finally {
+      const outcome: TurnOutcome = result?.reason ?? (!result ? 'error' : !result.started ? 'refused' : result.error ? 'error' : 'success');
+      store.finishTurn(attempt, outcome, recap && result?.started === true, result?.usage);
+      save();
+    }
+  }
+  function noteRecycle() {
+    const at = deps.now().getTime();
+    recycleTimes = [...recycleTimes.filter(time => at - time < RECYCLE_BURST_WINDOW_MS), at];
+    if (recycleTimes.length <= RECYCLE_BURST_LIMIT) recycleBurstAlerted = false;
+    else if (!recycleBurstAlerted) {
+      recycleBurstAlerted = true;
+      add('system', `Plusieurs recyclages en dix minutes (${recycleTimes.length}). Vérifiez le fournisseur avant de relancer.`);
+    }
+  }
+  function resetSession(reason: RecycleReason) {
+    store.recycle(orch.provider, reason);
     generation++;
     Object.assign(orch, { key: randomUUID(), sessionId: null, turns: 0, provider: null, running: false, needsRecap: true, recaps: orch.recaps + 1 });
+    noteRecycle();
   }
   function ensureChat(p: TurnOptions['provider']) {
     if (!validSession(orch.chatSessionId)) {
@@ -270,7 +341,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     for (const row of userMessages) reaction(row, 'system', '👀', true);
     save();
     let launched = false;
-    let rotate = false;
+    let rotate: RecycleReason | undefined;
     let turnResult: TurnResult | undefined;
     try {
       if (recap) await recoverPreviousPosts();
@@ -288,56 +359,67 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const permissions = await deps.permissions(p, orch.userId);
       const fresh = !orch.sessionId;
       orch.provider = p;
-      orch.sessionId = validSession(orch.sessionId) ?? deps.openSession(p, root, 'Coordination interne', true);
+      const liveSession = validSession(orch.sessionId);
+      if (orch.sessionId && !liveSession) store.recycle(p, 'session_missing');
+      orch.sessionId = liveSession ?? deps.openSession(p, root, 'Coordination interne', true);
       save();
-      const preamble = fresh || recap ? formatPreamble({ state, projectPath: root, memory: store.memory(), sharedFolder: store.sharedFolder, recycled: recap, dossiers: central ? state.settings.folders : undefined }) : '';
+      const preamble = fresh || recap ? formatPreamble({ state, projectPath: root, memory: { ...store.memory.read(), subjects: store.memory.subjects().total }, sharedFolder: store.sharedFolder, recycled: recap, dossiers: central ? state.settings.folders : undefined }) : '';
       const events = verifyBeforeReplay ? batch.map(event => ({ ...event, attrs: { ...event.attrs, verify_before_replay: 'true' } })) : batch;
       const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
-      const result = await deps.runTurn(orch.sessionId, orch.userId, content, {
+      const result = await runTurn('coordinator', orch.sessionId, content, {
+        unifiedSession: { caseRoot: root, profile: 'coordinateur', sessionKey: orch.key },
         attachments: userMessages.flatMap(row => row.uploads ?? []),
         provider: p, model, effort: null, permissionMode: 'default',
-        allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__orchestrateur', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
-        disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__orchestrateur'), ...ORCHESTRATOR_DENIED])],
-      });
+        allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__piecebridge', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
+        disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__piecebridge'), ...ORCHESTRATOR_DENIED])],
+      }, recap);
       turnResult = result;
-      if (!result.started) {
-        retryAt = deps.now().getTime() + 10000;
-      }
       if (result.error || !result.started) throw new Error(result.error ?? 'Tour non démarré.');
       orch.inFlight = undefined;
       holdInFlight = false;
+      transientRetries = 0;
       orch.needsRecap = false;
       orch.turns++;
       const ratio = await deps.contextRatio(orch.sessionId, p).catch(() => null);
-      rotate = orch.turns >= state.settings.recycleAfter || (ratio !== null && ratio > 0.7);
+      if (orch.turns >= state.settings.recycleAfter) rotate = 'turn_limit';
+      else if (ratio !== null && ratio > 0.7) rotate = 'context_limit';
     } catch (error) {
-      rotate = launched;
-      if (!launched || turnResult?.started === false) {
-        if (!launched) retryAt = deps.now().getTime() + 10000;
+      const failure = error instanceof Error ? error.message : String(error);
+      const refused = turnResult?.started === false;
+      const transient = launched && turnResult?.reason !== 'quota' && turnResult?.reason !== 'aborted' && TRANSIENT_FAILURE.test(failure);
+      const retry = transient && transientRetries < MAX_TRANSIENT_RETRIES;
+      if (!launched) retryAt = deps.now().getTime() + 10000;
+      if (!launched || refused) {
         if (!priorInFlight) {
           orch.pending.unshift(...batch);
           orch.inFlight = undefined;
         }
       }
-      if (turnResult?.reason === 'quota') {
-        if (turnResult.started && orch.inFlight) orch.inFlight.verifyBeforeReplay = true;
-      } else if (launched && turnResult?.started !== false) {
-        orch.inFlight!.verifyBeforeReplay = true;
-        holdInFlight = orch.pending.length === 0;
+      if (launched && !refused && orch.inFlight) orch.inFlight.verifyBeforeReplay = true;
+      if (retry) {
+        retryAt = deps.now().getTime() + 2000 * 2 ** transientRetries;
+        transientRetries++;
+        holdInFlight = false;
+      } else if (launched && turnResult?.reason !== 'quota') {
+        holdInFlight = refused || transient || orch.pending.length === 0;
       }
       if (turnResult?.reason === 'quota' && orch.provider) {
         suspendProvider(orch.provider, turnResult.error);
         waitingForQuota = initialProvider === state.settings.orchestratorProvider;
-      } else if (turnResult?.reason !== 'aborted') {
-        const notice = "Échec du coordinateur : " + (error instanceof Error ? error.message : String(error));
+      } else if (turnResult?.reason !== 'aborted' && !retry) {
+        const notice = transient
+          ? `Échec du coordinateur après ${MAX_TRANSIENT_RETRIES + 1} essais : ${failure}. Il reprendra au prochain événement.`
+          : 'Échec du coordinateur : ' + failure;
         if (state.messages.at(-1)?.text !== notice) add('system', notice, launched ? {} : { connect: { target: initialProvider === 'auto' ? 'claude' : initialProvider, reconnect: false } });
       }
     } finally {
       for (const row of userMessages) reaction(row, 'system', '👀', false);
       orch.running = false;
       currentBatch = [];
-      if (rotate || manualRecycle || initialProvider !== state.settings.orchestratorProvider) resetSession();
+      if (initialProvider !== state.settings.orchestratorProvider) resetSession('provider_change');
+      else if (manualRecycle) resetSession('manual');
+      else if (rotate) resetSession(rotate);
       manualRecycle = false;
       save();
       pump();
@@ -350,7 +432,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     if (orch.lastUserAt && deps.now().getTime() - Date.parse(orch.lastUserAt) > 1800000) orch.pending.push({ type: 'catch_up', trust: 'system', text: 'The user is back after more than 30 minutes. Post the results you are holding.', at: now() });
     orch.lastUserAt = row.at;
     orch.postsSinceUser = 0;
-    retryAt = 0;
+    if (!transientRetries) retryAt = 0;
     orch.quietAt = state.threads.some(active) ? later(60000) : null;
     return row;
   }
@@ -390,7 +472,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     Object.assign(t, { state: 'stopped', updatedAt: now(), external: false });
     threadWake(t, 'thread_stopped', 'system', 'Thread stopped.');
   }
-  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string }, error: string | null, reason?: TurnResult['reason']) {
+  async function finish(t: Thread, run: { reply?: ThreadReply; startedAt?: string; silent?: boolean }, error: string | null, reason?: TurnResult['reason']) {
     if (runs.get(t.id) !== run) return;
     if (reason === 'quota' && !error) error = 'Quota du fournisseur atteint.';
     let answer = '';
@@ -413,13 +495,15 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       t.state = 'failed';
       if (!retry(t)) threadWake(t, 'thread_failed', 'system', error);
     } else {
-      const base = run.reply ?? t.inFlight?.reply ?? { at: now(), text: answer, outputs: [] };
-      const reply = report ? { ...base, text: `${base.text}\n\n<system-report>\n${report}\n</system-report>` } : base;
-      t.replies.push(reply);
+      const explicit = run.reply ?? t.inFlight?.reply;
+      const silent = !explicit && Boolean(run.silent || t.inFlight?.silent);
+      const base = explicit ?? { at: now(), text: answer, outputs: [] };
+      const reply = report && !silent ? { ...base, text: `${base.text}\n\n<system-report>\n${report}\n</system-report>` } : base;
+      if (!silent) t.replies.push(reply);
       t.inFlight = undefined;
       t.error = null;
       t.state = t.resolved ? 'done' : 'review_ready';
-      threadWake(t, 'thread_reply', 'relay', reply.text);
+      if (!silent) threadWake(t, 'thread_reply', 'relay', reply.text);
       if (t.inbox.length) t.state = 'queued';
     }
     save();
@@ -442,11 +526,12 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const content = t.inFlight.input;
       const options: TurnOptions = {
         provider: t.provider, model: t.model, effort: t.effort, permissionMode: 'bypassPermissions',
-        allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__orchestrateur'), 'mcp__fil'],
-        disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__fil'), 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode',
+        unifiedSession: { caseRoot: t.projectPath, profile: 'fil', sessionKey: t.key },
+        allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__piecebridge'), 'mcp__piecebridge'],
+        disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__piecebridge'), 'AskUserQuestion', 'ExitPlanMode',
           ...(central && t.provider === 'claude' ? fence(t.projectPath) : [])],
       };
-      const result = await deps.runTurn(t.sessionId, orch.userId, content, options);
+      const result = await runTurn('thread', t.sessionId, content, options);
       reason = result.reason;
       error = result.error || (!result.started ? 'Tour non démarré.' : null);
     } catch (cause) { error = String(cause); }
@@ -487,7 +572,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       replies: [], pendingRequests: [], inbox: [], external: false,
     };
     if (central) deps.prepareDossier?.(root, t.projectPath);
-    t.inbox.push(formatThreadKickoff({ thread: t, key: t.key, cited: cited(args.context_message_ids), sharedFolder: store.sharedFolder, projectInstructions, dossier: central ? t.projectPath : undefined }));
+    t.inbox.push(formatThreadKickoff({ thread: t, key: t.key, cited: cited(args.context_message_ids), sharedFolder: store.sharedFolder, projectInstructions, dossier: central ? t.projectPath : undefined, presence: presenceOf(t) }));
     return t;
   }
   function addThread(t: Thread) {
@@ -518,18 +603,34 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     save();
     drain();
   }
-  function buildDeliverable(args: z.output<typeof deliverableInput>) {
-    const previous = args.deliverable_id ? find(state.deliverables, args.deliverable_id, 'Livrable') : undefined;
-    const ref = args.ref ?? previous?.ref ?? refuse(400, 'Référence du livrable requise.');
-    const kind = args.kind ?? previous?.kind ?? 'document';
-    const owner = args.thread_id ?? previous?.threadId;
+  function sameDeliverable(a: DeliverableKey, b: DeliverableKey) {
+    return a.threadId === b.threadId && a.kind === b.kind && a.ref === b.ref;
+  }
+  function upsertDeliverable(list: Deliverable[], row: Deliverable) {
+    const index = list.findIndex(item => item.id === row.id);
+    if (index < 0) list.push(row);
+    else list[index] = row;
+  }
+  function deliverableRow(list: Deliverable[], args: z.output<typeof deliverableInput>, fromReply = false): Deliverable {
+    const byId = args.deliverable_id ? find(list, args.deliverable_id, 'Livrable') : undefined;
+    const kind = args.kind ?? byId?.kind ?? 'document';
+    const ref = deliverableRef(kind, args.ref ?? byId?.ref ?? refuse(400, 'Référence du livrable requise.'));
+    const owner = args.thread_id ?? byId?.threadId ?? null;
+    const target = { threadId: owner, kind, ref };
+    const previous = byId ?? list.find(row => sameDeliverable(row, target));
+    if (previous && list.some(row => row !== previous && sameDeliverable(row, target)) && !list.some(row => row !== previous && sameDeliverable(row, previous))) {
+      refuse(409, 'Cette référence est déjà portée par un autre livrable du fil.');
+    }
     const base = central && owner ? thread(owner).projectPath : root;
     if (kind !== 'artifact' && (path.isAbsolute(ref) || path.relative(base, canonical(path.resolve(base, ref))).split(path.sep)[0] === '..')) refuse(400, 'Chemin relatif au dossier requis.');
-    const row: Deliverable = {
+    const newVersion = previous !== undefined && args.version !== undefined && args.version !== previous.version;
+    const validated = previous?.state === 'valide' && !newVersion;
+    const reviewed = fromReply || newVersion;
+    const deliverableState = args.state ?? (validated ? 'valide' : reviewed ? 'a_relire' : previous?.state ?? 'brouillon');
+    return {
       id: previous?.id ?? id('liv'), ref, kind, title: args.title ?? previous?.title ?? path.basename(ref),
-      threadId: args.thread_id ?? previous?.threadId ?? null, state: args.state ?? previous?.state ?? 'brouillon', updatedAt: now(),
+      threadId: owner ?? null, state: deliverableState, version: args.version ?? previous?.version, updatedAt: now(),
     };
-    return row;
   }
   function applySettings(input: unknown, principal: boolean) {
     const patch = parse(settingsInput, input);
@@ -556,7 +657,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     if (providerChanged && orch.chatSessionId && !orch.running) {
       waitingForQuota = false;
       holdInFlight = false;
-      resetSession();
+      resetSession('provider_change');
       queueMicrotask(() => pump());
     }
     save();
@@ -586,7 +687,10 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const chosen = option === undefined && by === 'orchestrator' ? null : parse(index.max(d.options.length - 1), option);
     Object.assign(d, { chosen, closedBy: by, withdrawn: chosen === null });
     const label = chosen === null ? 'Décision retirée.' : d.options[chosen].label;
-    if (d.owner !== 'orchestrator') send(thread(d.owner.threadId), formatThreadMessage({ from: 'decision', text: label, cited: [] }));
+    if (d.owner !== 'orchestrator') {
+      const t = thread(d.owner.threadId);
+      send(t, formatThreadMessage({ from: 'decision', text: label, cited: [], presence: presenceOf(t) }));
+    }
     if (by === 'user') wake('decision', 'principal', label, { attrs: { decision_id: d.id }, threadId: d.owner === 'orchestrator' ? undefined : d.owner.threadId });
     save();
     return d;
@@ -653,11 +757,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
             if (!canDream(folder)) continue;
             const sessionId = deps.openSession(p, folder, 'Dream', true);
             if (!canDream(folder)) continue;
-            const analyze = await deps.runTurn(sessionId, orch.userId, formatDreamAnalyzer({ state, folder, since, now: deps.now() }), options);
+            const analyze = await runTurn('dream', sessionId, formatDreamAnalyzer({ state, folder, since, now: deps.now() }), options);
             if (!analyze.started || analyze.error) throw new Error(analyze.error || 'Tour non démarré.');
             const analysis = (await deps.lastAnswer(sessionId)).trim();
             if (!canDream(folder)) throw new Error('Accès au dossier retiré avant l’organisation.');
-            const organize = await deps.runTurn(sessionId, orch.userId, formatDreamOrganizer(), options);
+            const organize = await runTurn('dream', sessionId, formatDreamOrganizer(), options);
             if (!organize.started || organize.error) throw new Error(organize.error || 'Tour non démarré.');
             const organization = (await deps.lastAnswer(sessionId)).trim();
             parts.push([`${name} :`, analysis, organization].join('\n'));
@@ -752,17 +856,22 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     state.lookups.push({ id: lookupId, sessionId, question, at: now() });
     const options = { provider: p, model, effort: null, permissionMode: 'plan',
       allowedTools: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
-      disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil', 'mcp__orchestrateur'] };
+      disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__piecebridge'] };
     async function search() {
       let answer: string;
       try {
-        const result = await deps.runTurn(sessionId, orch.userId, question, options);
+        const result = await runTurn('lookup', sessionId, question, options);
         answer = result.error ?? (result.started ? await deps.lastAnswer(sessionId) : 'Recherche non démarrée.');
       } catch (error) { answer = String(error); }
       wake('lookup_result', 'relay', answer, { attrs: { lookup_id: lookupId, question } });
     }
     void search();
     return { lookup_id: lookupId };
+  }
+  function memoryOf(t: Thread) {
+    if (!central) return store.memory;
+    if (!allowed(t.projectPath)) refuse(403, 'Dossier non autorisé.');
+    return openMemory(t.projectPath);
   }
   function threadCall(t: Thread, tool: string, args: Record<string, unknown>) {
     switch (tool) {
@@ -774,10 +883,13 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
           run = runs.get(t.id);
         }
         if (!run) refuse(400, 'Aucun tour en cours pour ce fil.');
-        const deliverables = attached_outputs.filter(output => output.kind !== 'link').map(output =>
-          buildDeliverable({ kind: output.kind === 'file' ? 'document' : 'artifact',
-            ref: output.ref, title: output.title, state: 'a_relire', thread_id: t.id }));
-        state.deliverables.push(...deliverables);
+        const deliverables = state.deliverables.map(row => ({ ...row }));
+        for (const output of attached_outputs) {
+          if (output.kind === 'link') continue;
+          upsertDeliverable(deliverables, deliverableRow(deliverables, { kind: output.kind === 'file' ? 'document' : 'artifact',
+            ref: output.ref, title: output.title, version: output.version, thread_id: t.id }, true));
+        }
+        state.deliverables = deliverables;
         run.reply = { text, at: now(), outputs: attached_outputs };
         if (t.inFlight) t.inFlight.reply = run.reply;
         return { thread_id: t.id };
@@ -786,12 +898,75 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       case 'message_orchestrator':
         threadWake(t, 'thread_message', 'relay', parse(string, args.text));
         return { thread_id: t.id };
+      case 'update_progress_checklist': {
+        const input = parse(z.strictObject({ text: string.max(4000), start_new: z.boolean().optional() }), args);
+        t.checklist = { text: input.text, at: now() };
+        return { thread_id: t.id };
+      }
+      case 'rename_thread': {
+        t.title = parse(z.strictObject({ title: string }), args).title;
+        t.updatedAt = now();
+        return summary(t);
+      }
+      case 'set_thread_resolved': return resolveThread(t.id, parse(z.strictObject({ resolved: z.boolean() }), args).resolved);
+      case 'set_thread_reminder': {
+        const input = parse(z.strictObject({ days: z.number().int().min(0).max(30), thread_id: string.optional() }), args);
+        if (input.thread_id !== undefined && input.thread_id !== t.id) refuse(403, 'Un fil ne programme que son propre rappel.');
+        t.reminderAt = input.days ? later(input.days * 86400000) : null;
+        return { thread_id: t.id, reminder_at: t.reminderAt };
+      }
+      case 'no_reply_needed': {
+        parse(z.strictObject({ reason: z.enum(['nothing_to_add', 'not_for_me', 'asked_to_be_quiet']).optional() }), args);
+        let run = runs.get(t.id);
+        if (!run && t.sessionId && deps.isProcessing(t.sessionId)) {
+          tick();
+          run = runs.get(t.id);
+        }
+        if (!run) refuse(400, 'Aucun tour en cours pour ce fil.');
+        run.silent = true;
+        if (t.inFlight) t.inFlight.silent = true;
+        return { thread_id: t.id };
+      }
+      case 'read_memory': {
+        const input = parse(z.strictObject({ subject: string.optional() }), args);
+        return { ...memoryOf(t).read(input.subject), subjects: memoryOf(t).subjects() };
+      }
+      case 'write_memory': {
+        const input = parse(z.strictObject({ subject: string.optional(), text: z.string(), revision: index }), args);
+        return memoryOf(t).write(input.subject, input.text, input.revision, now());
+      }
       default: return refuse(403, 'Outil interdit pour un fil.');
     }
   }
   function summary(t: Thread) {
     return { thread_id: t.id, title: t.title, folder: t.projectPath, state: t.state, provider: t.provider, model: t.model, effort: t.effort,
-      updated_at: t.updatedAt, resolved: t.resolved, deliverables: state.deliverables.filter(d => d.threadId === t.id) };
+      updated_at: t.updatedAt, reminder_at: t.reminderAt, resolved: t.resolved, deliverables: state.deliverables.filter(d => d.threadId === t.id) };
+  }
+  const scrub = (text: string) => text.replaceAll(orch.key, '[clé]');
+  const bodies = <T extends { text: string }>(rows: T[], full: boolean, clean: (text: string) => string) =>
+    rows.map((row, i) => ({ ...row, ...cutBody(clean(row.text), full && i < FULL_BODIES) }));
+  const messageView = (row: ChatMessage, full: boolean) => ({
+    id: row.id, author: row.author, author_name: row.authorName ?? null, at: row.at, edited_at: row.editedAt ?? null,
+    attachments: row.attachments, decision_ids: row.decisionIds, thread_id: row.threadId ?? null, ...cutBody(scrub(row.text), full),
+  });
+  const messageViews = (rows: ChatMessage[], full: boolean) => rows.map((row, i) => messageView(row, full && i < FULL_BODIES));
+  const waiting = (event: WakeEvent, index: number) => ({
+    id: String(index), type: event.type, trust: event.trust, at: event.at, thread_id: event.threadId ?? null, ...cutBody(scrub(event.text), false),
+  });
+  function pending(kind: typeof PENDING_KINDS[number]): Array<{ id: string }> {
+    switch (kind) {
+      case 'decisions': return state.decisions.filter(d => d.chosen === null && !d.withdrawn).map(d => ({
+        id: d.id, question: d.question, options: d.options.map(option => option.label), recommended: d.recommended,
+        owner: d.owner === 'orchestrator' ? 'orchestrator' : d.owner.threadId,
+      }));
+      case 'authorizations': return state.messages.flatMap((m): Array<{ id: string; thread_id: string | null; tool?: string; folder?: string }> => m.approval?.status === 'pending'
+        ? [{ id: m.id, thread_id: m.approval.threadId, tool: m.approval.toolName }]
+        : m.folderRequest?.status === 'pending' ? [{ id: m.id, thread_id: m.folderRequest.threadId, folder: m.folderRequest.folder }] : []);
+      case 'updates': return orch.heldUpdates.map(waiting);
+      case 'schedules': return state.schedules.filter(s => s.kind === 'once' && !s.lastFiredAt && !s.stoppedAt)
+        .map(s => ({ id: s.id, text: scrub(s.text), at: s.at }));
+      case 'verifications': return (orch.inFlight?.verifyBeforeReplay ? orch.inFlight.events : []).map(waiting);
+    }
   }
   async function orchestratorCall(tool: string, args: Record<string, unknown>, check: () => void) {
     const target = () => thread(args.thread_id);
@@ -831,18 +1006,51 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       case 'start_thread': return startThread(parse(startInput, args), check);
       case 'message_thread': {
         const t = target();
-        send(t, formatThreadMessage({ from: 'orchestrator', text: parse(string, args.text), cited: cited(parse(contexts, args.context_message_ids)) }));
+        send(t, formatThreadMessage({ from: 'orchestrator', text: parse(string, args.text), cited: cited(parse(contexts, args.context_message_ids)), presence: presenceOf(t) }));
         return summary(t);
       }
       case 'read_thread': {
         const t = target();
-        const limit = parse(index.positive().default(20), args.limit);
-        const rows = t.sessionId ? await deps.history(t.sessionId, limit) : [];
-        return { ...summary(t), replies: t.replies.slice(-limit), history: rows.map(row => ({ ...row, text: row.text.replaceAll(t.key, '[clé]') })) };
+        const input = parse(z.object({
+          limit: pageLimit, order: pageOrder, history_cursor: string.optional(), replies_cursor: string.optional(), full_bodies: z.boolean().default(false),
+        }), args);
+        const rows = t.sessionId ? await deps.history(t.sessionId) : [];
+        const history = page(rows, input.limit, input.order, input.history_cursor);
+        const replies = page(t.replies.map((reply, i) => ({ ...reply, id: String(i) })), input.limit, input.order, input.replies_cursor);
+        const clean = (text: string) => scrub(text).replaceAll(t.key, '[clé]');
+        return {
+          ...summary(t),
+          history: { items: bodies(history.items, input.full_bodies, clean), next_cursor: history.next_cursor },
+          replies: { items: bodies(replies.items, input.full_bodies, clean), next_cursor: replies.next_cursor },
+        };
       }
       case 'list_threads': {
-        const filter = parse(z.enum(THREAD_STATES).optional(), args.state);
-        return state.threads.filter(t => !filter || t.state === filter).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(summary);
+        const input = parse(z.object({
+          cursor: string.optional(), limit: threadLimit, since: z.iso.datetime({ offset: true }).optional(), state: z.enum(THREAD_STATES).optional(),
+        }), args);
+        const after = input.cursor === undefined ? null : decodeThreadCursor(input.cursor);
+        const since = input.since === undefined ? -Infinity : Date.parse(input.since);
+        const rows = state.threads
+          .filter(t => (!input.state || t.state === input.state) && Date.parse(t.updatedAt) >= since)
+          .sort((a, b) => (keyBefore(threadKey(b), threadKey(a)) ? -1 : 1));
+        const ahead = after ? rows.filter(t => keyBefore(threadKey(t), after)) : rows;
+        const items = ahead.slice(0, input.limit);
+        return { threads: items.map(summary), total: rows.length, next_cursor: ahead.length > input.limit ? threadCursor(items.at(-1)!) : null };
+      }
+      case 'read_project_chat': {
+        const input = parse(z.object({ cursor: string.optional(), limit: pageLimit, order: pageOrder, full_bodies: z.boolean().default(false) }), args);
+        const result = page(state.messages, input.limit, input.order, input.cursor);
+        return { messages: messageViews(result.items, input.full_bodies), next_cursor: result.next_cursor };
+      }
+      case 'read_messages_by_id': {
+        const input = parse(z.object({ message_ids: z.array(string).min(1).max(8), full_bodies: z.boolean().default(false) }), args);
+        const wanted = new Set(input.message_ids);
+        return { messages: messageViews(state.messages.filter(row => wanted.has(row.id)), input.full_bodies) };
+      }
+      case 'read_pending': {
+        const input = parse(z.object({ kind: z.enum(PENDING_KINDS), cursor: string.optional(), limit: pageLimit }), args);
+        const result = page(pending(input.kind), input.limit, 'oldest_first', input.cursor);
+        return { items: result.items, next_cursor: result.next_cursor };
       }
       case 'rename_thread': {
         const t = target();
@@ -885,8 +1093,8 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       }
       case 'list_routines': return state.schedules.filter(s => s.kind === 'cron' && !s.stoppedAt);
       case 'lookup': return lookup(parse(string, args.question), check);
-      case 'read_memory': return store.memory();
-      case 'update_memory': return store.updateMemory(parse(z.string(), args.text), parse(index, args.revision), now());
+      case 'read_memory': return { ...store.memory.read(args.subject), subjects: store.memory.subjects() };
+      case 'update_memory': return store.memory.write(args.subject, parse(z.string(), args.text), parse(index, args.revision), now());
       case 'get_project_settings': return state.settings;
       case 'update_project_settings': {
         const names: Record<string, keyof Settings> = { orchestrator_provider: 'orchestratorProvider', orchestrator_model: 'orchestratorModel', default_provider: 'defaultProvider', default_models: 'defaultModels', recycle_after: 'recycleAfter' };
@@ -915,13 +1123,14 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         if (!allowed(t.projectPath)) refuse(403, 'Dossier non autorisé.');
         return deps.connectors(t.projectPath);
       }
-      case 'list_project_artifacts': return deps.artifacts(root);
+      case 'list_project_artifacts': {
+        const limit = parse(z.number().int().min(1).max(100).default(25), args.limit);
+        return deps.artifacts(root).slice().sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? '')).slice(0, limit);
+      }
       case 'list_deliverables': return state.deliverables;
       case 'update_deliverable': {
-        const row = buildDeliverable(parse(deliverableInput, args));
-        const previous = state.deliverables.find(d => d.id === row.id);
-        if (previous) Object.assign(previous, row);
-        else state.deliverables.push(row);
+        const row = deliverableRow(state.deliverables, parse(deliverableInput, args));
+        upsertDeliverable(state.deliverables, row);
         return row;
       }
       case 'propose_project_setup': {
@@ -965,7 +1174,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         ...schedule,
         nextRunAt: schedule.stoppedAt ? null : schedule.cron ? parseCron(schedule.cron).next(date, schedule.lastFiredAt) : schedule.lastFiredAt ? null : schedule.at,
       }));
-      return structuredClone({ ...state, schedules, providers, memory: store.memory(), artifacts: deps.artifacts(root), files: store.files(), storage: store.storage(),
+      return structuredClone({ ...state, schedules, providers, memory: store.memory.read(), memorySubjects: store.memory.subjects(), artifacts: deps.artifacts(root), files: store.files(), storage: store.storage(),
         central, dossiers: central ? dossiers().map(folder => ({ path: folder, selected: allowed(folder) })) : [] });
     },
     postUserMessage(text: string, userId: number | null, uploads?: ChatMessage['uploads']) {
@@ -1013,6 +1222,19 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (!tool.startsWith('list_') && !tool.startsWith('read_') && !tool.startsWith('get_')) save();
       if (orch.chatSessionId && ['post_message', 'edit_message', 'post_widget', 'update_widget', 'ask_decision', 'post_thread_card', 'close_decision'].includes(tool)) deps.chatChanged(orch.chatSessionId);
       return structuredClone(result);
+    },
+    verifySessionRole(sessionKey: string, profile: 'fil' | 'coordinateur', caseRoot?: string) {
+      const threadOwner = state.threads.find(t => t.key === sessionKey);
+      if (profile === 'coordinateur') {
+        if (threadOwner) return { ok: false as const, reason: 'role_mismatch' as const };
+        if (orch.key !== sessionKey) return { ok: false as const, reason: 'invalid_session_key' as const };
+        if (!orch.running) return { ok: false as const, reason: 'inactive_session' as const };
+        return { ok: true as const };
+      }
+      if (orch.key === sessionKey) return { ok: false as const, reason: 'role_mismatch' as const };
+      if (!threadOwner) return { ok: false as const, reason: 'invalid_session_key' as const };
+      if (threadOwner.projectPath !== canonical(caseRoot ?? root)) return { ok: false as const, reason: 'wrong_folder' as const };
+      return { ok: true as const };
     },
     chooseDecision: (decisionId: string, option: number) => close(decision(decisionId), option, 'user'),
     widgetAction(messageId: string, actionId: string, text?: string) {
@@ -1071,7 +1293,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       return { path: store.addFile(data.name, Buffer.from(data.content, 'base64')) };
     },
     updateSettings: (patch: unknown) => applySettings(patch, true),
-    updateMemory: (text: string, revision: number) => store.updateMemory(parse(z.string(), text), parse(index, revision), now()),
+    updateMemory: (text: string, revision: number, subject?: unknown) => store.memory.write(subject, parse(z.string(), text), parse(index, revision), now()),
     updateDeliverable(deliverableId: string, status: Deliverable['state']) {
       const row = find(state.deliverables, deliverableId, 'Livrable');
       row.state = parse(z.enum(['brouillon', 'a_relire', 'valide']), status);
@@ -1109,7 +1331,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         waitingForQuota = false;
         holdInFlight = false;
         for (const thread of state.threads) retry(thread);
-        resetSession();
+        resetSession('manual');
         save();
         drain();
         pump();
@@ -1170,6 +1392,13 @@ export function createOrchestratorService(deps: OrchestratorDependencies) {
       timer.unref();
     },
     stop() { clearInterval(timer); timer = undefined; },
+    verifyUnifiedSessionRole(root: string, sessionKey: string, profile: 'fil' | 'coordinateur', caseRoot?: string) {
+      const folder = canonical(root);
+      if (!projects.has(folder) && !existsSync(path.join(folder, '.piecemaker', 'orchestrateur', 'etat.json'))) {
+        return { ok: false as const, reason: 'invalid_session_key' as const };
+      }
+      return project(folder).verifySessionRole(sessionKey, profile, caseRoot);
+    },
     centralRoot,
     isCentral: (root: string) => Boolean(deps.centralRoot) && canonical(root) === centralRoot(),
     central: () => ({ project: centralRoot(), sessionId: project(centralRoot()).sessionId() }),
@@ -1202,7 +1431,7 @@ export function createOrchestratorService(deps: OrchestratorDependencies) {
     react: (root: string, messageId: string, emoji: string, on: boolean) => project(root).react(messageId, emoji, on),
     addFile: (root: string, name: unknown, content: unknown) => project(root).addFile(name, content),
     updateSettings: (root: string, patch: unknown) => project(root).updateSettings(patch),
-    updateMemory: (root: string, text: string, revision: number) => project(root).updateMemory(text, revision),
+    updateMemory: (root: string, text: string, revision: number, subject?: unknown) => project(root).updateMemory(text, revision, subject),
     updateDeliverable: (root: string, id: string, state: Deliverable['state']) => project(root).updateDeliverable(id, state),
     resolveThread: (root: string, threadId: string, resolved: boolean) => project(root).resolveThread(threadId, resolved),
     cancelScheduled: (root: string, kind: unknown, id: unknown) => project(root).cancelScheduled(kind, id),
