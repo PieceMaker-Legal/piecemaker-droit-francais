@@ -1,8 +1,17 @@
 # Documents Word (`.docx`)
 
-Deux chemins indépendants manipulent les `.docx` : l'**assistant** par le skill
-`docx-cli`, l'**avocat** par la visionneuse intégrée. Ils écrivent le même
-fichier sur disque ; chacun voit les modifications de l'autre.
+Le skill `docx-cli` guide l’assistant. Le volet Révision guide l’avocat.
+Les deux utilisent les services de `server/modules/piecemaker-docx/`.
+Les routes HTTP du module se terminent par `.routes.ts`. Le serveur raccorde le terminal, les projets et les artefacts dans `server/piecemaker/`.
+
+| Fonction | Point d’entrée dans le module |
+| --- | --- |
+| Identifier le document et retrouver ses données | `docx-document-location.service.ts` et `docx-document-identity.store.ts` |
+| Préparer et enregistrer une modification | `docx-document.service.ts` et `docx-document-state.service.ts` |
+| Adapter les commandes du terminal | `docx-cli.ts` |
+| Gérer les versions, les révisions et les choix | `docx-review.service.ts` |
+| Lier une note et retrouver ses extraits | `docx-note-citations.service.ts` |
+| Vérifier les sources pour le volet, le workflow, le terminal et le MCP | `docx-sources-check.service.ts` |
 
 ## 1. Côté assistant — skill `docx-cli`
 
@@ -23,7 +32,7 @@ fichier sur disque ; chacun voit les modifications de l'autre.
 - Travaillant entièrement par Bash, il est couvert par `protect-originals.mjs`,
   qui inspecte aussi les commandes shell. Par défaut seuls PDF et images sont
   protégés (`lib/protection.cjs`, `PROTECTED_EXTENSIONS`) : un `.docx` n'est
-  jamais protégé, même s'il figure dans `.piecemaker/protection.json`.
+  pas couvert par ce filtre de lecture. La protection des écritures Word est distincte.
 - Variantes de nom : le proxy rétablit un code (`SAS_N`) sous sa variante
   principale, alors que le nom du fichier peut contenir une autre variante. Si
   un mot de la commande désigne un fichier absent, le hook le masque avec le
@@ -48,7 +57,7 @@ Ouvrir un `.docx` depuis l'arborescence affiche un éditeur Word complet
 | `src/piecemaker/docx/DocxDocumentViewer.tsx` | Éditeur, rechargement externe, enregistrement automatique |
 | `src/piecemaker/docx/index.ts` | `DocxDocumentViewer`, `isDocxDocument` |
 | `src/modules/code-editor/CodeEditor.tsx` | **Seul fichier CloudCLI touché** : import + une ligne de branchement, juste avant le rendu binaire |
-| `server/piecemaker/docx-document.ts` | Version et sauvegarde avec `If-Match` |
+| `server/modules/piecemaker-docx/docx-document.routes.ts` | Version et sauvegarde avec `If-Match` |
 | `server/modules/piecemaker-docx/` | Normalisation OOXML, lecture du mtime et écriture atomique |
 | `server/piecemaker/index.ts` | Montage du routeur |
 
@@ -76,8 +85,8 @@ Fonctionnement :
   sont conservées ; un fichier valide reste identique octet pour octet. Une
   archive illisible est refusée avant toute écriture sur le document existant.
 - Route derrière `authenticateToken` (montage `/api/piecemaker`), limitée aux
-  `.docx`, chemin résolu contre la racine du projet (même contrôle lexical que
-  le file-tree CloudCLI).
+  `.docx`. Le serveur vérifie le chemin réel et refuse les liens qui sortent du projet.
+  Les fichiers externes ouverts explicitement suivent le contrôle distinct de `externalRegularFile`.
 
 ### Volet du document
 
@@ -120,6 +129,8 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
   au lieu d'écraser la marque (une seule marque `comment` par passage). Quitter
   l’onglet Révision annule le brouillon. Les fils résolus apparaissent tout en bas
   dans un accordéon fermé par défaut. On peut les rouvrir.
+  Une proposition suivie et annotée apparaît une seule fois, avec son motif.
+  Le sélecteur Versions ouvre les anciens documents en lecture seule.
   Le Plan affiche les titres en entier. La marge ne s'ouvre plus que pour les révisions ;
   ses cartes et marqueurs de commentaire sont masqués par CSS.
 
@@ -166,8 +177,11 @@ Le fichier Word conserve le commentaire et ses réponses. Le journal des décisi
   (POST local `/api/piecemaker/local/docx-note-citations`, boucle locale
   seulement). Pour une source juridique, `--juridique ID` remplace `--piece <chemin>`.
   Le serveur récupère le texte et vérifie l’extrait avant de créer le lien.
-  Le MCP unifié utilise `features.case.link_note_source` et `features.case.check_docx_sources`.
-  Les classeurs XLSX restent consultables sans commande de liaison dédiée.
+  Pour les classeurs, `--feuille` et `--cellule` désignent une cellule. Pour le droit, `--date` demande un contrôle de vigueur.
+  Le MCP unifié expose `features.case.link_note_source`, `features.case.link_note_sources` et `features.case.check_docx_sources`.
+  La commande `pm docx notes` valide jusqu’à 100 liaisons avant de remplacer le registre.
+  La commande `pm docx sources --compact` renvoie les totaux et les anomalies avec type et rang.
+  Le [guide de commandes](../server/piecemaker/vendor/skills/docx-cli/references/commands.md#link-notes) donne les arguments et les exemples.
 - Une note sans source garde le comportement natif d’Eigenpal. Le sélecteur
   permet de choisir entre plusieurs sources. Fermer le volet rend le focus à
   l’acte.
@@ -218,32 +232,22 @@ et la session créée est rattachée à la question au sondage suivant.
   Elle signale aussi que `docx edit` sur un intervalle vide n'est jamais suivi
   (docx 0.28.0, même avec `--track`) : l'assistant remplace le mot voisin.
 
-## 3. Défauts connus (audit du 2026-09-26)
+## 3. Enregistrement et reprise
 
-1. **Écriture sans garde sur les pièces originales.** L'enregistrement
-   automatique s'applique à tout `.docx` du projet, y compris une pièce reçue
-   ou un fichier listé dans `protection.json`. Une frappe accidentelle modifie
-   l'original sans confirmation. Piste : lecture seule par défaut, bouton
-   « Modifier », refus côté route des fichiers protégés.
-2. **Perte de frappe sur modification externe.** Si le fichier change sur
-   disque pendant la fenêtre de 800 ms, le rechargement annule le minuteur :
-   la dernière saisie est perdue, sans avertissement.
-3. **Contrôle de chemin lexical uniquement.** Pas de `realpath` : un lien
-   symbolique dans le projet pointant hors du projet serait suivi (même
-   faiblesse que le file-tree CloudCLI).
-4. **Enregistrements concurrents non sérialisés — corrigé dans l’éditeur intégré.**
-   Une file d’attente sérialise désormais `save()` et le `PUT` correspondant.
-   Les écritures par d’autres programmes restent indépendantes.
-5. **Projet absent.** Sans `projectId`, `load()` ne fait rien et l'écran reste
-   sur « Chargement… ».
-6. **Chaînes en dur.** « Fermer » et « Chargement… » ne passent pas par
-   l'i18n.
-7. **Sondage permanent.** Une requête par seconde tant qu'un `.docx` est
-   ouvert.
-8. **Lint.** `react(set-state-in-effect)` sur l'effet de chargement (faux
-   positif : l'état est posé après un `await`).
-9. **Exception à la règle upstream.** Les 3 lignes de `CodeEditor.tsx` ne sont
-   ni de la marque ni de l'isolation ; c'est le seul point d'entrée possible
-   pour remplacer le rendu binaire.
-10. **Non testé en conditions réelles** lors de la récupération (serveur de dev
-    arrêté) : typecheck et lint seulement.
+Le dossier `.piecemaker/word/<UUID>/` contient `review.json`, `sources.json` et les versions antérieures.
+La version active reste le fichier ouvert. Le catalogue `documents.json` associe son UUID au volume, au numéro de fichier et à sa date de création.
+Un renommage sur le même volume conserve cette identité. Une copie reçoit un autre UUID.
+Un programme externe qui remplace le fichier peut aussi changer cette identité.
+Une réécriture externe sur place peut au contraire conserver cette identité. Le contrôle des notes vérifie aussi leur empreinte.
+
+La migration copie les anciens registres sans les supprimer. Si une revue existe, son empreinte doit correspondre au document.
+Pour un ancien registre de sources seul, le chemin doit correspondre et le fichier doit être antérieur au registre.
+En cas de doute, les anciens fichiers restent disponibles à leur emplacement initial.
+
+Le serveur exige `If-Match` pour modifier un document existant.
+En cas de conflit, l’éditeur conserve la saisie et propose de recharger ou de confirmer le remplacement.
+Le journal `transactions/` permet de terminer l’installation des métadonnées après interruption si le nouveau fichier est toujours en place.
+
+Dans les répertoires nommés « Pièces », « Pièces originales » ou « Originaux », le volet commence en lecture seule.
+L’avocat peut autoriser explicitement la modification. L’adaptateur du terminal exige une copie de travail.
+Cette convention de noms ne reconnaît pas toutes les pièces reçues. Elle ne bloque pas les programmes externes.

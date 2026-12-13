@@ -44,16 +44,16 @@ export function caseFiles(root) {
     .map(({ file, stat }) => `- ${file} (${Math.ceil(stat.size / 1024)} KiB, ${stat.mtime.toISOString().slice(0, 10)})`);
 }
 
-function featureText(name, root) {
+function featureText(name, root, includeFiles = true) {
   const feature = readFeature(name);
-  const files = name === 'projects' ? caseFiles(root) : [];
+  const files = name === 'projects' && includeFiles ? caseFiles(root) : [];
   return [
     `# Feature ${feature.name} — ${feature.title}`,
     feature.description,
     ...(feature.commands.length ? ['\n## Commands (Feature run name=' + feature.name + ' command=<name> args={...})\n', ...feature.commands.map((command) => `- ${command.name}(${command.parameters.join(', ')}): ${command.role} [pm ${command.pm}]`)] : []),
     '\n## Read first\n',
     ...feature.skills.flatMap((skill) => (skill.references.length ? skill.references : [`${skill.name}/SKILL.md`]).map((reference) => `- Feature read ${feature.name} path=${reference}`)),
-    ...(name === 'projects' ? ['\n## Files of the case (Feature open projects file=<path>)\n', ...(files.length ? files.slice(0, FILE_LINES) : ['(none)']), ...(files.length > FILE_LINES ? [`… ${files.length - FILE_LINES} more file(s).`] : [])] : []),
+    ...(name === 'projects' && includeFiles ? ['\n## Files of the case (Feature open projects file=<path>)\n', ...(files.length ? files.slice(0, FILE_LINES) : ['(none)']), ...(files.length > FILE_LINES ? [`… ${files.length - FILE_LINES} more file(s).`] : [])] : []),
   ].join('\n');
 }
 
@@ -71,7 +71,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
         const check = await pm(caseArgs(['check']), root);
         const lines = String(check.stdout || check.stderr).trim().split('\n');
         return text([
-          featureText(feature, root),
+          featureText(feature, root, false),
           `\n## Case state (pm check)\n`,
           ...lines.slice(0, CHECK_LINES), ...(lines.length > CHECK_LINES ? [`… ${lines.length - CHECK_LINES} more line(s): Feature run case check_case.`] : []),
           ...(readFeature(feature).start.length ? [`\n## First calls\n`, ...readFeature(feature).start.map((call, index) => `${index + 1}. ${call}`)] : []),

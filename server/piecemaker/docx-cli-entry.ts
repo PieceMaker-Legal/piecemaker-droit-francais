@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { docxFileArgument, runDocxCli } from './docx-cli.js';
+import { docxTarget, runDocxCli } from '../modules/piecemaker-docx/index.js';
 
 const args = process.argv.slice(2);
 const require = createRequire(import.meta.url);
@@ -18,8 +18,8 @@ const binary = candidates.find((candidate) => {
 });
 try {
   if (!binary) throw new Error('Binaire docx introuvable. Exécutez le bootstrap du skill docx-cli.');
-  const index = docxFileArgument(args);
-  const project = index < 0 ? null : locateProjectCase(path.resolve(args[index]))?.caseRoot ?? null;
+  const target = docxTarget(args);
+  const project = target ? locateProjectCase(path.resolve(target))?.caseRoot ?? null : null;
   const result = await runDocxCli(args, binary, project);
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);

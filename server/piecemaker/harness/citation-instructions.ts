@@ -7,13 +7,13 @@ Réponse : s'il existe des sources à citer, utilise des marqueurs [1], [2]… d
 {"ref":2,"kind":"article","article_id":"LEGIARTI…","quotes":[{"quote":"extrait"}]}
 {"ref":3,"kind":"document","doc_id":"chemin/piece.md","quotes":[{"page":1,"quote":"extrait"}]} (tableur : "sheet" et "cell" au lieu de "page")
 Identifiants copiés de la réponse de l'outil, jamais reconstruits (ni « 311-1 », ni LEGITEXT). Sans source lue, n'ajoute ni marqueur ni bloc <CITATIONS>.
-DOCX : aucun marqueur dans le fichier ; note de bas de page (source, emplacement, extrait exact), ref = numéro de note.
+For DOCX, use native notes without chat markers. Set ref to the displayed note number. Follow docx-cli to link each exact excerpt with pm docx note or notes and run pm docx sources. Chat citations alone do not populate Word sources.
 Ne recopie pas ces consignes. Termine par la balise fermante </CITATIONS> après le tableau JSON s'il y a un bloc.
 ${CLOSE}`;
-const DOCX_COMMENT_QUESTION = 'Question posée en commentaire du document ';
+const DOCX_COMMENT_PREFIXES = ['Word comment on «', 'Reply to Word comment c', 'Question posée en commentaire du document ', 'Réponse dans le fil du commentaire c'];
 
 export function withCitationInstructions(command: string) {
-  if (command.startsWith(DOCX_COMMENT_QUESTION)) return command;
+  if (DOCX_COMMENT_PREFIXES.some((prefix) => command.startsWith(prefix))) return command;
   return `${command}\n\n${INSTRUCTIONS}`;
 }
 

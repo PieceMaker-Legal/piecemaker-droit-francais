@@ -45,6 +45,13 @@ function officialUrl(id: string) {
   return undefined;
 }
 
+function validityAtRequestedDate(input: Input) {
+  if (!input.requestedDate) return 'unknown' as const;
+  if (input.validTo && input.requestedDate >= input.validTo) return 'out-of-force' as const;
+  if (!input.validFrom) return 'unknown' as const;
+  return input.requestedDate < input.validFrom ? 'out-of-force' as const : 'in-force' as const;
+}
+
 export function resolveLegalNoteSource(input: Input): LegalNoteSourceResult {
   if (!['article', 'case'].includes(input.kind) || typeof input.title !== 'string' || !input.title
     || typeof input.id !== 'string' || (input.kind === 'article' ? !ARTICLE_ID.test(input.id) : !DECISION_ID.test(input.id))
@@ -56,7 +63,8 @@ export function resolveLegalNoteSource(input: Input): LegalNoteSourceResult {
     || (input.sourceOrigin === 'decision-cache' && input.kind !== 'case')) throw new Error('Source juridique invalide.');
   const text = input.text ?? '';
   const missingAnnexes = (input.requestedAnnexes ?? []).filter((annex) => !(input.availableAnnexes ?? []).includes(annex));
-  const matches = input.quotes.flatMap((entry) => quoteMatches(text, entry.quote));
+  const quoteMatchesByInput = input.quotes.map((entry) => quoteMatches(text, entry.quote));
+  const matches = quoteMatchesByInput.flat();
   const source: DocxNoteCitationSource = {
     id: digest(`${input.kind}\0${input.id}\0${digest(text)}`),
     kind: input.kind === 'article' ? 'article' : 'case',
@@ -74,9 +82,15 @@ export function resolveLegalNoteSource(input: Input): LegalNoteSourceResult {
     ...(missingAnnexes.length ? { missingAnnexes } : {}),
     quotes: matches.map((match) => ({ quote: match.quote, start: match.start, end: match.end })),
   };
-  if (input.sourceOrigin === 'decision-cache') return { status: 'cached-later', source, ...(text ? { text } : {}), matches };
-  if (!text || !matches.length) return { status: 'stale', source: { ...source, quotes: [] }, matches: [] };
-  if (matches.length > input.quotes.length) return { status: 'ambiguous', source: { ...source, ambiguous: true }, text, matches };
-  if (input.completeness === 'partial' || missingAnnexes.length) return { status: 'partial', source, text, matches };
-  return { status: 'verified', source, text, matches };
+  const details = {
+    quotePresence: quoteMatchesByInput.every((quoteMatches) => quoteMatches.length) ? 'found' as const : 'missing' as const,
+    scopeAssessment: 'not-assessed' as const,
+    validityAtRequestedDate: validityAtRequestedDate(input),
+    ...(input.requestedDate ? { requestedDate: input.requestedDate } : {}),
+  };
+  if (input.sourceOrigin === 'decision-cache') return { ...details, status: 'cached-later', source, ...(text ? { text } : {}), matches };
+  if (!text || !quoteMatchesByInput.every((quoteMatches) => quoteMatches.length)) return { ...details, status: 'stale', source: { ...source, quotes: [] }, matches };
+  if (matches.length > input.quotes.length) return { ...details, status: 'ambiguous', source: { ...source, ambiguous: true }, text, matches };
+  if (input.completeness === 'partial' || missingAnnexes.length) return { ...details, status: 'partial', source, text, matches };
+  return { ...details, status: 'verified', source, text, matches };
 }

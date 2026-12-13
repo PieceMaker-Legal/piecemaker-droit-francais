@@ -17,7 +17,7 @@ export type OperationInputSchema = Tool['inputSchema'];
 type RelayToolContract = [description: string, fields: Record<string, z.ZodType>];
 type CompositeToolContract = { description: string; inputSchema: Record<string, z.ZodType> };
 type LegalToolContract = { description: string; inputSchema: Record<string, unknown> };
-type FeatureCatalogueEntry = { nom: string; commandes: readonly { nom: string; role?: string }[] };
+type FeatureCatalogueEntry = { nom: string; keywords?: string; commandes: readonly { nom: string; role?: string; keywords?: string }[] };
 
 export type DiscoveryEntry = {
   id: string;
@@ -51,8 +51,11 @@ const VERSION_MISMATCH_MESSAGE = 'Curseur d’une autre version du catalogue : r
 
 const featureCatalogue = herisson.catalogue as unknown as readonly FeatureCatalogueEntry[];
 const featureCommandRoles = new Map<string, string>();
+const keywords = new Map<string, string>();
 for (const feature of featureCatalogue) {
+  if (feature.nom === 'projects' && feature.keywords) keywords.set('features.Feature.read', feature.keywords);
   for (const command of feature.commandes) {
+    if (command.keywords) keywords.set(`features.${feature.nom}.${command.nom}`, command.keywords);
     if (command.role) featureCommandRoles.set(`features.${feature.nom}.${command.nom}`, command.role);
   }
 }
@@ -67,7 +70,7 @@ function catalogueFingerprint(text: string): string {
 }
 
 export const discoveryCatalogueVersion = catalogueFingerprint(
-  catalogue.map((operation) => `${operation.id}\u0000${operation.classification}`).sort().join('\u0001'),
+  catalogue.map((operation) => `${operation.id}\u0000${operation.classification}\u0000${keywords.get(operation.id) ?? ''}`).sort().join('\u0001'),
 );
 
 function normalizeText(text: string): string {
@@ -82,6 +85,7 @@ function zodInputSchema(shape: Record<string, z.ZodType>): OperationInputSchema 
 
 function compositeShape(operation: Operation): Record<string, z.ZodType> {
   const shape = (operation.contract as CompositeToolContract).inputSchema;
+  if (operation.origin.action === 'run' && shape.args instanceof z.ZodObject) return shape.args.shape;
   const fixed = new Set(['action']);
   if (typeof operation.origin.fixedParameters.feature === 'string') fixed.add('name');
   if (typeof operation.origin.fixedParameters.command === 'string') fixed.add('command');
@@ -89,6 +93,7 @@ function compositeShape(operation: Operation): Record<string, z.ZodType> {
 }
 
 export function operationDescription(operation: Operation): string {
+  if (operation.id === 'features.Feature.read') return 'Read a feature or a skill reference. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".';
   if (operation.origin.server === 'legifrance') return (operation.contract as LegalToolContract).description;
   if (operation.origin.server === 'fil' || operation.origin.server === 'orchestrateur') {
     return (operation.contract as RelayToolContract)[0];
@@ -166,8 +171,9 @@ export function searchOperations(profile: ExecutionProfile, request: unknown): D
   for (const operation of getProfileOperations(profile)) {
     const normalizedId = normalizeText(operation.id);
     const description = operationDescription(operation);
-    const haystack = normalizeText(`${operation.id} ${description}`);
-    let score = 0;
+    const terms = normalizeText(keywords.get(operation.id) ?? '');
+    const haystack = normalizeText(`${operation.id} ${description} ${terms}`);
+    let score = terms.split(' ').includes(tokens.join(' ')) ? 2 : 0;
     let matched = true;
     for (const token of tokens) {
       if (!haystack.includes(token)) {

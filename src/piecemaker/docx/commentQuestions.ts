@@ -97,13 +97,13 @@ export function buildQuestionPrompt({ documentName, filePath, commentId, passage
   const hasContext = paragraphs.trim() && paragraphs.trim() !== passage.trim();
   return [
     thread.length > 0
-      ? `Réponse dans le fil du commentaire c${commentId} du document « ${documentName} » (${filePath}).`
-      : `Question posée en commentaire du document « ${documentName} » (${filePath}), commentaire c${commentId}.`,
-    ...(passage.trim() ? [`Passage commenté :\n${quote(passage)}`] : []),
-    ...(hasContext ? [`Paragraphe du passage :\n${quote(paragraphs)}`] : []),
-    ...(thread.length > 0 ? [`Fil du commentaire :\n${thread.map(({ author, text }) => quote(`${author} : ${text}`)).join('\n>\n')}`] : []),
+      ? `Reply to Word comment c${commentId} in « ${documentName} » (${filePath}).`
+      : `Word comment on « ${documentName} » (${filePath}), comment c${commentId}.`,
+    ...(passage.trim() ? [`Annotated passage\n${quote(passage)}`] : []),
+    ...(hasContext ? [`Surrounding paragraph\n${quote(paragraphs)}`] : []),
+    ...(thread.length > 0 ? [`Comment thread\n${thread.map(({ author, text }) => quote(`${author} : ${text}`)).join('\n>\n')}`] : []),
     question.trim(),
-    `Réponds directement dans le fil, sans modifier le fichier. Si tu proposes ou affines une modification, termine par le titre Propositions sur sa propre ligne, puis une ligne « - texte de remplacement » par option. Chaque option remplace exactement le passage commenté, sans guillemets ajoutés, explication ni balisage. Place les explications avant la liste. Une simple question sans modification ne demande aucune liste.`,
+    `Reply directly in the thread in the user's language. Do not edit the document. If you propose or refine an edit, end with the exact heading Propositions on its own line, then add one line "- replacement text" per option. Each option must replace the exact commented passage. Do not add quotation marks, explanations, or markup to an option. Put any explanation before the list. Do not add a list when the question does not ask for an edit.`,
   ].join('\n\n');
 }
 

@@ -9,8 +9,7 @@ import express from 'express';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
 
-import { DocxDocumentConflictError, readDocxReview, readDocxSnapshot, runDocxReview } from '@/modules/piecemaker-docx/index.js';
-import { createDocxReviewRouter } from '@/piecemaker/docx-review.js';
+import { createDocxReviewRouter, DocxDocumentConflictError, readDocxReview, readDocxSnapshot, runDocxReview } from '@/modules/piecemaker-docx/index.js';
 
 async function fixture(context: { after(fn: () => Promise<unknown>): void }) {
   const project = await mkdtemp(path.join(os.tmpdir(), 'mike-docx-'));

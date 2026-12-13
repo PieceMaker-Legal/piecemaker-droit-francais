@@ -1,34 +1,18 @@
 ---
 name: workflows
-description: "Créer, modifier, tester ou retirer un workflow de l'onglet Workflows des documents Word (vérification, intégration, comparaison lancée d'un clic sur un .docx). À charger dès que l'avocat veut créer ou changer un workflow, ou automatiser une tâche répétée sur ses documents Word."
+description: "Create, update, test or remove a reusable Word workflow in the Workflows tab. Use this skill to automate a repeated task on a DOCX."
 ---
 
-# Créer un workflow
+# Word workflows
 
-Un workflow est un bouton de l'onglet **Workflows**, à droite de chaque document Word. Il sert pour tous les dossiers et tous les modèles. Il se définit par :
+Each workflow creates a button in the Word panel. All cases share the same workflows. Keep case data out of their definitions. Use French button labels and English agent instructions. Request an answer in the user's language.
 
-- `id` : minuscules, chiffres, tirets (`verifier-entites`) ;
-- `nom` : libellé du bouton, court, verbe d'action (« Vérifier les entités ») ;
-- `ancre` (facultative) : texte du docx que vise le workflow (`[DEMANDEUR]`) ;
-- `commande` (facultative) : commande `pm`, sans le `pm` (`docx sources {document}`) ;
-- `prompt` : consigne donnée à l'IA.
+1. Identify the expected result and the target passage. Ask only for missing information.
+2. Run `pm workflows lister`. Reuse an existing workflow where possible. Override a built-in ID only on explicit request.
+3. Choose an existing command from `pm --help` for deterministic work. Omit the `pm` prefix in `commande`. For the full source list, use `docx sources {document}`. The panel displays each item in `elements` using `statut` (vert, jaune or rouge), `titre`, `explication` and the clickable text `cible`.
+4. Write a self-contained prompt with the goal, document, optional anchor, command, failure handling and decisions that require the lawyer. When no command applies, omit `commande` and explain that the workflow uses chat.
+5. Save with `pm workflows ecrire --json '{"id":"verifier-entites","nom":"Vérifier les entités","ancre":"[DEMANDEUR]","prompt":"Check the names near {ancre} in {document}. Report uncertainties in French."}'`. Use lowercase letters, digits and hyphens in the ID.
+6. Run `pm workflows tester <id> <document.docx>`. Correct any command failure and test again. Report where to find the button.
+7. For removal, use `pm workflows retirer <id>`. Never edit `workflows.json` directly.
 
-`{document}` et `{ancre}` sont remplacés dans la commande et dans le prompt.
-
-Au clic, la commande passe d'abord. Si elle échoue, ou s'il n'y en a pas, le prompt part avec l'erreur dans l'onglet Chat du volet, et l'IA termine le travail.
-
-## Déroulé
-
-1. **Comprendre.** Fais décrire à l'avocat, en quelques questions courtes, ce que le workflow doit produire et sur quel texte du document il agit. Ne lui demande ni JSON ni commande.
-2. **Éviter un doublon.** `pm workflows lister`. Si un workflow proche existe, propose de le modifier (même `id`).
-3. **Code statique d'abord.** Cherche dans `pm --help` la commande qui fait le travail, ou sa partie mécanique. Une commande de vérification imprime `{"elements": [{"statut": "vert|jaune|rouge", "titre", "explication", "cible"}]}` : l'onglet affiche la liste en couleur et centre le document sur `cible` au clic. Si aucune commande ne convient, pas de `commande` : dis-le à l'avocat, le workflow reposera sur le prompt.
-4. **Écrire le prompt.** Il se suffit à lui-même : but, document `{document}`, ancre `{ancre}`, commande à relancer, quoi faire si elle échoue, ce qui demande la validation de l'avocat dans le chat (par exemple deux entités qui pourraient correspondre), forme du résultat.
-5. **Enregistrer.** `pm workflows ecrire --json '{"id": "…", "nom": "…", "ancre": "…", "commande": "…", "prompt": "…"}'`.
-6. **Tester.** `pm workflows tester <id> <document.docx>` sur le document ouvert. Corrige et réenregistre tant que la commande échoue.
-7. **Conclure** en une ligne : le bouton est dans l'onglet Workflows.
-
-## Règles
-
-- N'écris jamais `workflows.json` toi-même : `pm workflows ecrire` et `pm workflows retirer` seulement.
-- Un workflow personnel de même `id` qu'un intégré le remplace : ne le fais que si l'avocat le demande.
-- Pas de données d'un dossier dans un workflow : il sert pour tous les dossiers.
+The panel expands `{document}` and `{ancre}` in both fields. It runs the command first. If the command fails, chat receives the prompt and the error. A prompt-only workflow starts chat directly.

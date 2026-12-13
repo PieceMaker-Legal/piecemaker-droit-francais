@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { DocxDocumentConflictError, readDocxReview, readDocxSnapshot, runDirectDocxReview, runDocxReview } from '@/modules/piecemaker-docx/index.js';
-import { runDocxCli } from '@/piecemaker/docx-cli.js';
+import { DocxDocumentConflictError, readDocxReview, readDocxSnapshot, runDirectDocxReview, runDocxReview, runDocxCli } from '@/modules/piecemaker-docx/index.js';
 import { installDocxCommand } from '@/piecemaker/docx-command.js';
 
 const binary = execFileSync('/bin/sh', ['-c', 'command -v docx'], { encoding: 'utf8' }).trim();
@@ -87,4 +86,54 @@ test('une écriture concurrente est conservée et empêche la publication du fic
   const text = execFileSync(binary, ['read', file], { encoding: 'utf8' });
   assert.match(text, /90 jours\. Plafond de 800 euros/);
   assert.equal((await readDocxReview(project, file)).versions.length, 0);
+});
+
+test('les décisions natives et les hyperliens suivent la revue, les lectures restent sans effet', async (context) => {
+  const { project, file } = await fixture(context);
+  const run = async (...args: string[]) => assert.equal((await runDocxCli(args, binary, project)).code, 0);
+  await run('replace', file, '90', '30', '--track');
+  await run('replace', file, '100', '200', '--track');
+  await run('track-changes', 'apply', file, '--accept', 'rev0', '--reject', 'rev1');
+  const review = await readDocxReview(project, file);
+  assert.deepEqual(review.annotations.map((entry) => entry.status), ['accepted', 'rejected']);
+  await run('hyperlinks', 'add', file, '--at', 'p0:0-8', '--url', 'https://example.org');
+  await run('comments', 'list', file);
+  assert.equal((await readDocxReview(project, file)).versions.length, 5);
+  assert.match(execFileSync(binary, ['read', file], { encoding: 'utf8' }), /30 jours\. Plafond de 100 euros/);
+});
+
+test('la création du cabinet publie une seule version complète et ne remplace jamais un fichier existant', async (context) => {
+  const { project } = await fixture(context);
+  const runtime = path.join(project, 'runtime');
+  const env = { ...process.env, PIECEMAKER_HOME: runtime, PIECEMAKER_STYLE_DOCX: path.join(project, 'style') };
+  installDocxCommand(runtime, process.cwd(), env);
+  await writeFile(path.join(runtime, 'projects.json'), JSON.stringify({ sources: { test: [project] } }));
+  const file = path.join(project, 'projet.docx');
+  const draft = path.join(project, 'texte.md');
+  await writeFile(draft, 'Projet fictif du cabinet.');
+  const create = () => execFileSync('python3', [path.resolve('server/piecemaker/vendor/piecemaker-plugin/skills/style-redaction-cabinet/scripts/style-docx.py'), 'creer', file, '--markdown-file', draft], { env, cwd: project, stdio: 'pipe' });
+  create();
+  const review = await readDocxReview(project, file);
+  assert.equal(review.versions.length, 1);
+  assert.match(execFileSync(binary, ['read', file], { encoding: 'utf8' }), /Projet fictif du cabinet/);
+  const initial = await readDocxSnapshot(project, file, review.current_version_id!);
+  assert.throws(create);
+  assert.deepEqual(initial, await readFile(file));
+});
+
+test('les pièces reçues restent intactes et une copie de travail démarre avec son propre historique', async (context) => {
+  const { project, file, source } = await fixture(context);
+  const originals = path.join(project, 'Pièces originales');
+  await mkdir(originals);
+  const original = path.join(originals, 'exemple.docx');
+  await rename(file, original);
+  const edit = ['replace', original, '90', '30'];
+  await assert.rejects(runDocxCli(edit, binary, project), /copie de travail/);
+  await assert.rejects(runDocxReview(project, original, { action: 'edit', edits: [] }), /copie de travail/);
+  assert.equal((await runDocxCli([...edit, '--output', file], binary, project)).code, 0);
+  assert.deepEqual(await readFile(original), source);
+  assert.equal((await readDocxReview(project, file)).versions.length, 1);
+  assert.match(execFileSync(binary, ['read', file], { encoding: 'utf8' }), /30 jours/);
+  await assert.rejects(runDocxCli(['replace', file, '30', '10', '-o', original], binary, project), /copie de travail/);
+  assert.deepEqual(await readFile(original), source);
 });

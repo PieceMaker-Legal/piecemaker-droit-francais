@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 
-import type { DocxNoteCitationOverview, DocxNoteCitationSource } from '../../../shared/piecemaker/docx-note-citations.js';
+import type { DocxNoteSourcesCompact, DocxNoteCitationOverview, DocxNoteCitationSource } from '../../../shared/piecemaker/docx-note-citations.js';
 import type { WorkflowElement, WorkflowStatut } from '../../../shared/piecemaker/workflows.js';
 
 import { citationOf, DocxNoteCitationError, loadArchive, location, noteFingerprints, parseXml, readRecord, recordedSource, resolveRecordedSource } from './docx-note-citations.service.js';
@@ -53,6 +53,12 @@ async function verifierNote(project: string, relativeFile: string, record: Await
   const lectures = await Promise.all(citation.sources.map(async (source) => {
     const resultat = await resolveRecordedSource(project, recordedSource(record, type, fingerprint, source.id, id));
     const lecture = LECTURE[resultat.kind === 'unavailable' ? 'unavailable' : resultat.result.status] ?? LECTURE.unavailable;
+    if (resultat.kind === 'legal' && resultat.result.requestedDate && lecture.statut !== 'rouge') {
+      const validity = resultat.result.validityAtRequestedDate;
+      const date = resultat.result.requestedDate;
+      if (validity === 'out-of-force') return { statut: 'rouge' as const, texte: `${source.title ?? source.reference} hors vigueur au ${date}.` };
+      if (validity === 'unknown') return { statut: 'jaune' as const, texte: `Vigueur de ${source.title ?? source.reference} inconnue au ${date}.` };
+    }
     const statut = citation.status === 'ambiguous' && lecture.statut === 'vert' ? 'jaune' : lecture.statut;
     return { statut, texte: `${source.title ?? source.reference} : ${resultat.kind === 'unavailable' ? resultat.message : lecture.raison}` };
   }));
@@ -91,13 +97,22 @@ async function sourceOverview(project: string, filename: string) {
 export async function readDocxNoteCitationOverview(project: string, filename: string): Promise<DocxNoteCitationOverview> {
   const notes = await sourceOverview(project, filename);
   return {
-    notes: notes.map(({ type, id, number, cible, statut, sources }) => ({
-      type, id, number, excerpt: cible ?? '', status: statut,
-      sources: sources.map((source) => ({ ...source, quotes: source.quotes.slice(0, 1) })),
+    notes: notes.map(({ type, id, number, cible, statut, sources, explication }) => ({
+      type, id, number, excerpt: cible ?? '', status: statut, explanation: explication,
+      sources,
     })),
   };
 }
 
 export async function checkDocxSources(project: string, filename: string): Promise<WorkflowElement[]> {
   return (await sourceOverview(project, filename)).map(({ type: _type, id: _id, number: _number, sources: _sources, ...element }) => element);
+}
+
+export async function summarizeDocxSources(project: string, filename: string): Promise<DocxNoteSourcesCompact> {
+  const summary: DocxNoteSourcesCompact = { counts: { vert: 0, jaune: 0, rouge: 0 }, anomalies: [] };
+  for (const { type, number, titre, statut, explication, cible } of await sourceOverview(project, filename)) {
+    summary.counts[statut] += 1;
+    if (statut !== 'vert') summary.anomalies.push({ type, number, titre, statut, explication, cible });
+  }
+  return summary;
 }

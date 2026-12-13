@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
 import JSZip from 'jszip';
 
-import { DocxDocumentConflictError, readDocxDocumentVersion } from '@/modules/piecemaker-docx/index.js';
+import { DocxDocumentConflictError, locateDocxDocument, readDocxDocumentVersion } from '@/modules/piecemaker-docx/index.js';
 
 import { resolveTrackedChange } from '../mike/docxTrackedChanges.js';
 import { readDocxReview, readDocxSnapshot, runDocxReview, saveDocxViewerDocument } from '../docx-review.service.js';
@@ -21,8 +21,7 @@ test('les choix de commentaires gardent les séries et les sélections après r�
   await writeFile(file, source);
   const initialVersion = await readDocxDocumentVersion(file);
   await saveDocxViewerDocument(project, 'document.docx', source, initialVersion);
-  const historyDirectory = path.join(project, '.piecemaker', 'word', (await readdir(path.join(project, '.piecemaker', 'word')))[0]);
-  await assert.rejects(readFile(path.join(historyDirectory, 'review.json')), { code: 'ENOENT' });
+  await assert.rejects(readFile((await locateDocxDocument(project, file)).metadata), { code: 'ENOENT' });
   const proposal = await runDocxReview(project, 'document.docx', { action: 'edit', edits: [
     { find: 'source', replace: 'edited', context_before: 'Texte ', context_after: '.' },
   ] });

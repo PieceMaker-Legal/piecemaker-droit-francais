@@ -10,6 +10,7 @@ import type { Router } from 'express';
 import { getConnection, initializeDatabase, projectsDb, sessionsDb, userPreferencesDb } from '@/modules/database/index.js';
 import { desktopAuthRoutes } from '@/modules/desktop-auth/index.js';
 import { createNotificationEvent, notifyUserIfEnabled } from '@/modules/notifications/index.js';
+import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter, createDocxReviewRouter } from '@/modules/piecemaker-docx/index.js';
 import { createOrchestratorLocalRouter, createOrchestratorRouter, createOrchestratorService, wakeDisplay, type RunnableProvider } from '@/modules/piecemaker-orchestrateur/index.js';
 import { broadcastSessionUpserted, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import { createBoardRouter, createBoardService, createEtapesRouter, createEtapesService, createSuiviLocalRouter, createSuiviRouter, createSuiviService, createTachesService } from '@/modules/piecemaker-suivi/index.js';
@@ -55,9 +56,7 @@ import { catalaScriptPath, createCatalaCitationCheck, createCatalaRouter, create
 import { createSessionDossierRouter } from './session-dossier/session-dossier-routes.js';
 import { createBodaccSearchRouter } from './bodacc-search.js';
 import { createDocxDocumentRouter } from './docx-document.js';
-import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter } from './docx-note-citations.js';
 import { createWorkflowsLocalRouter, createWorkflowsRouter } from './workflows.js';
-import { createDocxReviewRouter } from './docx-review.js';
 import { createArtifactFrameRouter, createArtifactsRouter } from './artifacts.js';
 import { openArtifacts } from './vendor/mcp/artifacts/artifacts.mjs';
 import { readJson } from './library/provider-connectors.js';

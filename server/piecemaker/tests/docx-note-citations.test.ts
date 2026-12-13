@@ -8,8 +8,7 @@ import test from 'node:test';
 import express from 'express';
 import JSZip from 'jszip';
 
-import { readDocxNoteCitations, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
-import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter } from '@/piecemaker/docx-note-citations.js';
+import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter, readDocxNoteCitations, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
 
 test('reads by dossier and document without a chat session token', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'pm-note-route-'));

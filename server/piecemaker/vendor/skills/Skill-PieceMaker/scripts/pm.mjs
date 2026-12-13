@@ -102,11 +102,12 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   suivi_dossiers ecrire <chemin> --json '{...}'
       écrit un document du Matter board
 
-  docx note <document.docx> <N> (--piece CHEMIN | --juridique ID) --extrait "TEXTE" [--contexte "TEXTE"] [--type footnote|endnote]
-      relie la note N du document (numéro affiché, 1 = première note) à l’extrait
-      mot pour mot d’une pièce, d’un article ou d’une décision
-  docx sources <document.docx>
-      vérifie chaque note du document : vert (extrait retrouvé), jaune (doute), rouge (à vérifier) ; sortie JSON
+  docx note <document.docx> <N> (--piece PATH | --juridique ID) --extrait "TEXT" [--contexte "TEXT"] [--type footnote|endnote] [--feuille SHEET --cellule CELL] [--date YYYY-MM-DD]
+      Link an exact excerpt to the displayed note number, starting at 1.
+  docx notes <document.docx> --liaisons JSON
+      Link 1 to 100 entries with note, piece or legal_id, quote or quotes, and optional type, context, date, sheet and cell.
+  docx sources <document.docx> [--compact]
+      Check every note. Use --compact for counts and non-green entries only.
 
   workflows lister
       workflows de l’onglet Workflows des documents Word (intégrés et créés par l’avocat)
@@ -855,9 +856,18 @@ async function docx(api, positional, flags, resolved) {
   if (commande === 'sources') {
     if (!document) usage('docx sources attend <document.docx>.');
     const folder = path.resolve(resolved);
-    return JSON.stringify({ elements: await api.docxSourcesFn({ folder, document: path.relative(folder, path.resolve(folder, document)) }) });
+    const result = await api.docxSourcesFn({ folder, document: path.relative(folder, path.resolve(folder, document)), ...(flags.compact ? { compact: true } : {}) });
+    return JSON.stringify(flags.compact ? result : { elements: result });
   }
-  if (commande !== 'note') usage('docx attend note ou sources.');
+  if (commande === 'notes') {
+    if (!document || !value(flags.liaisons)) usage('docx notes <document.docx> --liaisons JSON');
+    let links;
+    try { links = JSON.parse(String(flags.liaisons)); } catch { usage('--liaisons : JSON illisible.'); }
+    const folder = path.resolve(resolved);
+    const results = await api.docxNoteFn({ folder, document: path.relative(folder, path.resolve(folder, document)), links });
+    return JSON.stringify(results.map(({ note, status, sources }) => ({ type: note.type, id: note.id, status, sources: sources.length })));
+  }
+  if (commande !== 'note') usage('docx attend note, notes ou sources.');
   if (!document || !numero) usage('docx note attend <document.docx> <N>.');
   if (Boolean(value(flags.piece)) === Boolean(value(flags.juridique)) || !value(flags.extrait)) usage('docx note attend --piece ou --juridique, et --extrait.');
   if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) usage('--type : footnote ou endnote.');
@@ -867,6 +877,9 @@ async function docx(api, positional, flags, resolved) {
     folder, document: relative, note: Number(numero), type: flags.type ? String(flags.type) : 'footnote',
     ...(value(flags.juridique) ? { juridique: String(flags.juridique) } : { piece: path.relative(folder, path.resolve(folder, String(flags.piece))) }),
     extrait: String(flags.extrait),
+    ...(value(flags.feuille) ? { feuille: String(flags.feuille) } : {}),
+    ...(value(flags.cellule) ? { cellule: String(flags.cellule) } : {}),
+    ...(value(flags.date) ? { date: String(flags.date) } : {}),
     ...(value(flags.contexte) ? { contexte: String(flags.contexte) } : {}),
   });
   const etat = status === 'ambiguous' ? 'extrait présent à plusieurs endroits : précisez --contexte' : 'source vérifiée';

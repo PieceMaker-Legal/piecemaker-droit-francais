@@ -32,12 +32,31 @@ export type DocxNoteCitation = {
   sources: DocxNoteCitationSource[];
 };
 
+export type DocxNoteSourceLink = {
+  note: number;
+  type?: 'footnote' | 'endnote';
+  piece?: string;
+  legal_id?: string;
+  quote?: string;
+  quotes?: string[];
+  context?: string;
+  sheet?: string;
+  cell?: string;
+  date?: string;
+};
+
+export type DocxNoteSourcesCompact = {
+  counts: { vert: number; jaune: number; rouge: number };
+  anomalies: Array<{ type: 'footnote' | 'endnote'; number: number; titre: string; statut: 'jaune' | 'rouge'; explication: string; cible?: string }>;
+};
+
 export type DocxNoteCitationOverview = {
   notes: Array<{
     type: 'footnote' | 'endnote';
     id: number;
     number: number;
     excerpt: string;
+    explanation?: string;
     status: 'vert' | 'jaune' | 'rouge';
     sources: DocxNoteCitationSource[];
   }>;

@@ -1,7 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { rename, rm, stat, writeFile } from 'node:fs/promises';
 
 import JSZip from 'jszip';
+
+import type { DocxReview } from '../../../shared/piecemaker/docx-review.js';
+
+import { DocxDocumentConflictError } from './docx-document-errors.js';
+import { DocxDocumentLocationError, type DocxDocumentLocation } from './docx-document-location.service.js';
+import { commitDocxTransaction } from './docx-document-state.service.js';
 
 export async function readDocxDocumentVersion(filePath: string): Promise<number> {
   return (await stat(filePath)).mtimeMs;
@@ -20,7 +26,7 @@ async function normalizeFontThemes(buffer: Buffer): Promise<Buffer> {
   return changed ? archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : buffer;
 }
 
-export class DocxDocumentConflictError extends Error {}
+export { DocxDocumentConflictError } from './docx-document-errors.js';
 
 const pendingWrites = new Map<string, Promise<number>>();
 
@@ -31,6 +37,21 @@ export function saveDocxDocument(filePath: string, buffer: Buffer, expectedVersi
   });
   pendingWrites.set(filePath, operation);
   return operation;
+}
+
+type DocxStateChanges = { buffer: Buffer; review?: DocxReview; snapshots?: { id: string; buffer: Buffer }[]; expectedVersion?: number };
+
+export async function commitDocxState(target: DocxDocumentLocation, changes: DocxStateChanges) {
+  const buffer = await normalizeFontThemes(changes.buffer);
+  const files = (changes.snapshots ?? []).map(({ id, buffer }) => {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new DocxDocumentLocationError('Identifiant de version invalide.');
+    return { name: `${id}.docx`, bytes: buffer };
+  });
+  if (changes.review) {
+    changes.review.sha256 = createHash('sha256').update(buffer).digest('hex');
+    files.push({ name: 'review.json', bytes: Buffer.from(JSON.stringify(changes.review, null, 2)) });
+  }
+  return commitDocxTransaction(target, buffer, files, changes.expectedVersion);
 }
 
 async function writeDocxDocument(filePath: string, buffer: Buffer, expectedVersion?: number): Promise<number> {

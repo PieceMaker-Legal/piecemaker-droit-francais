@@ -141,8 +141,8 @@ test('sends a reply in the thread with the earlier exchange and answers under th
   const { result } = renderQuestions([parent, answer, reply]);
   act(() => result.current.askReply(reply, parent));
   const prompt = String((askOpenChat.mock.calls[0] as unknown[])[2]);
-  assert.match(prompt, /^Réponse dans le fil du commentaire c7/);
-  assert.match(prompt, /Fil du commentaire :\n> Jean Dupont : Ce délai est-il exact \?\n>\n> Claude : Oui, huit jours\.\n\nEt en appel \?/);
+  assert.match(prompt, /^Reply to Word comment c7/);
+  assert.match(prompt, /Comment thread\n> Jean Dupont : Ce délai est-il exact \?\n>\n> Claude : Oui, huit jours\.\n\nEt en appel \?/);
   await waitFor(() => assert.deepEqual(replyToComment.mock.calls[0], [7, 'Quinze jours.', 'Claude']));
 });
 

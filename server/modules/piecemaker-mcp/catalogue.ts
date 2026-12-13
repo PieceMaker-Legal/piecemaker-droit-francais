@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { threadToolContracts } from '../../piecemaker/vendor/mcp/fil/contracts.mjs';
 import { orchestratorToolContracts } from '../../piecemaker/vendor/mcp/orchestrateur/contracts.mjs';
 import { featureToolContracts } from '../../piecemaker/vendor/mcp/features/contracts.mjs';
@@ -140,9 +142,39 @@ const orchestratorOperations = Object.entries(orchestratorToolContracts).map(([t
   ['coordinateur'],
 ));
 
+const documentPath = z.string().min(1).describe('DOCX path relative to the case folder');
+const noteFields = {
+  note: z.number().int().positive().describe('Displayed note number, starting at 1'),
+  type: z.enum(['footnote', 'endnote']).optional(),
+  piece: z.string().min(1).optional().describe('Case file path, exclusive with legal_id'),
+  legal_id: z.string().min(1).optional().describe('Official article or decision ID, exclusive with piece'),
+  context: z.string().optional(),
+  sheet: z.string().optional(),
+  cell: z.string().optional(),
+  date: z.string().date().optional(),
+};
+
+function docxArguments(id: string): Record<string, z.ZodType> | undefined {
+  switch (id) {
+    case 'check_docx_sources': return { document: documentPath, compact: z.boolean().optional() };
+    case 'link_note_source': return { document: documentPath, ...noteFields, quote: z.string().min(1) };
+    case 'link_note_sources': return { document: documentPath, links: z.array(z.strictObject({
+      ...noteFields,
+      quote: z.string().min(1).optional(),
+      quotes: z.array(z.string().min(1)).min(1).max(100).optional(),
+    })).min(1).max(100) };
+  }
+}
+
+function featureCommandContract(name: string) {
+  const args = docxArguments(name);
+  if (!args) return featureToolContracts.Feature;
+  return { ...featureToolContracts.Feature, inputSchema: { ...featureToolContracts.Feature.inputSchema, args: z.strictObject(args) } };
+}
+
 const featureMetadata = herisson.catalogue as unknown as readonly {
   nom: string;
-  commandes: readonly { nom: string; pm: readonly string[]; parametres?: Record<string, string> }[];
+  commandes: readonly { nom: string; readOnly?: boolean; pm: readonly string[]; parametres?: Record<string, string> }[];
 }[];
 const featureOperations = [
   ...compositeToolOperations('features', featureToolContracts, readFeatureToolActions, featureSplitActions),
@@ -152,8 +184,8 @@ const featureOperations = [
     'Feature',
     'run',
     { feature: feature.nom, command: command.nom, pm: command.pm, parameters: command.parametres ?? {} },
-    featureToolContracts.Feature,
-    'action',
+    featureCommandContract(command.nom),
+    command.readOnly ? 'read' : 'action',
     ['dossier'],
   ))),
 ];

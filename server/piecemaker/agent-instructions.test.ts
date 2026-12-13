@@ -89,7 +89,7 @@ test('replaces the old project memory rule, which kept deadlines and stage in a 
   await writeFile(path.join(root, 'AGENTS.md'), `Ma règle\r\n${oldRule}\r\n`);
   await ensureAgentInstructionFiles(root, SHARED);
   const rule = agentInstructionsTemplate().split('\n').find((line) => line.startsWith('4° '));
-  assert.match(rule ?? '', /\.piecemaker\/memoires\/<nom>\.md.*sans frontmatter.*pm memoire verifier/);
+  assert.match(rule ?? '', /goals\/<goal>\/.*Goal\.md.*Memory\.md.*Archive\.md/);
   assert.equal(await read(root, 'AGENTS.md'), `Ma règle\r\n${rule}\r\n`);
 }));
 
@@ -100,6 +100,8 @@ const SKILL_TREE_RULE = '3° Arborescence: Respecte l’arborescence du dossier,
 test('points rule 6° of a previous template to the Feature tool', () => withProject(async (root) => {
   const template = agentInstructionsTemplate();
   const previous = template
+    .replace(/^- Word \(.+$/m, '- Lire, modifier, annoter ou créer un fichier Word .docx → skill docx-cli')
+    .replace(/^- For legal drafting.+$/m, '- Rédiger ou relire un acte, un courrier, un document juridique → skill style-redaction-cabinet, puis docx-cli')
     .replace(/^3° .*$/m, () => SKILL_TREE_RULE)
     .replace(/^4° .*$/m, () => SKILL_MEMORY_RULE)
     .replace(/^5° .*$/m, () => SKILL_SUIVI_RULE)

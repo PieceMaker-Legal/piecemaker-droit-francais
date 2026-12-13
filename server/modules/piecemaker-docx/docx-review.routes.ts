@@ -1,6 +1,7 @@
 import express from 'express';
 
-import { DocxDocumentConflictError, DocxReviewError, readDocxReview, readDocxSnapshot, runDocxReview } from '@/modules/piecemaker-docx/index.js';
+import { DocxDocumentConflictError } from './docx-document-errors.js';
+import { DocxReviewError, readDocxReview, readDocxSnapshot, runDocxReview } from './docx-review.service.js';
 
 type Projects = { getProjectPathById(id: string): string | null };
 

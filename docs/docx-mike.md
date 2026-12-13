@@ -1,7 +1,7 @@
 # Révisions DOCX de Mike dans PieceMaker
 
 Le document reste édité directement dans Eigenpal et par les outils DOCX existants.
-Aucune commande `pm docx` n’est ajoutée.
+Les commandes `pm docx` servent aux sources. Le terminal utilise `docx` pour les modifications.
 
 Le moteur serveur de Mike écrit les propositions en véritables révisions Word.
 La carte affiche le texte avant/après, la justification facultative et les actions Voir, Accepter et Refuser.
@@ -25,7 +25,7 @@ La visionneuse CloudCLI n’est pas modifiée ; seul le composant Word PieceMake
 
 ## Versions et décisions
 
-Les métadonnées et instantanés résident dans `.piecemaker/word/<identifiant du chemin>/`.
+Les métadonnées et instantanés résident dans `.piecemaker/word/<UUID>/`.
 Le fichier ouvert reste la version active.
 La première proposition conserve le fichier source, puis crée une version avec révisions.
 Chaque lot de propositions crée une version ; accepter ou refuser modifie cette version.
@@ -65,12 +65,12 @@ Les révisions préexistantes ne sont pas ajoutées comme propositions de la nou
 
 Les cartes couvrent les insertions et suppressions textuelles simples du corps et des tableaux.
 Les révisions structurelles ou de mise en forme restent des révisions natives ; elles ne deviennent pas des cartes de substitution.
-Les lectures, aperçus et écritures avec `--output` passent directement au binaire sans enregistrer de cartes.
-Les décisions effectuées par le CLI ou les contrôles natifs ne réconcilient pas encore les statuts du registre.
+Les lectures et aperçus ne créent pas de version. Avec `--output`, le registre suit la destination.
+Les décisions explicites du terminal mettent à jour les annotations correspondantes.
 Les commandes exécutées par chemin absolu vers le binaire personnel contournent cet adaptateur.
-L’exécution a été vérifiée sur macOS avec docx-cli 0.28.0 ; Windows reste à vérifier.
+L’exécution a été vérifiée sur macOS avec docx-cli 0.29.0 ; Windows reste à vérifier.
 
-Code : `server/piecemaker/docx-command.ts`, `docx-cli-entry.ts`, `docx-cli.ts` et `runDirectDocxReview` dans le service de revue.
+Code : `server/piecemaker/docx-command.ts`, `docx-cli-entry.ts`, `server/modules/piecemaker-docx/docx-cli.ts` et `runDirectDocxReview` dans le service de revue.
 
 ## Consignes conservées de Mike
 
@@ -84,12 +84,12 @@ La précédente proposition de règle complète n’est pas activée.
 Le moteur vise les paragraphes du corps et des tableaux ; il ne modifie pas les en-têtes, pieds ou notes.
 Un remplacement ne traverse pas plusieurs paragraphes.
 Le moteur recherche un ancrage unique et peut normaliser les espaces, comme Mike.
-Le code conserve aussi le comportement de Mike sur les révisions préexistantes et les identifiants devenus absents.
-Les décisions prises dans les cartes sont persistées ; une décision native Eigenpal ne réécrit pas automatiquement le registre des cartes.
+Si tous les identifiants de la révision ont disparu, le serveur refuse une nouvelle décision.
+Après une décision native, le service rapproche la révision et le texte sauvegardé. Une décision ambiguë reste en attente.
 Les révisions natives sans annotation IA continuent d’utiliser les cartes natives Eigenpal.
 
 Les métadonnées cachées ne sont pas ajoutées automatiquement à l’historique Git du dossier.
-Le registre local remplace les lignes de base de données de Mike ; il ne constitue pas une transaction entre plusieurs fichiers.
+Le [journal de sauvegarde](docx.md#3-enregistrement-et-reprise) associe le document, les instantanés et les décisions.
 Les versions ne sont pas regroupées automatiquement par tour de conversation.
 
 ## Vérification

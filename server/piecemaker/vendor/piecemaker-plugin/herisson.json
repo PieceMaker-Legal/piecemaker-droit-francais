@@ -231,7 +231,8 @@
             "docx",
             "note"
           ],
-          "role": "Word DOCX sources. Link a note by displayed number. Supply args.document, note, quote and either piece (case path) or legal_id (article or decision ID).",
+          "role": "Link a Word DOCX footnote or endnote by displayed number. Provide one exact quote and either piece or legal_id. Use sheet and cell for spreadsheets.",
+          "keywords": "sources lier relier une note de bas de page fin à une pièce citer un article une décision extrait référence",
           "parametres": {
             "document": "#",
             "note": "#",
@@ -239,14 +240,26 @@
             "legal_id": "--juridique",
             "quote": "--extrait",
             "context": "--contexte",
-            "type": "--type"
+            "type": "--type",
+            "sheet": "--feuille",
+            "cell": "--cellule",
+            "date": "--date"
           }
         },
         {
+          "nom": "link_note_sources",
+          "pm": ["docx", "notes"],
+          "role": "Link multiple Word DOCX notes in one batch. Use the displayed note numbers and exact quotes for each source.",
+          "keywords": "relier plusieurs notes sources par lot",
+          "parametres": { "document": "#", "links": "--liaisons" }
+        },
+        {
           "nom": "check_docx_sources",
+          "readOnly": true,
           "pm": ["docx", "sources"],
-          "role": "Word DOCX. Vérifier les sources des notes du document (args.document). Pour les commentaires et propositions, utiliser le skill docx-cli.",
-          "parametres": { "document": "#" }
+          "role": "Check Word DOCX sources. Use compact=true for counts and issues. An exact match does not establish legal relevance.",
+          "keywords": "vérifier les sources des notes du document contrôler citations",
+          "parametres": { "document": "#", "compact": "--compact" }
         }
       ]
     },
@@ -615,7 +628,9 @@
       "nom": "projects",
       "titre": "Projets",
       "volet": null,
-      "description": "Files of the case folder, Word documents first: read, draft and edit them.",
+      "description": "For Word, read docx-cli first. Use features.case.link_note_source, features.case.link_note_sources and features.case.check_docx_sources for citations.",
+      "keywords": "word docx docx-cli document fichier rédaction rédiger un acte créer lire modifier éditer ajouter un commentaire commentaires propositions choix révision révisions suivi des modifications répondre affiner annuler modèle style draft edit comment proposal review tracked changes",
+      "demarrage": ["Feature read projects path=docx-cli/SKILL.md"],
       "skills": [
         {
           "chemin": "vendor/skills/docx-cli"

@@ -1,7 +1,9 @@
 import express from 'express';
 
 import type { SourceConnectors } from '@/modules/piecemaker-suivi/index.js';
-import { checkDocxSources, linkDocxNoteLegal, DocxNoteCitationError, linkDocxNotePiece, readDocxNoteCitationOverview, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
+
+import { linkDocxNoteSources, DocxNoteCitationError, readDocxNoteCitations, resolveDocxNoteSource } from './docx-note-citations.service.js';
+import { checkDocxSources, summarizeDocxSources, readDocxNoteCitationOverview } from './docx-sources-check.service.js';
 
 type Projects = { getProjectPathById(id: string): string | null };
 type LocalProjects = { getProjectPath(projectPath: string): { project_path: string } | null };
@@ -46,18 +48,13 @@ export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLo
       const body = request.body ?? {};
       const project = projects.getProjectPath(String(body.folder ?? '').trim());
       if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404);
-      const type = body.type ?? 'footnote';
-      if (typeof body.document !== 'string' || !body.document || !['footnote', 'endnote'].includes(type)
-        || (typeof body.piece === 'string') === (typeof body.juridique === 'string') || typeof body.extrait !== 'string' || (body.contexte !== undefined && typeof body.contexte !== 'string')) {
-        throw new DocxNoteCitationError('Attendu : document, note, piece ou juridique, extrait, et éventuellement type et contexte.');
-      }
-      if (typeof body.juridique === 'string') {
-        if (!readSource) throw new DocxNoteCitationError('Lecture juridique indisponible.', 503);
-        return linkDocxNoteLegal(project.project_path, body.document, type, Number(body.note), body.juridique, body.extrait, readSource);
-      }
-      return linkDocxNotePiece(project.project_path, body.document, type, Number(body.note), {
-        reference: body.piece, quote: body.extrait, ...(body.contexte ? { context: body.contexte } : {}),
-      });
+      if (typeof body.document !== 'string' || !body.document) throw new DocxNoteCitationError('Document Word requis.');
+      const links = body.links === undefined ? [{
+        note: Number(body.note), type: body.type, piece: body.piece, legal_id: body.juridique,
+        quote: body.extrait, context: body.contexte, sheet: body.feuille, cell: body.cellule, date: body.date,
+      }] : body.links;
+      const results = await linkDocxNoteSources(project.project_path, body.document, links, readSource);
+      return body.links === undefined ? results[0] : results;
     }).then((resultat) => response.json({ resultat })).catch((error: unknown) => {
       response.status(error instanceof DocxNoteCitationError ? error.status : 500)
         .json({ error: error instanceof DocxNoteCitationError ? error.message : 'Enregistrement des sources Word impossible.' });
@@ -72,8 +69,9 @@ export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLo
       const project = projects.getProjectPath(String(request.body?.folder ?? '').trim());
       if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404);
       if (typeof request.body.document !== 'string' || !request.body.document) throw new DocxNoteCitationError('Attendu : document.');
-      return checkDocxSources(project.project_path, request.body.document);
-    }).then((elements) => response.json({ elements })).catch((error: unknown) => {
+      if (request.body.compact === true) return { summary: await summarizeDocxSources(project.project_path, request.body.document) };
+      return { elements: await checkDocxSources(project.project_path, request.body.document) };
+    }).then((result) => response.json(result)).catch((error: unknown) => {
       response.status(error instanceof DocxNoteCitationError ? error.status : 500)
         .json({ error: error instanceof DocxNoteCitationError ? error.message : 'Vérification des sources impossible.' });
     });

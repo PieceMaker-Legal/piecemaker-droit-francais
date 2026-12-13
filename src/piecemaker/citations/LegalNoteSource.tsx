@@ -10,7 +10,7 @@ type Props = { result: LegalNoteSourceResult; onClose: () => void };
 function markedText(text: string, matches: LegalNoteSourceResult['matches']) {
   const parts: ReactNode[] = [];
   let offset = 0;
-  for (const [index, match] of matches.entries()) {
+  for (const [index, match] of [...matches].sort((a, b) => a.start - b.start).entries()) {
     if (match.start < offset || match.end > text.length || match.end <= match.start) continue;
     parts.push(text.slice(offset, match.start));
     parts.push(<mark key={`${match.start}-${index}`}>{text.slice(match.start, match.end)}</mark>);
@@ -42,8 +42,12 @@ export function LegalNoteSource({ result, onClose }: Props) {
     </header>
     <p role="status" className="px-4 py-2 text-sm">{status}</p>
     {(source.validFrom || source.validTo || source.requestedDate) && <p className="px-4 pb-2 text-xs text-muted-foreground">
-      {source.validFrom && `Version du ${source.validFrom}`}{source.validTo && ` au ${source.validTo}`}{source.requestedDate && ` · Date recherchée : ${source.requestedDate}`}
+      {source.validFrom && `Version du ${source.validFrom}`}{source.validTo && ` · Fin exclue le ${source.validTo}`}{source.requestedDate && ` · Date recherchée : ${source.requestedDate}`}
     </p>}
+    {source.requestedDate && <p className="px-4 pb-2 text-sm">{result.validityAtRequestedDate === 'out-of-force'
+      ? 'Version hors vigueur à la date recherchée.' : result.validityAtRequestedDate === 'in-force'
+        ? 'Version en vigueur à la date recherchée.' : 'Vigueur inconnue à la date recherchée.'}</p>}
+    <p className="px-4 pb-2 text-xs text-muted-foreground">La vérification des extraits ne détermine pas leur portée juridique.</p>
     {source.missingAnnexes?.map((annex) => <p role="note" key={annex} className="px-4 pb-2 text-sm">Annexe absente : {annex}</p>)}
     {result.text && <pre aria-label="Texte source" className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 text-sm">{markedText(result.text, result.matches)}</pre>}
   </aside>;

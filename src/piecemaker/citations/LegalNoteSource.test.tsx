@@ -7,6 +7,7 @@ import type { LegalNoteSourceResult } from '../../../shared/piecemaker/docx-lega
 
 const result: LegalNoteSourceResult = {
   status: 'partial',
+  quotePresence: 'found', scopeAssessment: 'not-assessed', validityAtRequestedDate: 'in-force',
   source: {
     id: 'source-fictif', kind: 'article', reference: 'LEGIARTI000000000001', title: 'Article fictif',
     fingerprint: 'a'.repeat(64), provenance: 'Copie officielle fictive', completeness: 'partial',
@@ -22,6 +23,7 @@ describe('LegalNoteSource', () => {
     const onClose = vi.fn();
     render(<LegalNoteSource result={result} onClose={onClose} />);
 
+    expect(screen.getByText('Version en vigueur à la date recherchée.')).not.toBeNull();
     expect(screen.getByText('Article fictif')).not.toBeNull();
     expect(screen.getByText('Réponse partielle.')).not.toBeNull();
     expect(screen.getByRole('note').textContent).toBe('Annexe absente : annexe-fictive');

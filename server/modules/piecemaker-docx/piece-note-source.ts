@@ -92,9 +92,11 @@ async function passages(extension: string, bytes: Buffer): Promise<Passage[]> {
   return [];
 }
 
-export async function resolvePieceNoteSource(input: Input): Promise<PieceNoteSourceResult> {
-  if (typeof input.reference !== 'string' || input.reference.length > 4096 || typeof input.quote !== 'string' || !input.quote || input.quote.length > 8000
-    || (input.context !== undefined && (typeof input.context !== 'string' || input.context.length > 8000))) throw new Error('Référence de pièce ou extrait invalide.');
+export async function resolvePieceNoteSources(input: { project: string; reference: string; quotes: Array<{ quote: string; context?: string }> }): Promise<PieceNoteSourceResult[]> {
+  if (typeof input.reference !== 'string' || input.reference.length > 4096 || !Array.isArray(input.quotes) || !input.quotes.length || input.quotes.length > 100
+    || input.quotes.some(({ quote, context }) => typeof quote !== 'string' || !quote || quote.length > 8000 || (context !== undefined && (typeof context !== 'string' || context.length > 8000)))) {
+    throw new Error('Référence de pièce ou extrait invalide.');
+  }
   const root = await realpath(input.project);
   if (!input.reference || path.isAbsolute(input.reference)) throw new Error('Référence de pièce invalide.');
   const resolved = path.resolve(root, input.reference);
@@ -106,34 +108,41 @@ export async function resolvePieceNoteSource(input: Input): Promise<PieceNoteSou
   const bytes = await readFile(file);
   const extension = path.extname(file).toLowerCase();
   const fingerprint = digest(bytes);
-  const baseSource = {
-    id: digest(`${path.relative(root, file)}\0${fingerprint}\0${input.quote}`),
-    kind: extension === '.pdf' ? 'pdf' as const : extension === '.docx' ? 'docx' as const : 'text' as const,
-    reference: path.relative(root, file),
-    fingerprint,
-    provenance: 'Pièce conservée dans le dossier ouvert.',
-    completeness: 'complete' as const,
-    documentPath: path.relative(root, file),
-    ...(input.context ? { context: input.context } : {}),
-  };
-  const candidates = (await passages(extension, bytes)).flatMap((passage) => quoteLocations(passage.text, input.quote)
-    .map((location) => ({ ...passage, location: { ...passage.location, ...location } })));
-  if (!candidates.length || !verifyQuoteAgainstSource(candidates[0].text, input.quote).verified) {
-    return { status: 'stale', source: { ...baseSource, quotes: [] }, locations: [] };
-  }
-  const filtered = input.context ? candidates.filter((candidate) => {
-    const window = candidate.text.slice(Math.max(0, candidate.location.start - input.context!.length), candidate.location.end + input.context!.length);
-    return window.includes(input.context!);
-  }) : candidates;
-  const matches = filtered.length ? filtered : candidates;
-  const source: DocxNoteCitationSource = {
-    ...baseSource,
-    quotes: matches.map((candidate) => ({ quote: input.quote, start: candidate.location.start, end: candidate.location.end, ...(candidate.location.page ? { page: candidate.location.page } : {}), ...(candidate.location.cell ? { cell: candidate.location.cell } : {}) })),
-  };
-  return {
-    status: matches.length === 1 ? 'verified' : 'ambiguous',
-    source: { ...source, ambiguous: matches.length > 1 },
-    excerpt: matches.length === 1 ? matches[0].text : undefined,
-    locations: matches.map((candidate) => candidate.location),
-  };
+  const locations = await passages(extension, bytes);
+  return input.quotes.map(({ quote, context }) => {
+    const baseSource = {
+      id: digest(`${path.relative(root, file)}\0${fingerprint}\0${quote}`),
+      kind: extension === '.pdf' ? 'pdf' as const : extension === '.docx' ? 'docx' as const : 'text' as const,
+      reference: path.relative(root, file),
+      fingerprint,
+      provenance: 'Pièce conservée dans le dossier ouvert.',
+      completeness: 'complete' as const,
+      documentPath: path.relative(root, file),
+      ...(context ? { context } : {}),
+    };
+    const candidates = locations.flatMap((passage) => quoteLocations(passage.text, quote)
+      .map((location) => ({ ...passage, location: { ...passage.location, ...location } })));
+    if (!candidates.length || !verifyQuoteAgainstSource(candidates[0].text, quote).verified) {
+      return { status: 'stale', source: { ...baseSource, quotes: [] }, locations: [] };
+    }
+    const filtered = context ? candidates.filter((candidate) => {
+      const window = candidate.text.slice(Math.max(0, candidate.location.start - context.length), candidate.location.end + context.length);
+      return window.includes(context);
+    }) : candidates;
+    const matches = filtered.length ? filtered : candidates;
+    const source: DocxNoteCitationSource = {
+      ...baseSource,
+      quotes: matches.map((candidate) => ({ quote, start: candidate.location.start, end: candidate.location.end, ...(candidate.location.page ? { page: candidate.location.page } : {}), ...(candidate.location.cell ? { cell: candidate.location.cell } : {}) })),
+    };
+    return {
+      status: matches.length === 1 ? 'verified' : 'ambiguous',
+      source: { ...source, ambiguous: matches.length > 1 },
+      excerpt: matches.length === 1 ? matches[0].text : undefined,
+      locations: matches.map((candidate) => candidate.location),
+    };
+  });
+}
+
+export async function resolvePieceNoteSource(input: Input): Promise<PieceNoteSourceResult> {
+  return (await resolvePieceNoteSources({ project: input.project, reference: input.reference, quotes: [{ quote: input.quote, ...(input.context ? { context: input.context } : {}) }] }))[0];
 }

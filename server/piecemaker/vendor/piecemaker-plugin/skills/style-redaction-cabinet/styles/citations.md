@@ -2,25 +2,22 @@
 type: regle-generale
 ---
 
-# Style : citations
+# Citations
 
-Ces règles s'appliquent à tous les actes. Les autres fichiers de style renvoient ici.
+Cite each factual or legal claim. Mark unavailable or unchecked evidence **[À VÉRIFIER]**. For Word, follow the Link sources section of `docx-cli`. Include the reference, location and exact passage in a native note. Link it to the verified source before finishing.
 
-## Règles générales
+## Law
 
-- Toute affirmation de fait ou de droit doivent afficher à sa référence et à sa citation.
-- En cas de source non trouvée ou non vérifiée, écris **[À VÉRIFIER]** dans le texte.
+Include a hyperlink to the official source where available. Use the applicable French format.
 
-### Affirmation de droit (article, jurisprudence, doctrine)
-- Indique obligatoirement en footnote la référence exacte, avec son url en lien hypertexte, selon le format suivant :
-    - Jurisprudence : Cass. civ. 1ère, date, publié au bulletin (ou inédit), n° pourvoi
-    - Article : Art. L.221-22 du Code de Commerce, alinéa 3, dans sa version en vigueur du JJ/MM/YYYY au JJ/MM/YYYY.
-    - Doctrine : <Nom de l editeur>, <Nom de l auteur>, <Titre du document>, <date de publication>, page de la citation.
+- Case law — Cass. civ. 1ère, date, publié au bulletin (ou inédit), n° pourvoi
+- Legislation — Art. L.221-22 du Code de commerce, alinéa 3, dans sa version en vigueur du JJ/MM/YYYY au JJ/MM/YYYY.
+- Commentary — <Nom de l’éditeur>, <Nom de l’auteur>, <Titre du document>, <date de publication>, page de la citation.
 
-## Affirmation de fait
+## Facts
 
-- Écris « (Pièce n°X) » après chaque affirmation factuelle.
+Keep the inline reference « (Pièce n°X) » after the claim and add the linked note in Word.
 
-## Montants
+## Amounts
 
-- Écris toujours les montants en chiffres puis, entre parenthèses, en lettres.
+Write the amount in figures followed by words in parentheses.

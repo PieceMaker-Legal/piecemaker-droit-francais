@@ -317,13 +317,11 @@ def ouvrir(fichier, soffice):
 
 def cmd_etat(_):
     if PROFIL.exists():
-        print(f'Style Word : CONFIGURÉ. Profil : {PROFIL}.')
-        print(f'Ne lis ni ce profil ni {REFERENCE.name} : le style est déjà injecté par `creer` et dans LibreOffice.')
-        print(f'Ouvre le profil seulement si l\'utilisateur demande de modifier le style, puis relance `appliquer --profil {PROFIL}`.')
+        print(f'Word style configured. Profile: {PROFIL}.')
+        print('The creation script and LibreOffice already apply the profile. Read it only to change the style.')
+        print(f'After changing it, run appliquer --profil "{PROFIL}".')
     else:
-        print('Style Word : À CONFIGURER.')
-        print(f'Propose la configuration à l\'utilisateur, en suivant {REFERENCE}.')
-        print('Si l\'utilisateur refuse, `creer` applique le profil par défaut.')
+        print(f'No Word profile. Offer setup using {REFERENCE}. If declined, creer uses the default profile.')
 
 
 def cmd_appliquer(args):
@@ -349,18 +347,26 @@ def cmd_creer(args):
     if sortie.exists():
         erreur(f'{sortie} existe déjà.')
     configure = PROFIL.exists()
-    profil = lire_profil(PROFIL if configure else DEFAUT)
-    if args.depuis:
-        produire(args.depuis, sortie, profil)
-    elif configure and BASE.exists():
+    with tempfile.TemporaryDirectory() as dossier:
+        brouillon = Path(dossier) / 'draft.docx'
+        profil = lire_profil(PROFIL if configure else DEFAUT)
+        if args.depuis:
+            produire(args.depuis, brouillon, profil)
+        elif configure and BASE.exists():
+            shutil.copyfile(BASE, brouillon)
+        else:
+            produire(SOCLE, brouillon, profil, vide=True, socle=True)
+        if args.markdown_file:
+            subprocess.run(['docx', 'insert', str(brouillon), '--at-end', '--markdown-file', args.markdown_file], check=True, stdout=subprocess.DEVNULL)
+            if not args.depuis:
+                subprocess.run(['docx', 'delete', str(brouillon), '--at', 'p0'], check=True, stdout=subprocess.DEVNULL)
         sortie.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(BASE, sortie)
-    else:
-        produire(SOCLE, sortie, profil, vide=True, socle=True)
-    if args.markdown_file:
-        subprocess.run(['docx', 'insert', str(sortie), '--at-end', '--markdown-file', args.markdown_file], check=True, stdout=subprocess.DEVNULL)
-        if not args.depuis:
-            subprocess.run(['docx', 'delete', str(sortie), '--at', 'p0'], check=True, stdout=subprocess.DEVNULL)
+        with tempfile.TemporaryDirectory(dir=sortie.parent) as depot:
+            pret = Path(depot) / 'draft.docx'
+            shutil.copyfile(brouillon, pret)
+            os.link(pret, sortie)
+    if os.environ.get('PIECEMAKER_DOCX_WRAPPER_DIR'):
+        subprocess.run(['docx', '--register-creation', str(sortie)], check=True)
     print(f'{sortie} créé avec le style {"du cabinet" if configure else "par défaut (style Word à configurer)"}.')
 
 

@@ -65,4 +65,4 @@ Une écriture ouvre l’index.
 
 ## Sources des notes Word
 
-Pour relier une note à une pièce, un article ou une décision, suivez la section « Relier les sources » du skill `docx-cli`.
+For Word notes, follow “Link sources” in `docx-cli`.

@@ -43,7 +43,7 @@ test('bascule vers l’IA quand la commande échoue', async () => {
 
   fireEvent.click(await screen.findByText('Vérifier les sources'));
   await waitFor(() => assert.equal(onDemanderIa.mock.calls.length, 1));
-  assert.match(onDemanderIa.mock.calls[0][0], /`pm docx sources acte\.docx` a échoué :\nDocument Word illisible\./);
+  assert.match(onDemanderIa.mock.calls[0][0], /`pm docx sources acte\.docx` failed\.\nDocument Word illisible\./);
 });
 
 test('affiche le motif renvoyé par le serveur quand la requête est refusée en JSON', async () => {
@@ -55,7 +55,7 @@ test('affiche le motif renvoyé par le serveur quand la requête est refusée en
 
   fireEvent.click(await screen.findByText('Vérifier les sources'));
   await waitFor(() => assert.equal(onDemanderIa.mock.calls.length, 1));
-  assert.match(onDemanderIa.mock.calls[0][0], /a échoué :\nSession expirée\./);
+  assert.match(onDemanderIa.mock.calls[0][0], /failed\.\nSession expirée\./);
   assert.equal(screen.queryByText('Exécution…'), null);
 });
 
@@ -68,7 +68,7 @@ test('affiche le statut HTTP quand l’erreur du serveur n’est pas du JSON', a
 
   fireEvent.click(await screen.findByText('Vérifier les sources'));
   await waitFor(() => assert.equal(onDemanderIa.mock.calls.length, 1));
-  assert.match(onDemanderIa.mock.calls[0][0], /a échoué :\nHTTP 500/);
+  assert.match(onDemanderIa.mock.calls[0][0], /failed\.\nHTTP 500/);
   assert.equal(screen.queryByText('Exécution…'), null);
 });
 
@@ -90,5 +90,5 @@ test('confie la création d’un workflow à l’IA avec le skill workflows', as
   render(<DocxWorkflowsTab projectId="projet-fictif" path="acte.docx" onCible={vi.fn(() => true)} onDemanderIa={onDemanderIa} />);
 
   fireEvent.click(await screen.findByText('Créer un workflow avec l’IA'));
-  assert.match(onDemanderIa.mock.calls[0][0], /skill workflows.*acte\.docx/);
+  assert.match(onDemanderIa.mock.calls[0][0], /workflows skill.*acte\.docx/);
 });

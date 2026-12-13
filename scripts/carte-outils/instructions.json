@@ -1409,7 +1409,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/agent-instructions.ts",
       "guillemet": "'",
-      "ancre": "Lire, modifier, annoter ou créer un fichier Word .docx"
+      "ancre": "Word (.docx), comments, proposals and note sources"
     },
     {
       "id": "injection-agents-md--routage-redaction-skill-style-redaction-cabinet",
@@ -1419,7 +1419,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/agent-instructions.ts",
       "guillemet": "'",
-      "ancre": "Rédiger ou relire un acte, un courrier, un document juridique"
+      "ancre": "For legal drafting and correspondence"
     },
     {
       "id": "injection-agents-md--routage-page-a-regarder-outil-artifact",

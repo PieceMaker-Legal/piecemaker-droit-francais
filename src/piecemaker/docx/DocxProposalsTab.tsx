@@ -8,6 +8,7 @@ import { BODY_PART, type TrackedChangeCard } from '@/piecemaker/docx/trackedChan
 
 type DocxProposalsTabProps = {
   trackedChanges: TrackedChangeCard[];
+  readOnly?: boolean;
   editorRef: RefObject<DocxEditorRef>;
   onResolve: (entry: TrackedChangeCard, action: 'accept' | 'reject') => void;
 };
@@ -19,7 +20,7 @@ function trackedChangeLabel(entry: TrackedChangeCard) {
   return `Mise en forme modifiée « ${entry.text.slice(0, 80)} »`;
 }
 
-export function DocxProposalsTab({ trackedChanges, editorRef, onResolve }: DocxProposalsTabProps) {
+export function DocxProposalsTab({ trackedChanges, editorRef, onResolve, readOnly = false }: DocxProposalsTabProps) {
   const showChange = (entry: TrackedChangeCard) => {
     const editor = editorRef.current?.getEditorRef();
     if (!editor) return;
@@ -44,8 +45,8 @@ export function DocxProposalsTab({ trackedChanges, editorRef, onResolve }: DocxP
             <p className="line-clamp-3">{trackedChangeLabel(entry)}</p>
           </button>
           <div className="mt-1.5 flex gap-3 text-xs text-muted-foreground">
-            <button type="button" onClick={() => onResolve(entry, 'accept')} className="hover:text-foreground">Valider</button>
-            <button type="button" onClick={() => onResolve(entry, 'reject')} className="hover:text-foreground">Refuser</button>
+            <button type="button" disabled={readOnly} onClick={() => onResolve(entry, 'accept')} className="hover:text-foreground">Valider</button>
+            <button type="button" disabled={readOnly} onClick={() => onResolve(entry, 'reject')} className="hover:text-foreground">Refuser</button>
           </div>
         </article>
       ))}

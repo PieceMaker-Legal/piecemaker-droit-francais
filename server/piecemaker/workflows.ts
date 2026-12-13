@@ -13,7 +13,7 @@ const INTEGRES: Workflow[] = [{
   id: 'verifier-sources',
   nom: 'Vérifier les sources',
   commande: 'docx sources {document}',
-  prompt: 'Vérifie les sources des notes du document {document}. La commande `pm docx sources {document}` les classe en vert (extrait retrouvé mot pour mot), jaune (doute) et rouge (à vérifier). Si elle échoue, corrige le problème d’exécution puis relance-la. Pour chaque note jaune ou rouge, explique en une phrase pourquoi, retrouve l’extrait mot pour mot dans une pièce du dossier et relie-le avec `pm docx note`. Relance enfin `pm docx sources {document}` et résume le résultat.',
+  prompt: 'Review the sources of {document} with docx-cli. Use the supplied results. If the check failed, fix the error and retry. For each issue, locate the exact passage in the exhibit or official legal source. Link verified passages with pm docx note or notes. Run pm docx sources "{document}" --compact. Report remaining issues in French. Distinguish excerpt matches, support for the claim and legal validity at the relevant date.',
 }];
 
 function valide(entree: Partial<Workflow>): entree is Workflow {

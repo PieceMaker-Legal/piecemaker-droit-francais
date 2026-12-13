@@ -28,6 +28,7 @@ vi.mock('@/piecemaker/docx/documentTarget', () => ({ documentTargetFromEvent: vi
 
 vi.mock('@/shared/api', () => ({
   api: { readFileBlob: vi.fn() },
+  docxReviewRequest: vi.fn(async () => ({ versions: [], annotations: [], choices: {} })),
   artifactsApi: { creator: vi.fn(), detail: vi.fn() },
   authenticatedFetch: vi.fn(),
   identityTerms: vi.fn(async () => []),
@@ -904,4 +905,23 @@ test('un glisser dans une note sans sélection native commente le passage choisi
     if (rectStubbed) Reflect.deleteProperty(rangeProto, 'getBoundingClientRect');
     window.getSelection()?.removeAllRanges();
   }
+});
+
+test('requires an explicit choice before saving an original exhibit', async () => {
+  vi.mocked(authenticatedFetch).mockImplementation(async () => Response.json({ version: 1, original: true }));
+  render(<DocxDocumentViewer file={{ name: 'exemple.docx', path: 'Pièces/exemple.docx' }} projectId="project-fictif" isSidebar onClose={() => undefined} />);
+  const editor = await screen.findByRole('button', { name: 'exemple.docx' });
+  vi.useFakeTimers();
+  const edit = async () => {
+    fireEvent.pointerDown(editor);
+    fireEvent.click(editor);
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+  };
+  await edit();
+  assert.equal(docxSave.mock.calls.length, 0);
+  fireEvent.click(screen.getByRole('button', { name: 'Modifier cette pièce originale' }));
+  await edit();
+  const writes = vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT');
+  assert.equal(writes.length, 1);
+  assert.equal(new Headers(writes[0][1]?.headers).get('X-PieceMaker-Edit-Original'), 'true');
 });

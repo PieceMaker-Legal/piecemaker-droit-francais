@@ -1,15 +1,13 @@
 ---
 name: style-redaction-cabinet
-description: "Appliquer le style de rédaction du cabinet à tout document, avec les modèles Word du cabinet. À utiliser dès qu'il faut rédiger, réviser ou relire un acte de procédure, un courrier ou un document juridique français."
+description: "Use the firm's writing rules and Word templates when drafting or reviewing French legal documents and correspondence."
 ---
 
-# Style rédaction cabinet
+# Firm drafting style
 
-## Style Word
+## Word
 
-Par défaut, le style Word est à configurer. Avant de créer un `.docx`, lance `python3 <dossier de ce skill>/scripts/style-docx.py etat`, puis suis sa réponse.
-
-Crée tout `.docx` avec `python3 <dossier de ce skill>/scripts/style-docx.py creer SORTIE.docx --markdown-file F`. Pour un acte avec template, utilise `--depuis <template>` sans `--markdown-file`, puis remplace les placeholders `{{...}}` avec `docx-cli`. N'utilise pas `docx create`.
+Start with `docx-cli` for the Word workflow. Use this skill for drafting rules, templates and the creation script. Run `python3 <skill-directory>/scripts/style-docx.py etat` before creation. If no profile exists, offer configuration and use the default profile if declined. Use `creer` as described in `docx-cli`. Keep the document in French unless requested otherwise.
 
 ## Documents
 
@@ -22,8 +20,6 @@ Crée tout `.docx` avec `python3 <dossier de ce skill>/scripts/style-docx.py cre
 | Conclusions en défense | [styles/conclusions-en-defense.md](styles/conclusions-en-defense.md) | Aucun |
 | Conclusions d'appel | [styles/conclusions-appel.md](styles/conclusions-appel.md) | Aucun |
 
-Chaque fichier de `styles/` commence par un frontmatter YAML : `type: document` pour un document à rédiger, `type: regle-generale` pour une règle commune à tous les documents. Le bouton Rédiger de l'onglet Catala propose seulement les documents.
+The `type` front matter distinguishes document templates (`document`) from common rules (`regle-generale`). Catala lists document templates only.
 
-En cas de document demandé par l'utilisateur non listé, ajoute une ligne au tableau, et note dans la colonne Règles : "Règle à rédiger à partir de la session <ID de ta session>".
-
-Si la mention existe, propose à l'utilisateur d'ouvrir une session séparée pour rédiger le style, avec instruction de lire [new-style.md](new-style.md).
+If a requested document type is missing, add a row with “Règle à rédiger à partir de la session <ID de ta session>”. If that note already exists, suggest a separate session using [new-style.md](new-style.md).

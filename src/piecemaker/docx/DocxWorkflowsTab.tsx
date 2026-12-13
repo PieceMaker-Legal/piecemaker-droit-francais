@@ -47,7 +47,7 @@ export function DocxWorkflowsTab({ projectId, path, onCible, onDemanderIa }: Pro
     }).catch(() => ({ ok: false, erreur: 'Serveur injoignable.' }));
     setEnCours(false);
     setResultat(reponse);
-    if (!reponse.ok) demanderIa(workflow, `La commande \`pm ${remplirWorkflow(workflow.commande, { document: path, ancre: workflow.ancre })}\` a échoué :\n${reponse.erreur}`);
+    if (!reponse.ok) demanderIa(workflow, `The command \`pm ${remplirWorkflow(workflow.commande, { document: path, ancre: workflow.ancre })}\` failed.\n${reponse.erreur}`);
   };
 
   const aRevoir = resultat?.ok && 'elements' in resultat ? resultat.elements.filter((element) => element.statut !== 'vert') : [];
@@ -62,7 +62,7 @@ export function DocxWorkflowsTab({ projectId, path, onCible, onDemanderIa }: Pro
             {workflow.nom}
           </button>
         ))}
-        <button type="button" disabled={enCours} onClick={() => onDemanderIa(`Charge le skill workflows et crée avec moi un nouveau workflow pour l’onglet Workflows, en partant du document ${path}. Demande-moi d’abord ce qu’il doit faire.`)}
+        <button type="button" disabled={enCours} onClick={() => onDemanderIa(`Load the workflows skill. Help me create a Word workflow for ${path}. First ask what it should do. Use my language.`)}
           className="rounded-md border border-dashed border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-60">
           Créer un workflow avec l’IA
         </button>
@@ -88,7 +88,7 @@ export function DocxWorkflowsTab({ projectId, path, onCible, onDemanderIa }: Pro
         </ul>
       )}
       {actif && aRevoir.length > 0 && (
-        <button type="button" onClick={() => demanderIa(actif, `Résultat de la commande :\n${resume(aRevoir)}`)}
+        <button type="button" onClick={() => demanderIa(actif, `Command results\n${resume(aRevoir)}`)}
           className="self-start rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground">
           Faire expliquer et corriger par l’IA
         </button>

@@ -4,6 +4,7 @@ import { artifactToolContracts } from '../../../piecemaker/vendor/mcp/artifacts/
 import { featureToolContracts } from '../../../piecemaker/vendor/mcp/features/contracts.mjs';
 import {
   catalogue,
+  describeOperations,
   createCatalogue,
   findOperation,
   getProfileOperations,
@@ -25,6 +26,26 @@ describe('registre MCP canonique', () => {
     const search = searchOperations('fil', { query: 'docx sources' });
     expect(search.ok && search.results.map(entry => entry.id)).toEqual(expect.arrayContaining(['features.case.link_note_source', 'features.case.check_docx_sources']));
     expect(findOperation('features.case.check_docx_sources')?.origin.fixedParameters.pm).toEqual(['docx', 'sources']);
+  });
+
+  it('dirige les demandes Word vers le guide et décrit les vrais arguments de liaison', () => {
+    for (const [query, id] of [
+      ['lier une note', 'features.case.link_note_source'],
+      ['lier une note Word', 'features.case.link_note_source'],
+      ['relier plusieurs notes Word', 'features.case.link_note_sources'],
+      ['note de bas de page', 'features.case.link_note_source'],
+      ['vérifier les sources Word', 'features.case.check_docx_sources'],
+      ...['Word', 'modifier un docx', 'ajouter un commentaire Word', 'propositions', 'révision', 'rédiger un acte'].map((term) => [term, 'features.Feature.read']),
+    ]) {
+      const result = searchOperations('dossier', { query });
+      expect(result.ok && result.results[0]?.id, query).toBe(id);
+      if (id === 'features.Feature.read') expect(result.ok && result.results[0]?.description).toContain('docx-cli');
+    }
+    const result = describeOperations('dossier', { operations: ['features.case.link_note_source', 'features.case.check_docx_sources'] });
+    expect(result.ok && result.operations).toMatchObject([
+      { classification: 'action', inputSchema: { properties: { document: { type: 'string' }, note: { type: 'integer' }, quote: { type: 'string' } } } },
+      { classification: 'read', inputSchema: { required: ['document'] } },
+    ]);
   });
 
   it('applique les permissions des trois profils et conserve les deux lecteurs dans chacun', () => {

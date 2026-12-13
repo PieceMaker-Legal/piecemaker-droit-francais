@@ -4,7 +4,8 @@ import path from 'node:path';
 
 import type { DocxCommentChoice, DocxCommentChoiceCommand, DocxEdit, DocxEditAnnotation, DocxReview } from '../../../shared/piecemaker/docx-review.js';
 
-import { DocxDocumentConflictError, readDocxDocumentVersion, saveDocxDocument } from './docx-document.service.js';
+import { DocxDocumentConflictError, readDocxDocumentVersion, commitDocxState } from './docx-document.service.js';
+import { isDocxOriginal, locateDocxDocument, DocxDocumentLocationError } from './docx-document-location.service.js';
 import { applyTrackedEdits, extractDocxBodyText, extractTrackedChangeIds, resolveTrackedChange } from './mike/docxTrackedChanges.js';
 import { withDocxReviewLock } from './docx-review-lock.js';
 
@@ -16,16 +17,21 @@ export class DocxReviewError extends Error {
 
 function sha256(bytes: Buffer) { return createHash('sha256').update(bytes).digest('hex'); }
 
-async function location(project: string, filename: string) {
-  const root = await realpath(project);
-  const file = await realpath(path.resolve(root, filename));
-  if (!file.startsWith(root + path.sep) || !file.toLowerCase().endsWith('.docx')) throw new DocxReviewError('Document Word hors du dossier.', 403);
-  const key = sha256(Buffer.from(path.relative(root, file)));
-  const directory = path.join(root, '.piecemaker', 'word', key);
-  try {
-    if (!(await realpath(directory)).startsWith(root + path.sep)) throw new DocxReviewError('Historique hors du dossier.', 403);
-  } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  return { root, file, directory, metadata: path.join(directory, 'review.json') };
+async function location(project: string, filename: string, register = false) {
+  try { return await locateDocxDocument(project, filename, { register }); }
+  catch (error) {
+    if (error instanceof DocxDocumentLocationError) throw new DocxReviewError(error.message, error.status);
+    throw error;
+  }
+}
+
+function freezeCurrentVersion(review: DocxReview, buffer: Buffer) {
+  if (!review.versions.length) {
+    const id = randomUUID();
+    review.versions.push({ id, version_number: 1, created_at: new Date().toISOString(), source: 'upload' });
+    return [{ id, buffer }];
+  }
+  return review.current_version_id ? [{ id: review.current_version_id, buffer }] : [];
 }
 
 async function readReview(metadata: string): Promise<DocxReview> {
@@ -55,8 +61,20 @@ export async function readDocxReview(project: string, filename: string): Promise
   return { ...review, sha256: sha256(await readFile(target.file)) };
 }
 
-export async function readDocxViewerChoices(project: string, filename: string): Promise<Record<number, DocxCommentChoice>> {
-  const target = await location(project, filename);
+export async function recordDocxCreation(project: string, filename: string) {
+  const target = await location(project, filename, true);
+  await withDocxReviewLock(target.directory, async () => {
+    const review = await readReview(target.metadata);
+    if (review.versions.length) return;
+    const id = randomUUID();
+    review.sha256 = sha256(await readFile(target.file));
+    review.current_version_id = id;
+    review.versions.push({ id, version_number: 1, created_at: new Date().toISOString(), source: 'upload' });
+    await saveReview(target, review);
+  });
+}
+
+export async function readDocxViewerChoices(target: Awaited<ReturnType<typeof location>>): Promise<Record<number, DocxCommentChoice>> {
   return (await readReview(target.metadata)).choices;
 }
 
@@ -110,17 +128,16 @@ async function updateNativeAnnotationStatuses(review: DocxReview, buffer: Buffer
   }
 }
 
-export async function saveDocxViewerDocument(project: string, filename: string, buffer: Buffer, expectedVersion: number, commands: DocxCommentChoiceCommand[] = []) {
-  const target = await location(project, filename);
+export async function saveDocxViewerDocument(project: string, filename: string, buffer: Buffer, expectedVersion: number, commands: DocxCommentChoiceCommand[] = [], editOriginal = false) {
+  const target = await location(project, filename, true);
+  if (!editOriginal && isDocxOriginal(target)) throw new DocxReviewError('Autorisez la modification de la pièce originale.', 403);
   return withDocxReviewLock(target.directory, async () => {
     if (!(await realpath(target.directory)).startsWith(target.root + path.sep)) throw new DocxReviewError('Historique hors du dossier.', 403);
     const review = await readReview(target.metadata);
     applyChoiceCommands(review.choices, commands);
     await updateNativeAnnotationStatuses(review, buffer);
-    const version = await saveDocxDocument(target.file, buffer, expectedVersion);
-    if (!review.current_version_id && !review.versions.length && !review.annotations.length && !Object.keys(review.choices).length) return { ...review, version };
-    review.sha256 = sha256(await readFile(target.file));
-    await saveReview(target, review);
+    const hasReview = review.versions.length || review.annotations.length || Object.keys(review.choices).length;
+    const version = await commitDocxState(target, { buffer, expectedVersion, review: hasReview ? review : undefined });
     return { ...review, version };
   });
 }
@@ -128,8 +145,11 @@ export async function saveDocxViewerDocument(project: string, filename: string, 
 export async function readDocxSnapshot(project: string, filename: string, id: string): Promise<Buffer> {
   const target = await location(project, filename);
   const review = await readReview(target.metadata);
-  if (!review.versions.some((version) => version.id === id)) throw new DocxReviewError('Version introuvable.', 404);
-  return readFile(id === review.current_version_id ? target.file : path.join(target.directory, `${id}.docx`));
+  if (!/^[a-f0-9-]{36}$/.test(id) || !review.versions.some((version) => version.id === id)) throw new DocxReviewError('Version introuvable.', 404);
+  if (id === review.current_version_id) return readFile(target.file);
+  const snapshot = path.join(target.directory, `${id}.docx`);
+  if (!(await lstat(snapshot)).isFile()) throw new DocxReviewError('Version invalide.');
+  return readFile(snapshot);
 }
 
 function editsFrom(input: unknown): DocxEdit[] {
@@ -141,9 +161,10 @@ function editsFrom(input: unknown): DocxEdit[] {
 }
 
 export async function runDocxReview(project: string, filename: string, input: {
-  action: string; edits?: unknown; author?: string; expected_sha256?: string; edit_id?: string;
+  action: string; edits?: unknown; author?: string; expected_sha256?: string; edit_id?: string; editOriginal?: boolean;
 }) {
-  const target = await location(project, filename);
+  const target = await location(project, filename, true);
+  if (isDocxOriginal(target) && (input.editOriginal !== true || !['accept', 'reject'].includes(input.action))) throw new DocxReviewError('Créez une copie de travail de cette pièce avant de la modifier.', 403);
   const previous = operations.get(target.file) ?? Promise.resolve();
   const operation = previous.catch(() => {}).then(() => withDocxReviewLock(target.directory, async () => {
     const version = await readDocxDocumentVersion(target.file);
@@ -153,19 +174,13 @@ export async function runDocxReview(project: string, filename: string, input: {
     if (input.expected_sha256 && input.expected_sha256 !== currentHash) throw new DocxDocumentConflictError('Le document a été modifié. Relisez sa version courante.');
 
     let output: Buffer;
+    let snapshots: { id: string; buffer: Buffer }[] = [];
     let errors: { index: number; reason: string }[] = [];
     if (input.action === 'edit') {
       const edited = await applyTrackedEdits(bytes, editsFrom(input.edits), { author: input.author?.trim() || 'PieceMaker' });
       errors = edited.errors;
       if (!edited.changes.length) throw new DocxReviewError(errors[0]?.reason || 'Aucune modification applicable.');
-      await saveReview(target, review);
-      if (!review.versions.length) {
-        const source = { id: randomUUID(), version_number: 1, created_at: new Date().toISOString(), source: 'upload' as const };
-        await writeFile(path.join(target.directory, `${source.id}.docx`), bytes);
-        review.versions.push(source);
-      } else if (review.current_version_id) {
-        await writeFile(path.join(target.directory, `${review.current_version_id}.docx`), bytes);
-      }
+      snapshots = freezeCurrentVersion(review, bytes);
       const next = { id: randomUUID(), version_number: review.versions.length + 1, created_at: new Date().toISOString(), source: 'assistant_edit' as const };
       review.versions.push(next);
       review.current_version_id = next.id;
@@ -180,14 +195,13 @@ export async function runDocxReview(project: string, filename: string, input: {
       if (!edit) throw new DocxReviewError('Proposition introuvable.', 404);
       if (edit.status !== 'pending') return { ...review, sha256: currentHash, errors };
       const ids = [edit.del_w_id, edit.ins_w_id].filter((id): id is string => Boolean(id));
-      output = (await resolveTrackedChange(bytes, ids, input.action)).bytes;
+      const resolved = await resolveTrackedChange(bytes, ids, input.action);
+      if (!resolved.found) throw new DocxDocumentConflictError('Cette révision ne figure plus dans le document.');
+      output = resolved.bytes;
       edit.status = input.action === 'accept' ? 'accepted' : 'rejected';
     } else throw new DocxReviewError('Commande Word inconnue.');
 
-    await saveDocxDocument(target.file, output, version);
-    review.sha256 = sha256(await readFile(target.file));
-    if (review.current_version_id) await writeFile(path.join(target.directory, `${review.current_version_id}.docx`), await readFile(target.file));
-    await saveReview(target, review);
+    await commitDocxState(target, { buffer: output, review, snapshots, expectedVersion: version });
     return { ...review, errors };
   }));
   operations.set(target.file, operation);
@@ -206,8 +220,10 @@ export async function runDirectDocxReview<T>(project: string, filename: string, 
   inventory(file: string): Promise<DirectDocxRevision[]>;
   mutate(file: string): Promise<T>;
   reasons: DirectDocxReason[];
+  decision?(entry: DirectDocxRevision): DocxEditAnnotation['status'] | undefined;
 }) {
-  const target = await location(project, filename);
+  const target = await location(project, filename, true);
+  if (isDocxOriginal(target)) throw new DocxReviewError('Créez une copie de travail de cette pièce avant de la modifier.', 403);
   return withDocxReviewLock(target.directory, async () => {
     if (!(await realpath(target.directory)).startsWith(target.root + path.sep)) throw new DocxReviewError('Historique hors du dossier.', 403);
     const version = await readDocxDocumentVersion(target.file);
@@ -216,17 +232,31 @@ export async function runDirectDocxReview<T>(project: string, filename: string, 
     await writeFile(staging, before);
     try {
       const fingerprint = (entry: DirectDocxRevision) => JSON.stringify([entry.kind, entry.revisionId, entry.author, entry.date, entry.text]);
-      const previous = new Set((await options.inventory(staging)).map(fingerprint));
+      const original = await options.inventory(staging);
+      const previous = new Set(original.map(fingerprint));
       const result = await options.mutate(staging);
       const after = await readFile(staging);
       if (sha256(before) === sha256(after)) return result;
-      const revisions = (await options.inventory(staging)).filter((entry) => !previous.has(fingerprint(entry)));
+      const current = await options.inventory(staging);
+      const revisions = current.filter((entry) => !previous.has(fingerprint(entry)));
       const groups = new Map<string, DirectDocxRevision[]>();
       for (const entry of revisions) {
         const key = entry.group ?? entry.id;
         groups.set(key, [...(groups.get(key) ?? []), entry]);
       }
       const review = await readReview(target.metadata);
+      if (options.decision) {
+        const remaining = new Set(current.map(fingerprint));
+        for (const annotation of review.annotations) {
+          if (annotation.status !== 'pending') continue;
+          const entries = original.filter((entry) => (entry.kind === 'ins' && entry.revisionId === annotation.ins_w_id)
+            || (entry.kind === 'del' && entry.revisionId === annotation.del_w_id));
+          if (!entries.length || entries.some((entry) => remaining.has(fingerprint(entry)))) continue;
+          const decisions = entries.map(options.decision);
+          if (decisions[0] && decisions.every((value) => value === decisions[0])) annotation.status = decisions[0];
+        }
+      }
+      await updateNativeAnnotationStatuses(review, after);
       const next = { id: randomUUID(), version_number: review.versions.length + (review.versions.length ? 1 : 2), created_at: new Date().toISOString(), source: 'assistant_edit' as const };
       const annotations: DocxEditAnnotation[] = [];
       for (const entries of groups.values()) {
@@ -243,18 +273,11 @@ export async function runDirectDocxReview<T>(project: string, filename: string, 
           reason: reasons.length === 1 ? reasons[0].reason : undefined, status: 'pending' });
       }
       if (sha256(await readFile(target.file)) !== sha256(before)) throw new DocxDocumentConflictError('Le document a été modifié ailleurs. Relisez-le avant de reprendre.');
-      await saveDocxDocument(target.file, after, version);
-      if (!review.versions.length) {
-        const source = { id: randomUUID(), version_number: 1, created_at: new Date().toISOString(), source: 'upload' as const };
-        await writeFile(path.join(target.directory, `${source.id}.docx`), before);
-        review.versions.push(source);
-      } else if (review.current_version_id) await writeFile(path.join(target.directory, `${review.current_version_id}.docx`), before);
+      const snapshots = freezeCurrentVersion(review, before);
       review.versions.push(next);
       review.current_version_id = next.id;
       review.annotations.push(...annotations);
-      review.sha256 = sha256(await readFile(target.file));
-      await writeFile(path.join(target.directory, `${next.id}.docx`), await readFile(target.file));
-      await saveReview(target, review);
+      await commitDocxState(target, { buffer: after, expectedVersion: version, snapshots, review });
       return result;
     } finally { await rm(staging, { force: true }); }
   });

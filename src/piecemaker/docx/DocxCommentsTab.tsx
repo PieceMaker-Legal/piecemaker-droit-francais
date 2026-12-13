@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
-import type { DocxCommentChoice } from '@piecemaker/docx-review';
 
+import type { DocxCommentChoice } from '@piecemaker/docx-review';
 import { CommentAuthor } from '@/piecemaker/docx/CommentAuthorLogo';
 import { CommentMarkdown } from '@/piecemaker/docx/CommentMarkdown';
 import type { CommentQuestion } from '@/piecemaker/docx/commentQuestions';
@@ -26,9 +26,14 @@ type DocxCommentsTabProps = {
   onChoose: (commentId: number, optionId: string | null) => void;
   onReopen: (commentId: number) => void;
   nativeRevisions: ReactNode;
+  reviewPanel?: ReactNode;
+  hasProposals?: boolean;
+  readOnly?: boolean;
+  resolvedHistory?: ReactNode;
+  resolvedHistoryCount?: number;
 };
 
-function NewComment({ quote, onCreate, onCancel }: { quote: string; onCreate: (text: string) => void; onCancel: () => void }) {
+function NewComment({ quote, onCreate, onCancel, readOnly }: { quote: string; onCreate: (text: string) => void; onCancel: () => void; readOnly: boolean }) {
   const [text, setText] = useState('');
   const send = () => {
     if (text.trim()) onCreate(text.trim());
@@ -47,17 +52,18 @@ function NewComment({ quote, onCreate, onCancel }: { quote: string; onCreate: (t
         rows={2}
         placeholder="Votre commentaire…"
         aria-label="Nouveau commentaire"
+        disabled={readOnly}
         className="w-full resize-y rounded-md border border-border bg-background px-2 py-1 text-sm"
       />
       <div className="mt-1.5 flex justify-end gap-1.5">
-        <button type="button" onClick={onCancel} className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted">Annuler</button>
-        <button type="button" onClick={send} disabled={!text.trim()} className="rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-50">Commenter</button>
+        <button type="button" onClick={onCancel} disabled={readOnly} className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50">Annuler</button>
+        <button type="button" onClick={send} disabled={readOnly || !text.trim()} className="rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-50">Commenter</button>
       </div>
     </section>
   );
 }
 
-function Reply({ parent, onReply }: { parent: Comment; onReply: (parent: Comment, text: string) => void }) {
+function Reply({ parent, onReply, readOnly }: { parent: Comment; onReply: (parent: Comment, text: string) => void; readOnly: boolean }) {
   const [text, setText] = useState('');
   const send = () => {
     if (!text.trim()) return;
@@ -73,14 +79,15 @@ function Reply({ parent, onReply }: { parent: Comment; onReply: (parent: Comment
         rows={1}
         placeholder="Répondre…"
         aria-label="Répondre au commentaire"
+        disabled={readOnly}
         className="min-h-[32px] flex-1 resize-y rounded-md border border-border bg-background px-2 py-1 text-sm"
       />
-      <button type="button" onClick={send} disabled={!text.trim()} className="rounded-md bg-primary px-2 text-xs text-primary-foreground disabled:opacity-50">Envoyer</button>
+      <button type="button" onClick={send} disabled={readOnly || !text.trim()} className="rounded-md bg-primary px-2 text-xs text-primary-foreground disabled:opacity-50">Envoyer</button>
     </div>
   );
 }
 
-export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, choices, busy, onChoose, onReopen, nativeRevisions }: DocxCommentsTabProps) {
+export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, choices, busy, onChoose, onReopen, nativeRevisions, reviewPanel, hasProposals, readOnly = false, resolvedHistory, resolvedHistoryCount = 0 }: DocxCommentsTabProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const resolvedRef = useRef<HTMLDetailsElement>(null);
   const threads = comments.filter((comment) => comment.parentId === undefined || comment.parentId === null);
@@ -96,6 +103,7 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
       focusedId={focusedId}
       choice={choices[thread.id]}
       busy={busy}
+      readOnly={readOnly}
       resolved={thread.done}
       onSelect={onSelect}
       onReply={onReply}
@@ -118,15 +126,17 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
         </label>
       )}
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {draftQuote !== null && <NewComment key={draftQuote} quote={draftQuote} onCreate={onCreate} onCancel={onCancelDraft} />}
-        {comments.length === 0 && draftQuote === null && !nativeRevisions && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
+        {draftQuote !== null && <NewComment key={draftQuote} quote={draftQuote} onCreate={onCreate} onCancel={onCancelDraft} readOnly={readOnly} />}
+        {reviewPanel}
+        {comments.length === 0 && draftQuote === null && !nativeRevisions && !hasProposals && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
         {threads.filter((thread) => !thread.done).map(renderThread)}
         {nativeRevisions}
-        {resolvedThreads.length > 0 && (
+        {resolvedThreads.length + resolvedHistoryCount > 0 && (
           <details ref={resolvedRef} className="rounded-lg border border-border">
-            <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Fils résolus ({resolvedThreads.length})</summary>
+            <summary className="cursor-pointer px-3 py-2 text-sm font-medium">{resolvedHistoryCount ? 'Fils résolus et décisions' : 'Fils résolus'} ({resolvedThreads.length + resolvedHistoryCount})</summary>
             <div className="space-y-2 border-t border-border p-3">
               {resolvedThreads.map(renderThread)}
+              {resolvedHistory}
             </div>
           </details>
         )}
@@ -135,7 +145,7 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
   );
 }
 
-function CommentThreadCard({ thread, replies, pending, partialAnswers, focusedId, choice, busy, resolved = false, onSelect, onReply, onResolve, onReopen, onChoose }: {
+function CommentThreadCard({ thread, replies, pending, partialAnswers, focusedId, choice, busy, readOnly, resolved = false, onSelect, onReply, onResolve, onReopen, onChoose }: {
   thread: Comment;
   replies: Comment[];
   pending: CommentQuestion[];
@@ -143,6 +153,7 @@ function CommentThreadCard({ thread, replies, pending, partialAnswers, focusedId
   focusedId: number | null;
   choice: DocxCommentChoice | undefined;
   busy: boolean;
+  readOnly: boolean;
   resolved?: boolean;
   onSelect: (commentId: number) => void;
   onReply: (parent: Comment, text: string) => void;
@@ -156,7 +167,7 @@ function CommentThreadCard({ thread, replies, pending, partialAnswers, focusedId
         <CommentAuthor author={thread.author || 'Inconnu'} />
         <CommentMarkdown>{displayCommentText(getCommentText(thread.content), choice)}</CommentMarkdown>
       </button>
-      {choice && <CommentChoices choice={choice} busy={busy} readOnly={resolved} onChoose={(optionId) => onChoose(thread.id, optionId)} />}
+      {choice && <CommentChoices choice={choice} busy={busy} readOnly={readOnly || resolved} onChoose={(optionId) => onChoose(thread.id, optionId)} />}
       {replies.map((reply) => (
         <div key={reply.id} className="mt-2 border-l-2 border-border pl-2">
           <CommentAuthor author={reply.author || 'Inconnu'} />
@@ -171,10 +182,10 @@ function CommentThreadCard({ thread, replies, pending, partialAnswers, focusedId
       ))}
       {resolved ? <>
         <p className="mt-1.5 text-xs font-medium text-muted-foreground">Résolu</p>
-        <button type="button" onClick={() => onReopen(thread.id)} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground">Rouvrir le fil</button>
+        <button type="button" onClick={() => onReopen(thread.id)} disabled={readOnly} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">Rouvrir le fil</button>
       </> : <>
-        <Reply parent={thread} onReply={onReply} />
-        <button type="button" onClick={() => onResolve(thread.id)} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground">Marquer comme résolu</button>
+        <Reply parent={thread} onReply={onReply} readOnly={readOnly} />
+        <button type="button" onClick={() => onResolve(thread.id)} disabled={readOnly} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">Marquer comme résolu</button>
       </>}
     </article>
   );

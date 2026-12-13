@@ -201,7 +201,7 @@ export async function linkDocxNote(body) {
 export async function checkDocxSources(body) {
   await adoptRunningServerPort();
   const response = await requestJson({ method: 'POST', path: `${LOCAL_BASE}/docx-sources`, body, timeout: 300_000 });
-  return response.elements;
+  return body.compact ? response.summary : response.elements;
 }
 
 export async function runWorkflows(body) {
