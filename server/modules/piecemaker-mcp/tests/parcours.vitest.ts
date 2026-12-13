@@ -134,8 +134,7 @@ function orchestrateurFixture() {
     changeChatProvider() {},
     contextRatio: async () => null,
     sessionModel: () => null,
-    defaultModel: async () => 'modele-fictif',
-    models: async () => [],
+    modelCatalog: async () => ({ DEFAULT: 'modele-fictif', OPTIONS: [] }),
     permissions: async () => ({ allowedTools: [], disallowedTools: [] }),
     lastAnswer: async () => 'Réponse fictive',
     history: async () => [],
@@ -521,7 +520,8 @@ describe('parcours dégradés', () => {
     try {
       const controller = new AbortController();
       const pending = session.call('act', 'legal.connexion', { etape: 'client_id' }, { signal: controller.signal });
-      setTimeout(() => controller.abort(), 150);
+      await vi.waitFor(() => expect(fs.readFileSync(pidFile, 'utf8').trim().split('\n').filter(Boolean)).toHaveLength(1), { timeout: 5000 });
+      controller.abort();
       const cancelled = await pending;
       expect(cancelled.refused).toBe(false);
       if (!cancelled.refused) {
@@ -554,7 +554,7 @@ describe('consultation juridique réelle', () => {
     const root = newCaseRoot('piecebridge-parcours-reel-');
     const envFile = path.join(root, 'legifrance.env');
     fs.writeFileSync(envFile, '');
-    useEnv({ LEGIFRANCE_ENV_FILE: envFile });
+    useEnv({ LEGIFRANCE_ENV_FILE: envFile, LEGIFRANCE_CLIENT_ID_PLUGIN: '', LEGIFRANCE_CLIENT_ID: '', LEGIFRANCE_CLIENT_SECRET_PLUGIN: '', LEGIFRANCE_CLIENT_SECRET: '' });
     const facade = await openFacade({ profile: 'dossier', mode: 'compact', caseRoot: path.join(root, 'dossier') });
     try {
       const refused = await facade.call('consulter_article', { article_id: 'LEGIARTI000000000000' });

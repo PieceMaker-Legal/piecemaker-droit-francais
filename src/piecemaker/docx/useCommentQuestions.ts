@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { DocxEditorRef } from '@eigenpal/docx-editor-react';
-import { getCommentText } from '@eigenpal/docx-editor-core/utils/comments';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
 
 import { useOptionalProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
+import { getCommentText } from '@/piecemaker/docx/commentChoices';
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
 import {
   bindQuestionSession,

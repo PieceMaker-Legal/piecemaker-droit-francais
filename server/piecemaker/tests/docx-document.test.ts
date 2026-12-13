@@ -60,6 +60,29 @@ test('PUT saves the DOCX and GET version returns the saved version', async () =>
   });
 });
 
+test('enregistre les choix avec le document et refuse une sélection concurrente', async () => {
+  await withDocxServer(async (baseUrl, projectId) => {
+    const url = documentUrl(baseUrl, '', projectId, 'acte.docx');
+    const versionUrl = documentUrl(baseUrl, '/version', projectId, 'acte.docx') + '&includeChoices=true';
+    const initial = await fetch(url, { method: 'PUT', body: await docxBytes() });
+    const { version } = await initial.json() as { version: number };
+    const upload = async (commands: unknown, match = version) => {
+      const body = new FormData();
+      body.append('commands', JSON.stringify(commands));
+      body.append('document', new Blob([new Uint8Array(await docxBytes())]), 'acte.docx');
+      return fetch(url, { method: 'PUT', headers: { 'If-Match': String(match) }, body });
+    };
+    const choose = { type: 'select', commentId: 0, optionId: '0' };
+    const saved = await upload([{ type: 'add-options', commentId: 0, original: 'A', options: [{ id: '0', text: 'B' }] }, choose]);
+    assert.equal(saved.status, 200);
+    const current = await saved.json() as { version: number; choices: Record<number, { selected: string }> };
+    assert.equal(current.choices[0].selected, '0');
+    assert.equal((await upload([{ ...choose, optionId: null }], 1)).status, 409);
+    assert.equal((await upload(null, current.version)).status, 400);
+    assert.deepEqual(await (await fetch(versionUrl)).json(), current);
+  });
+});
+
 test('PUT refuses a stale version with a conflict', async () => {
   await withDocxServer(async (baseUrl, projectId) => {
     const url = documentUrl(baseUrl, '', projectId, 'acte.docx');

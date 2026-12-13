@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { DocxEditor, type DocxEditorRef } from '@eigenpal/docx-editor-react';
 import { parseDocx, type Document as DocxModel } from '@eigenpal/docx-editor-core';
 import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
@@ -15,9 +15,11 @@ import fr from '@eigenpal/docx-editor-i18n/fr';
 import './docxDocumentViewer.css';
 
 import { useAuth } from '@/modules/auth';
+import type { DocxCommentChoice, DocxCommentChoiceCommand } from '@piecemaker/docx-review';
+import { chooseCommentText, commentChoices } from '@/piecemaker/docx/commentChoices';
 import { useCommentQuestions } from '@/piecemaker/docx/useCommentQuestions';
 import { useCitationPassage } from '@/piecemaker/citations/citationPassage';
-import { clearDocxCitationHighlight, highlightCitationInDocx } from '@/piecemaker/citations/docxPassage';
+import { citationRangeInDoc, clearDocxCitationHighlight, highlightCitationInDocx } from '@/piecemaker/citations/docxPassage';
 import { api, authenticatedFetch, identityTerms } from '@/shared/api';
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
@@ -157,8 +159,8 @@ function nextFrames(count: number) {
   });
 }
 
-function countThreads(comments: { parentId?: number | null }[]) {
-  return comments.filter((comment) => comment.parentId == null).length;
+function countThreads(comments: { parentId?: number | null; done?: boolean }[]) {
+  return comments.filter((comment) => comment.parentId == null && !comment.done).length;
 }
 
 function markPendingComment(view: EditorView, commentId: number | null) {
@@ -266,6 +268,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [conflict, setConflict] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [savedChoices, setSavedChoices] = useState<Record<number, DocxCommentChoice>>({});
+  const [choosing, setChoosing] = useState(false);
+  const [sourcesVersion, setSourcesVersion] = useState('');
+  const pendingChoices = useRef<DocxCommentChoiceCommand[]>([]);
+  const choices = useMemo(() => commentChoices(comments, savedChoices, editorRef.current?.getEditorRef()?.getView()?.state.doc), [comments, savedChoices]);
   const commentsRef = useRef(comments);
   commentsRef.current = comments;
   const commentIdsRef = useRef(createCommentIdAllocator());
@@ -322,7 +329,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const epoch = documentEpochRef.current;
     const requestVersion = (filePath: string) => {
       const query = new URLSearchParams({ projectId: projectId ?? '', path: filePath });
-      if (includeArtifact) query.set('includeArtifact', 'true');
+      query.set('includeSources', 'true');
+      if (includeArtifact) {
+        query.set('includeArtifact', 'true');
+        query.set('includeChoices', 'true');
+      }
       return authenticatedFetch(`/api/piecemaker/docx-document/version?${query}`);
     };
     let filePath = resolvedPathRef.current;
@@ -336,8 +347,9 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (epoch === documentEpochRef.current) resolvedPathRef.current = filePath;
-    const current = (await response.json()) as { version: number; artifact?: boolean };
-    return { filePath, version: current.version, artifact: Boolean(current.artifact) };
+    const current = (await response.json()) as { version: number; artifact?: boolean; choices?: Record<number, DocxCommentChoice>; sourcesVersion?: number };
+    if (epoch === documentEpochRef.current) setSourcesVersion(`${current.version}:${current.sourcesVersion ?? 0}`);
+    return { filePath, version: current.version, artifact: Boolean(current.artifact), choices: current.choices };
   }, [projectId]);
 
   const load = useCallback(async (discardChanges = false) => {
@@ -346,7 +358,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (loadingEpochRef.current === epoch) return;
     loadingEpochRef.current = epoch;
     try {
-      const { filePath, version, artifact } = await fetchVersion(true);
+      const { filePath, version, artifact, choices: persisted } = await fetchVersion(true);
       if (epoch !== documentEpochRef.current) return;
       const response = await api.readFileBlob(projectId, filePath);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -367,6 +379,9 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       savePromiseRef.current = Promise.resolve(true);
       setConflict(false);
       versionRef.current = version;
+      pendingChoices.current = [];
+      setChoosing(false);
+      setSavedChoices(persisted ?? {});
       setError(null);
       setEnAttente(false);
       if (editor && parsed) {
@@ -435,6 +450,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const filePath = resolvedPathRef.current;
     const epoch = documentEpochRef.current;
     savingRef.current = true;
+    const commands = pendingChoices.current;
     const snapshot = editor.save();
     void snapshot.catch(() => {});
     const operation = savePromiseRef.current.then(async () => {
@@ -443,19 +459,28 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         const buffer = await snapshot;
         if (!buffer) throw new Error('Le document ne peut pas être enregistré.');
         const documentQuery = new URLSearchParams({ projectId: projectId ?? '', path: filePath });
-        const response = await authenticatedFetch(`/api/piecemaker/docx-document?${documentQuery}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': DOCX_MIME_TYPE, 'If-Match': String(versionRef.current) },
-          body: buffer,
-        });
+        const withChoices = commands.length > 0 && commands === pendingChoices.current;
+        const headers: Record<string, string> = { 'If-Match': String(versionRef.current) };
+        let body: FormData | ArrayBuffer = buffer;
+        if (withChoices) {
+          body = new FormData();
+          body.append('commands', JSON.stringify(commands));
+          body.append('document', new Blob([buffer], { type: DOCX_MIME_TYPE }), 'document.docx');
+        } else headers['Content-Type'] = DOCX_MIME_TYPE;
+        const response = await authenticatedFetch(`/api/piecemaker/docx-document?${documentQuery}`, { method: 'PUT', headers, body });
         if (response.status === 409) {
           setConflict(true);
           return false;
         }
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const saved = (await response.json()) as { version: number };
+        if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `HTTP ${response.status}`);
+        const saved = (await response.json()) as { version: number; choices?: Record<number, DocxCommentChoice> };
         if (epoch === documentEpochRef.current && filePath === resolvedPathRef.current) {
           versionRef.current = saved.version;
+          if (withChoices) {
+            pendingChoices.current = [];
+            setSavedChoices(saved.choices ?? {});
+            setChoosing(false);
+          }
         }
         savedEditVersionRef.current = editVersion;
         setConflict(false);
@@ -680,6 +705,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const closeSidePanel = () => {
     setIdentityLookup({ projectId, filePath: file.path, target: null });
+    setPanelOpen(false);
     editorRef.current?.getEditorRef()?.getView()?.focus();
   };
 
@@ -767,8 +793,56 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     commentQuestions.askReply(reply, parent);
   };
 
-  const resolveComment = (commentId: number) => {
-    changeComments(commentsRef.current.map((comment) => comment.id === commentId ? { ...comment, done: true } : comment));
+  const choose = async (commentId: number, optionId: string | null) => {
+    const choice = choices[commentId];
+    if (choosing || !choice || choice.selected === optionId) return;
+    const epoch = documentEpochRef.current;
+    setChoosing(true);
+    try {
+      if (!await flush() || epoch !== documentEpochRef.current) return;
+      const view = editorRef.current?.getEditorRef()?.getView();
+      if (!view) return;
+      const { transaction, commands } = chooseCommentText(view.state, choice, optionId, savedChoices[commentId]);
+      view.dispatch(transaction);
+      pendingChoices.current = commands;
+      userEditingRef.current = true;
+      scheduleSave();
+      await save();
+    } catch (reason) {
+      setError(shownError(reason));
+    } finally {
+      if (!pendingChoices.current.length) setChoosing(false);
+    }
+  };
+
+  const showPassage = (text: string) => {
+    const editor = editorRef.current?.getEditorRef();
+    const view = editor?.getView();
+    if (!editor || !view || !text) return false;
+    const range = citationRangeInDoc(view.state.doc, text);
+    if (!range) return false;
+    editor.highlightRange(range.from, range.to);
+    renderedDomContextRef.current?.findElementsForRange(range.from, range.to)[0]?.scrollIntoView({ block: 'center' });
+    return true;
+  };
+
+  const showNote = (type: 'footnote' | 'endnote', id: number, excerpt: string) => {
+    const editor = editorRef.current?.getEditorRef();
+    const view = editor?.getView();
+    if (!editor || !view) return;
+    let found = false;
+    view.state.doc.descendants((node, position) => {
+      if (found || !node.isText || !node.marks.some(mark => mark.type.name === 'footnoteRef' && Number(mark.attrs.id) === id && (mark.attrs.noteType ?? 'footnote') === type)) return;
+      found = true;
+      editor.highlightRange(position, position + node.nodeSize);
+      renderedDomContextRef.current?.findElementsForRange(position, position + node.nodeSize)[0]?.scrollIntoView({ block: 'center' });
+    });
+    if (!found && !showPassage(excerpt)) setError('Appel de note introuvable dans le document.');
+  };
+
+  const resolveComment = (commentId: number, done = true) => {
+    if (done) setFocusedCommentId(null);
+    changeComments(commentsRef.current.map((comment) => comment.id === commentId ? { ...comment, done } : comment));
     userEditingRef.current = true;
     scheduleSave();
   };
@@ -788,6 +862,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         onSelect={(id) => { setFocusedCommentId(id); editorRef.current?.scrollToCommentId(id); }}
         onReply={replyToComment}
         onResolve={resolveComment}
+        onReopen={(id) => resolveComment(id, false)}
+        choices={choices}
+        busy={choosing}
+        onChoose={choose}
+        nativeRevisions={trackedChanges.length > 0 && <DocxProposalsTab trackedChanges={trackedChanges} editorRef={editorRef} onResolve={resolveTrackedChange} />}
         draftQuote={commentDraft}
         onCreate={createDraftComment}
         onCancelDraft={cancelCommentDraft}
@@ -798,12 +877,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       ? <IdentityTab mode="open" text={currentIdentityTarget.text} consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }} onClose={closeSidePanel} />
       : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un nom surligné dans le document pour afficher sa fiche.</p>;
     if (panelTab === 'workflows') return projectId
-      ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={(texte) => highlightCitationInDocx(pagedEditorViews(editorRef.current?.getEditorRef() ?? null), texte)} onDemanderIa={(prompt) => { setDemandeChat(prompt); openPanel('chat'); }} />
+      ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={showPassage} onDemanderIa={(prompt) => { setDemandeChat(prompt); openPanel('chat'); }} />
       : null;
-    if (panelTab === 'sources') return projectId && currentIdentityTarget?.kind === 'note'
-      ? <DocxSourcesPanel key={`${file.path}:${currentIdentityTarget.type}:${currentIdentityTarget.id}`} projectId={projectId} path={currentIdentityTarget.documentPath} note={currentIdentityTarget} onClose={closeSidePanel} />
-      : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un appel de note dans le document pour afficher ses sources.</p>;
-    return <DocxProposalsTab trackedChanges={trackedChanges} editorRef={editorRef} onResolve={resolveTrackedChange} />;
+    const note = currentIdentityTarget?.kind === 'note' ? currentIdentityTarget : undefined;
+    return projectId && <DocxSourcesPanel key={`${loaded.filePath}:${note?.type}:${note?.id}`} projectId={projectId} path={loaded.filePath} note={note} refreshKey={sourcesVersion} onSelectNote={showNote} onClose={closeSidePanel} />;
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -895,6 +972,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         <button type="button" onClick={() => { void overwriteExternal(); }} className="underline">Enregistrer ma version</button>
       </div>}
       {error && <p className="border-b border-border px-3 py-1.5 text-xs text-destructive">{error}</p>}
+      {error && choosing && !conflict && <button type="button" className="self-start px-3 text-xs underline" onClick={() => { void reloadExternal(); }}>Recharger la version du disque</button>}
       {enAttente && <p role="status" className="border-b border-border px-3 py-1.5 text-xs text-muted-foreground">Enregistrement en attente. Nouvelle tentative automatique.</p>}
       {commentQuestions.notice && <p role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">{commentQuestions.notice}</p>}
       {loaded ? (
@@ -925,7 +1003,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
             title: 'Document',
             icon: <PanelRight className="h-4 w-4" />,
             render: () => (
-              <DocxSidePanel tab={panelTab} onTab={setPanelTab} counts={{ comments: commentCount }}>
+              <DocxSidePanel tab={panelTab} onTab={(tab) => {
+                if (tab === 'sources') setIdentityLookup({ projectId, filePath: file.path, target: null });
+                setPanelTab(tab);
+              }} counts={{ comments: commentCount }}>
                 {panelContent()}
               </DocxSidePanel>
             ),

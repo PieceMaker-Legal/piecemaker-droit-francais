@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { getCommentText } from '@eigenpal/docx-editor-core/utils/comments';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
+import type { DocxCommentChoice } from '@piecemaker/docx-review';
 
 import { CommentAuthor } from '@/piecemaker/docx/CommentAuthorLogo';
 import { CommentMarkdown } from '@/piecemaker/docx/CommentMarkdown';
 import type { CommentQuestion } from '@/piecemaker/docx/commentQuestions';
+import { commentDisplayText, getCommentText } from '@/piecemaker/docx/commentChoices';
 
 type DocxCommentsTabProps = {
   comments: Comment[];
@@ -20,6 +21,11 @@ type DocxCommentsTabProps = {
   onCreate: (text: string) => void;
   onCancelDraft: () => void;
   focusedId: number | null;
+  choices: Record<number, DocxCommentChoice>;
+  busy: boolean;
+  onChoose: (commentId: number, optionId: string | null) => void;
+  onReopen: (commentId: number) => void;
+  nativeRevisions: ReactNode;
 };
 
 function NewComment({ quote, onCreate, onCancel }: { quote: string; onCreate: (text: string) => void; onCancel: () => void }) {
@@ -74,12 +80,35 @@ function Reply({ parent, onReply }: { parent: Comment; onReply: (parent: Comment
   );
 }
 
-export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId }: DocxCommentsTabProps) {
+export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, choices, busy, onChoose, onReopen, nativeRevisions }: DocxCommentsTabProps) {
   const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focusedId !== null) listRef.current?.querySelector(`[data-docx-comment="${focusedId}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [focusedId]);
+  const resolvedRef = useRef<HTMLDetailsElement>(null);
   const threads = comments.filter((comment) => comment.parentId === undefined || comment.parentId === null);
+  const resolvedThreads = threads.filter((thread) => thread.done);
+  const focusedResolved = resolvedThreads.some((thread) => thread.id === focusedId);
+  const renderThread = (thread: Comment) => (
+    <CommentThreadCard
+      key={thread.id}
+      thread={thread}
+      replies={comments.filter((comment) => comment.parentId === thread.id)}
+      pending={questions.filter((question) => question.commentId === thread.id)}
+      partialAnswers={partialAnswers}
+      focusedId={focusedId}
+      choice={choices[thread.id]}
+      busy={busy}
+      resolved={thread.done}
+      onSelect={onSelect}
+      onReply={onReply}
+      onResolve={onResolve}
+      onReopen={onReopen}
+      onChoose={onChoose}
+    />
+  );
+  useEffect(() => {
+    if (focusedId === null) return;
+    if (focusedResolved && resolvedRef.current) resolvedRef.current.open = true;
+    listRef.current?.querySelector(`[data-docx-comment="${focusedId}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [focusedId, focusedResolved]);
   return (
     <div className="flex h-full min-h-0 flex-col">
       {providerLabel && (
@@ -90,35 +119,98 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
       )}
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {draftQuote !== null && <NewComment key={draftQuote} quote={draftQuote} onCreate={onCreate} onCancel={onCancelDraft} />}
-        {threads.length === 0 && draftQuote === null && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
-        {threads.map((thread) => {
-          const replies = comments.filter((comment) => comment.parentId === thread.id);
-          const pending = questions.filter((question) => question.commentId === thread.id);
-          return (
-            <article key={thread.id} data-docx-comment={thread.id} className={`rounded-lg border p-2.5 text-sm ${thread.id === focusedId ? 'border-primary' : 'border-border'} ${thread.done ? 'opacity-60' : ''}`}>
-              <button type="button" onClick={() => onSelect(thread.id)} className="block w-full text-left" title="Voir dans le document">
-                <CommentAuthor author={thread.author || 'Inconnu'} />
-                <CommentMarkdown>{getCommentText(thread.content)}</CommentMarkdown>
-              </button>
-              {replies.map((reply) => (
-                <div key={reply.id} className="mt-2 border-l-2 border-border pl-2">
-                  <CommentAuthor author={reply.author || 'Inconnu'} />
-                  <CommentMarkdown>{getCommentText(reply.content)}</CommentMarkdown>
-                </div>
-              ))}
-              {pending.map((question) => (
-                <div key={question.token} role="status" className="mt-2 border-l-2 border-primary pl-2 text-xs text-muted-foreground">
-                  <strong>{question.providerLabel} répond…</strong>
-                  {partialAnswers[question.token] && <CommentMarkdown>{partialAnswers[question.token]}</CommentMarkdown>}
-                </div>
-              ))}
-              {thread.done && <p className="mt-1.5 text-xs font-medium text-muted-foreground">Résolu</p>}
-              {!thread.done && <Reply parent={thread} onReply={onReply} />}
-              {!thread.done && <button type="button" onClick={() => onResolve(thread.id)} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground">Marquer comme résolu</button>}
-            </article>
-          );
-        })}
+        {comments.length === 0 && draftQuote === null && !nativeRevisions && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
+        {threads.filter((thread) => !thread.done).map(renderThread)}
+        {nativeRevisions}
+        {resolvedThreads.length > 0 && (
+          <details ref={resolvedRef} className="rounded-lg border border-border">
+            <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Fils résolus ({resolvedThreads.length})</summary>
+            <div className="space-y-2 border-t border-border p-3">
+              {resolvedThreads.map(renderThread)}
+            </div>
+          </details>
+        )}
       </div>
     </div>
+  );
+}
+
+function CommentThreadCard({ thread, replies, pending, partialAnswers, focusedId, choice, busy, resolved = false, onSelect, onReply, onResolve, onReopen, onChoose }: {
+  thread: Comment;
+  replies: Comment[];
+  pending: CommentQuestion[];
+  partialAnswers: Record<string, string>;
+  focusedId: number | null;
+  choice: DocxCommentChoice | undefined;
+  busy: boolean;
+  resolved?: boolean;
+  onSelect: (commentId: number) => void;
+  onReply: (parent: Comment, text: string) => void;
+  onResolve: (commentId: number) => void;
+  onReopen: (commentId: number) => void;
+  onChoose: (commentId: number, optionId: string | null) => void;
+}) {
+  return (
+    <article data-docx-comment={thread.id} className={`rounded-lg border p-2.5 text-sm ${thread.id === focusedId ? 'border-primary' : 'border-border'}`}>
+      <button type="button" onClick={() => onSelect(thread.id)} className="block w-full text-left" title="Voir dans le document">
+        <CommentAuthor author={thread.author || 'Inconnu'} />
+        <CommentMarkdown>{displayCommentText(getCommentText(thread.content), choice)}</CommentMarkdown>
+      </button>
+      {choice && <CommentChoices choice={choice} busy={busy} readOnly={resolved} onChoose={(optionId) => onChoose(thread.id, optionId)} />}
+      {replies.map((reply) => (
+        <div key={reply.id} className="mt-2 border-l-2 border-border pl-2">
+          <CommentAuthor author={reply.author || 'Inconnu'} />
+          <CommentMarkdown>{displayCommentText(getCommentText(reply.content), choice)}</CommentMarkdown>
+        </div>
+      ))}
+      {pending.map((question) => (
+        <div key={question.token} role="status" className="mt-2 border-l-2 border-primary pl-2 text-xs text-muted-foreground">
+          <strong>{question.providerLabel} répond…</strong>
+          {partialAnswers[question.token] && <CommentMarkdown>{displayCommentText(partialAnswers[question.token], choice)}</CommentMarkdown>}
+        </div>
+      ))}
+      {resolved ? <>
+        <p className="mt-1.5 text-xs font-medium text-muted-foreground">Résolu</p>
+        <button type="button" onClick={() => onReopen(thread.id)} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground">Rouvrir le fil</button>
+      </> : <>
+        <Reply parent={thread} onReply={onReply} />
+        <button type="button" onClick={() => onResolve(thread.id)} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground">Marquer comme résolu</button>
+      </>}
+    </article>
+  );
+}
+
+function displayCommentText(text: string, choice: DocxCommentChoice | undefined) {
+  return choice ? commentDisplayText(text) : text;
+}
+
+function CommentChoices({ choice, busy, readOnly = false, onChoose }: { choice: DocxCommentChoice; busy: boolean; readOnly?: boolean; onChoose: (optionId: string | null) => void }) {
+  const optionLabel = (optionId: string | null) => optionId === null
+    ? 'Texte d’origine'
+    : choice.options.find((option) => option.id === optionId)?.text ?? 'Option retirée';
+  return (
+    <section aria-label="Choix de révision" className="mt-2 rounded-md bg-muted/50 p-2">
+      <p className="mb-1 text-xs font-medium">Choisir une version</p>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" aria-label="Choisir le texte d’origine" aria-pressed={choice.selected === null} disabled={busy || readOnly} onClick={() => onChoose(null)} className="rounded-md border border-border px-2 py-1 text-left text-xs hover:bg-background disabled:opacity-50">
+          <span className="block font-medium">Texte d’origine{choice.selected === null ? ' · Choix actif' : ''}</span>
+          <span>{choice.original}</span>
+        </button>
+        {choice.options.map((option) => (
+          <button key={option.id} type="button" aria-pressed={choice.selected === option.id} disabled={busy || readOnly} onClick={() => onChoose(option.id)} className="rounded-md border border-border px-2 py-1 text-left text-xs hover:bg-background disabled:opacity-50">
+            {option.text}{choice.selected === option.id ? ' · Choix actif' : ''}
+          </button>
+        ))}
+      </div>
+      {choice.history.length > 0 && (
+        <ol aria-label="Historique des choix" className="mt-2 space-y-1 border-t border-border pt-2 text-xs text-muted-foreground">
+          {choice.history.map((entry, index) => (
+            <li key={`${entry.at}:${index}`}>
+              <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time> : {optionLabel(entry.optionId)}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }

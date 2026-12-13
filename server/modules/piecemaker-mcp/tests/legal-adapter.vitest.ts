@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDispatchSession, createLegalAdapter } from '../index.js';
 import type { DispatchOutcome } from '../index.js';
@@ -252,7 +252,8 @@ describe('adaptateur Légifrance à démarrage différé', () => {
     try {
       const controller = new AbortController();
       const pending = session.call('act', 'legal.connexion', { etape: 'client_id' }, { signal: controller.signal });
-      setTimeout(() => controller.abort(), 150);
+      await vi.waitFor(() => expect(pidsOf(pidFile)).toHaveLength(1), { timeout: 5000 });
+      controller.abort();
       const cancelled = await pending;
       expect(cancelled.refused).toBe(false);
       expect(resultOf(cancelled).isError).toBe(true);
@@ -281,7 +282,8 @@ describe('adaptateur Légifrance à démarrage différé', () => {
     try {
       const controller = new AbortController();
       const pending = session.call('act', 'legal.connexion', { etape: 'client_id' }, { signal: controller.signal });
-      setTimeout(() => controller.abort(), 150);
+      await vi.waitFor(() => expect(pidsOf(pidFile)).toHaveLength(1), { timeout: 5000 });
+      controller.abort();
       const cancelled = await pending;
       expect(cancelled.refused).toBe(false);
       expect(resultOf(cancelled).isError).toBe(true);
@@ -391,7 +393,7 @@ describe('échange réel avec le moteur Python', () => {
     const directory = makeTemporaryDirectory('pm-legal-reel-');
     const envFile = path.join(directory, 'legifrance.env');
     writeFileSync(envFile, '');
-    useEnv({ LEGIFRANCE_ENV_FILE: envFile });
+    useEnv({ LEGIFRANCE_ENV_FILE: envFile, LEGIFRANCE_CLIENT_ID_PLUGIN: '', LEGIFRANCE_CLIENT_ID: '', LEGIFRANCE_CLIENT_SECRET_PLUGIN: '', LEGIFRANCE_CLIENT_SECRET: '' });
     const options = { timeoutMs: 60_000 };
 
     const adapter = createLegalAdapter();

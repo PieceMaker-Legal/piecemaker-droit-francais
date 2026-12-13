@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { DocxEdit, DocxEditAnnotation, DocxReview } from '../../../shared/piecemaker/docx-review.js';
+import type { DocxCommentChoice, DocxCommentChoiceCommand, DocxEdit, DocxEditAnnotation, DocxReview } from '../../../shared/piecemaker/docx-review.js';
 
 import { DocxDocumentConflictError, readDocxDocumentVersion, saveDocxDocument } from './docx-document.service.js';
-import { applyTrackedEdits, resolveTrackedChange } from './mike/docxTrackedChanges.js';
+import { applyTrackedEdits, extractDocxBodyText, extractTrackedChangeIds, resolveTrackedChange } from './mike/docxTrackedChanges.js';
 import { withDocxReviewLock } from './docx-review-lock.js';
 
 const operations = new Map<string, Promise<unknown>>();
@@ -29,10 +29,15 @@ async function location(project: string, filename: string) {
 }
 
 async function readReview(metadata: string): Promise<DocxReview> {
-  try { return JSON.parse(await readFile(metadata, 'utf8')); }
+  try {
+    if (!(await lstat(metadata)).isFile()) throw new DocxReviewError('Historique Word invalide.');
+    const review = JSON.parse(await readFile(metadata, 'utf8')) as DocxReview;
+    review.choices ??= {};
+    return review;
+  }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return { sha256: '', current_version_id: null, versions: [], annotations: [] };
+    return { sha256: '', current_version_id: null, versions: [], annotations: [], choices: {} };
   }
 }
 
@@ -46,7 +51,78 @@ async function saveReview(target: Awaited<ReturnType<typeof location>>, review: 
 
 export async function readDocxReview(project: string, filename: string): Promise<DocxReview> {
   const target = await location(project, filename);
-  return { ...await readReview(target.metadata), sha256: sha256(await readFile(target.file)) };
+  const review = await readReview(target.metadata);
+  return { ...review, sha256: sha256(await readFile(target.file)) };
+}
+
+export async function readDocxViewerChoices(project: string, filename: string): Promise<Record<number, DocxCommentChoice>> {
+  const target = await location(project, filename);
+  return (await readReview(target.metadata)).choices;
+}
+
+function applyChoiceCommands(choices: Record<number, DocxCommentChoice>, commands: DocxCommentChoiceCommand[]) {
+  if (!Array.isArray(commands) || commands.length > 100) throw new DocxReviewError('Commandes de choix Word invalides.');
+  for (const command of commands) {
+    if (!command || !Number.isSafeInteger(command.commentId) || command.commentId < 0) throw new DocxReviewError('Identifiant de commentaire invalide.');
+    let choice = choices[command.commentId];
+    if (command.type === 'add-options') {
+      if (typeof command.original !== 'string' || !Array.isArray(command.options) || !command.options.length || command.options.length > 100) throw new DocxReviewError('Options de commentaire invalides.');
+      if (choice && choice.original !== command.original) throw new DocxDocumentConflictError('Le texte d’origine du commentaire a changé.');
+      if (!choice) {
+        choice = { commentId: command.commentId, original: command.original, options: [], selected: null, history: [] };
+        choices[command.commentId] = choice;
+      }
+      const seriesId = randomUUID();
+      const createdAt = new Date().toISOString();
+      const ids = new Set(choice.options.map((option) => option.id));
+      const options = command.options.map((option) => {
+        if (!option || typeof option.id !== 'string' || !option.id || typeof option.text !== 'string' || !option.text || option.text === choice.original || option.text.length > 10000 || ids.has(option.id)) throw new DocxReviewError('Option de commentaire invalide.');
+        ids.add(option.id);
+        return { id: option.id, text: option.text, seriesId, createdAt };
+      });
+      choice.options.push(...options);
+    } else if (command.type === 'select') {
+      if (!choice || (command.optionId !== null && (typeof command.optionId !== 'string' || !choice.options.some((option) => option.id === command.optionId)))) throw new DocxDocumentConflictError('Option de commentaire introuvable.');
+      if (choice.selected !== command.optionId) {
+        choice.selected = command.optionId;
+        choice.history.push({ optionId: command.optionId, at: new Date().toISOString() });
+      }
+    } else throw new DocxReviewError('Commande de choix Word inconnue.');
+  }
+}
+
+async function updateNativeAnnotationStatuses(review: DocxReview, buffer: Buffer) {
+  if (!review.annotations.some((annotation) => annotation.status === 'pending')) return;
+  const ids = new Set((await extractTrackedChangeIds(buffer)).map((revision) => `${revision.kind}:${revision.w_id}`));
+  const text = await extractDocxBodyText(buffer);
+  for (const annotation of review.annotations) {
+    if (annotation.status !== 'pending') continue;
+    const revisionIds = [annotation.del_w_id && `del:${annotation.del_w_id}`, annotation.ins_w_id && `ins:${annotation.ins_w_id}`].filter((id): id is string => Boolean(id));
+    if (!revisionIds.length || revisionIds.some((id) => ids.has(id))) continue;
+    const inserted = `${annotation.context_before}${annotation.inserted_text}${annotation.context_after}`;
+    const deleted = `${annotation.context_before}${annotation.deleted_text}${annotation.context_after}`;
+    if (inserted === deleted) continue;
+    const occurrences = (value: string) => value ? text.split(value).length - 1 : 0;
+    const insertedCount = occurrences(inserted);
+    const deletedCount = occurrences(deleted);
+    if (insertedCount === 1 && deletedCount === 0) annotation.status = 'accepted';
+    else if (deletedCount === 1 && insertedCount === 0) annotation.status = 'rejected';
+  }
+}
+
+export async function saveDocxViewerDocument(project: string, filename: string, buffer: Buffer, expectedVersion: number, commands: DocxCommentChoiceCommand[] = []) {
+  const target = await location(project, filename);
+  return withDocxReviewLock(target.directory, async () => {
+    if (!(await realpath(target.directory)).startsWith(target.root + path.sep)) throw new DocxReviewError('Historique hors du dossier.', 403);
+    const review = await readReview(target.metadata);
+    applyChoiceCommands(review.choices, commands);
+    await updateNativeAnnotationStatuses(review, buffer);
+    const version = await saveDocxDocument(target.file, buffer, expectedVersion);
+    if (!review.current_version_id && !review.versions.length && !review.annotations.length && !Object.keys(review.choices).length) return { ...review, version };
+    review.sha256 = sha256(await readFile(target.file));
+    await saveReview(target, review);
+    return { ...review, version };
+  });
 }
 
 export async function readDocxSnapshot(project: string, filename: string, id: string): Promise<Buffer> {

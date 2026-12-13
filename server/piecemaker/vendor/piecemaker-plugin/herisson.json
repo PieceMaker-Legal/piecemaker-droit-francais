@@ -231,15 +231,22 @@
             "docx",
             "note"
           ],
-          "role": "Link a footnote of a case Word document (displayed number, 1 = first note) to a verbatim quote from a case document; the lawyer sees it by clicking the note.",
+          "role": "Word DOCX sources. Link a note by displayed number. Supply args.document, note, quote and either piece (case path) or legal_id (article or decision ID).",
           "parametres": {
             "document": "#",
             "note": "#",
             "piece": "--piece",
+            "legal_id": "--juridique",
             "quote": "--extrait",
             "context": "--contexte",
             "type": "--type"
           }
+        },
+        {
+          "nom": "check_docx_sources",
+          "pm": ["docx", "sources"],
+          "role": "Word DOCX. Vérifier les sources des notes du document (args.document). Pour les commentaires et propositions, utiliser le skill docx-cli.",
+          "parametres": { "document": "#" }
         }
       ]
     },

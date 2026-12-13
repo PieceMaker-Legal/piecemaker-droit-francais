@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 
 import JSZip from 'jszip';
 
-import { DocxNoteCitationError, readDocxNoteCitations, resolveDocxNoteSource, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
+import { DocxNoteCitationError, readDocxNoteCitations, readDocxSourcesVersion, resolveDocxNoteSource, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
 
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
@@ -90,6 +90,35 @@ test('preserves evidence after renumbering and marks changed or reused notes sta
   await writeFile(path.join(root, 'acte.docx'), await docx('texte modifié', 7, false));
   const resolved = await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 7, 'source-1');
   assert.deepEqual(resolved, { kind: 'unavailable', message: 'La note a changé depuis sa liaison.' });
+});
+
+test('keeps links separate for identical notes even if only one is linked', async (t) => {
+  const root = await project(t);
+  const archive = await JSZip.loadAsync(await readFile(path.join(root, 'acte.docx')));
+  const document = await archive.file('word/document.xml')!.async('string');
+  const notes = await archive.file('word/footnotes.xml')!.async('string');
+  archive.file('word/document.xml', document.replace('</w:body>', '<w:r><w:footnoteReference w:id="8"/></w:r></w:body>'));
+  archive.file('word/footnotes.xml', notes.replace('</w:footnotes>', '<w:footnote w:id="8"><w:p><w:r><w:t>texte fictif</w:t></w:r></w:p></w:footnote></w:footnotes>'));
+  await writeFile(path.join(root, 'acte.docx'), await archive.generateAsync({ type: 'nodebuffer' }));
+
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 7, [source('source-7')]);
+  assert.deepEqual((await readDocxNoteCitations(root, 'acte.docx', 'footnote', 8)).sources, []);
+  assert.equal((await resolveDocxNoteSource(root, 'acte.docx', 'footnote', 8, 'source-7')).kind, 'unavailable');
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 8, [source('source-8')]);
+
+  const first = await readDocxNoteCitations(root, 'acte.docx', 'footnote', 7);
+  const second = await readDocxNoteCitations(root, 'acte.docx', 'footnote', 8);
+  assert.equal(first.status, 'ambiguous');
+  assert.equal(second.status, 'ambiguous');
+  assert.deepEqual(first.sources.map((entry) => entry.id), ['source-7']);
+  assert.deepEqual(second.sources.map((entry) => entry.id), ['source-8']);
+});
+
+test('returns zero without a note registry and its mtime after a link', async (t) => {
+  const root = await project(t);
+  assert.equal(await readDocxSourcesVersion(root, 'acte.docx'), 0);
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 7, [source('source-1')]);
+  assert.ok((await readDocxSourcesVersion(root, 'acte.docx')) > 0);
 });
 
 test('rejects document and source paths outside the project, including symlinks', async (t) => {

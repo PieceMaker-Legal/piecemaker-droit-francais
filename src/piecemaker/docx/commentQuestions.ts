@@ -103,7 +103,7 @@ export function buildQuestionPrompt({ documentName, filePath, commentId, passage
     ...(hasContext ? [`Paragraphe du passage :\n${quote(paragraphs)}`] : []),
     ...(thread.length > 0 ? [`Fil du commentaire :\n${thread.map(({ author, text }) => quote(`${author} : ${text}`)).join('\n>\n')}`] : []),
     question.trim(),
-    `Ta réponse dans ce chat est copiée telle quelle en réponse au commentaire : réponds directement, sans décrire ta démarche. Ne modifie le document que si la question le demande, en suivi des modifications, au passage commenté (\`docx comments list\` donne l’ancre de c${commentId}).`,
+    `Réponds directement dans le fil, sans modifier le fichier. Si tu proposes ou affines une modification, termine par le titre Propositions sur sa propre ligne, puis une ligne « - texte de remplacement » par option. Chaque option remplace exactement le passage commenté, sans guillemets ajoutés, explication ni balisage. Place les explications avant la liste. Une simple question sans modification ne demande aucune liste.`,
   ].join('\n\n');
 }
 

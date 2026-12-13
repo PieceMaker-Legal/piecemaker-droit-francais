@@ -61,6 +61,8 @@ test('every command maps to a pm command and its options, with unique English na
   assert.deepEqual(pmArgv('case', 'convert_documents', {}), ['dossier', 'conversion']);
   assert.deepEqual(pmArgv('exhibits', 'stamp_exhibits', { exhibits: ['a.pdf', 'b.pdf'] }), ['bordereau', 'a.pdf', 'b.pdf']);
   assert.deepEqual(pmArgv('deadlines', 'write_board', { path: 'projects/cabinet', data: { a: 1 } }), ['suivi_dossiers', 'ecrire', 'projects/cabinet', '--json', '{"a":1}']);
+  assert.deepEqual(pmArgv('case', 'link_note_source', { document: 'acte.docx', note: 2, legal_id: 'a'.repeat(24), quote: 'La clause reste valable.' }), ['docx', 'note', 'acte.docx', '2', '--juridique', 'a'.repeat(24), '--extrait', 'La clause reste valable.']);
+  assert.deepEqual(pmArgv('case', 'check_docx_sources', { document: 'acte.docx' }), ['docx', 'sources', 'acte.docx']);
   assert.throws(() => pmArgv('case', 'file_document', { document: 'a.md' }), /needs "folder"/);
   assert.throws(() => pmArgv('deadlines', 'verify_deadlines', { file: 'x' }), /unknown parameter/);
   assert.throws(() => pmArgv('deadlines', 'nothing'), /unknown command/);

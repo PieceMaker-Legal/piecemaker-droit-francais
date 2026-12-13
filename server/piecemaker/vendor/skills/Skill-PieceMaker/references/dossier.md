@@ -65,10 +65,4 @@ Une écriture ouvre l’index.
 
 ## Sources des notes Word
 
-Après avoir rédigé une note de bas de page qui cite une pièce du dossier, reliez-la à l’extrait cité. N est le numéro affiché de la note. L’extrait est recopié mot pour mot depuis la pièce :
-
-```
-pm docx note "Actes/Assignation.docx" 3 --piece "Pièces/Contrat.pdf" --extrait "texte cité mot pour mot" [--contexte "phrase autour"] [--type endnote]
-```
-
-Un clic de l’avocat sur la note ouvre alors le passage dans la pièce. Si l’extrait figure à plusieurs endroits, relancez avec `--contexte`.
+Pour relier une note à une pièce, un article ou une décision, suivez la section « Relier les sources » du skill `docx-cli`.

@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import JSZip from 'jszip';
 
-import { checkDocxSources, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
+import { checkDocxSources, readDocxNoteCitationOverview, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
 
 const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const reference = (id: number) => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
@@ -56,6 +56,32 @@ test('garde la fin du paragraphe, coupée sur un mot, quand le texte avant l’a
 
   assert.ok(element.cible && element.cible.length <= 160 && element.cible.startsWith('Mot '));
   assert.ok(element.cible.endsWith('Conformément à l’art. 3, M. Dupont paie.'));
+});
+
+test('expose une vue ordonnée avec statuts workflow et extraits consultables', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pm-sources-overview-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const zip = new JSZip();
+  const body = '<w:body><w:p><w:r><w:t>Phrase fictive un.</w:t></w:r>' + reference(2) + '</w:p><w:p><w:r><w:t>Phrase fictive deux.</w:t></w:r>' + reference(3) + '</w:p></w:body>';
+  zip.file('word/document.xml', `<w:document xmlns:w="${ns}">${body}</w:document>`);
+  zip.file('word/footnotes.xml', `<w:footnotes xmlns:w="${ns}">${footnote(2)}${footnote(3)}</w:footnotes>`);
+  await writeFile(path.join(root, 'acte.docx'), await zip.generateAsync({ type: 'nodebuffer' }));
+  const text = 'Début. Passage fictif. Fin.';
+  const fingerprint = createHash('sha256').update(text).digest('hex');
+  await writeFile(path.join(root, 'piece.txt'), text);
+  const evidence = (id: string) => ({
+    id, kind: 'text', reference: 'piece.txt', documentPath: 'piece.txt', fingerprint,
+    provenance: 'vérification fictive', completeness: 'complete', quotes: [{ quote: 'Passage fictif', start: 7, end: 21 }],
+  });
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 2, [evidence('source-2')]);
+  await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 3, [evidence('source-3')]);
+
+  const overview = await readDocxNoteCitationOverview(root, 'acte.docx');
+
+  assert.deepEqual(overview.notes.map(({ number, id, status, excerpt, sources }) => ({ number, id, status, excerpt, source: sources[0]?.id, quote: sources[0]?.quotes[0]?.quote })), [
+    { number: 1, id: 2, status: 'vert', excerpt: 'Phrase fictive un.', source: 'source-2', quote: 'Passage fictif' },
+    { number: 2, id: 3, status: 'vert', excerpt: 'Phrase fictive deux.', source: 'source-3', quote: 'Passage fictif' },
+  ]);
 });
 
 test('ouvre le document et le registre une seule fois pendant une vérification', async (t) => {

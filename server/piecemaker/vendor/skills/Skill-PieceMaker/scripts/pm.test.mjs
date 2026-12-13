@@ -492,6 +492,9 @@ test('docx note relie une note affichée à un extrait de pièce', async () => {
   const deps = { docxNoteFn: async (input) => { calls.push(input); return { status: 'ambiguous', sources: [{ id: 's' }] }; } };
   const text = await run(['docx', 'note', 'Actes/acte.docx', '2', '--piece', 'Pièces/contrat.pdf', '--extrait', 'Jean Dupont livre', '--dossier', dossier], { deps });
   assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx'), note: 2, type: 'footnote', piece: path.join('Pièces', 'contrat.pdf'), extrait: 'Jean Dupont livre' }]);
+  await run(['docx', 'note', 'acte.docx', '1', '--juridique', 'LEGIARTI000000000001', '--extrait', 'Extrait fictif', '--dossier', dossier], { deps });
+  assert.equal(calls[1].juridique, 'LEGIARTI000000000001');
+  assert.ok(!('piece' in calls[1]));
   assert.match(text, /Note 2 de .*acte\.docx : 1 source\(s\), extrait présent à plusieurs endroits/);
   await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--dossier', dossier], { deps }), /--extrait/);
   await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--extrait', 'x', '--type', 'autre', '--dossier', dossier], { deps }), /--type/);

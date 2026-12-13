@@ -34,11 +34,11 @@ export function DocxProposalsTab({ trackedChanges, editorRef, onResolve }: DocxP
     editor.highlightRange(entry.from, entry.to);
   };
   return (
-    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+    <div aria-label="Modifications suivies" className="space-y-2">
       {trackedChanges.length === 0 && <p className="text-center text-sm text-muted-foreground">Aucune modification suivie dans ce document.</p>}
       {trackedChanges.map((entry) => (
         <article key={`${entry.part}:${entry.revisionId}:${entry.from}`} aria-label="Modification suivie" className="rounded-lg border border-border p-2.5 text-sm">
-          <button type="button" onClick={() => showChange(entry)} className="block w-full text-left" title="Voir dans le document">
+          <button type="button" onClick={() => showChange(entry)} className="block w-full text-left" title="Voir la modification dans le document">
             <CommentAuthor author={entry.author || 'Inconnu'} />
             {entry.date && <p className="text-xs text-muted-foreground">{formatDate(entry.date)}</p>}
             <p className="line-clamp-3">{trackedChangeLabel(entry)}</p>

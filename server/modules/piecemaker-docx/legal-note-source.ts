@@ -56,7 +56,7 @@ export function resolveLegalNoteSource(input: Input): LegalNoteSourceResult {
     || (input.sourceOrigin === 'decision-cache' && input.kind !== 'case')) throw new Error('Source juridique invalide.');
   const text = input.text ?? '';
   const missingAnnexes = (input.requestedAnnexes ?? []).filter((annex) => !(input.availableAnnexes ?? []).includes(annex));
-  const matches = input.quotes.flatMap((entry) => quoteMatches(text, entry.quote).map((range) => ({ ...range, quote: entry.quote })));
+  const matches = input.quotes.flatMap((entry) => quoteMatches(text, entry.quote));
   const source: DocxNoteCitationSource = {
     id: digest(`${input.kind}\0${input.id}\0${digest(text)}`),
     kind: input.kind === 'article' ? 'article' : 'case',

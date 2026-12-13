@@ -1,6 +1,7 @@
 import express from 'express';
 
-import { checkDocxSources, DocxNoteCitationError, linkDocxNotePiece, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
+import type { SourceConnectors } from '@/modules/piecemaker-suivi/index.js';
+import { checkDocxSources, linkDocxNoteLegal, DocxNoteCitationError, linkDocxNotePiece, readDocxNoteCitationOverview, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
 
 type Projects = { getProjectPathById(id: string): string | null };
 type LocalProjects = { getProjectPath(projectPath: string): { project_path: string } | null };
@@ -13,10 +14,13 @@ export function createDocxNoteCitationsRouter(projects: Projects) {
       const project = projects.getProjectPathById(projectId);
       if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404);
       const filename = typeof request.query.path === 'string' ? request.query.path : '';
+      const overview = request.query.overview === '1';
       const type = request.query.type;
       const id = typeof request.query.id === 'string' ? Number(request.query.id) : NaN;
       const sourceId = typeof request.query.sourceId === 'string' ? request.query.sourceId : undefined;
-      if (!filename || !['footnote', 'endnote'].includes(String(type)) || !Number.isSafeInteger(id) || id < 0
+      if (!filename) throw new DocxNoteCitationError('Référence de note invalide.');
+      if (overview) return readDocxNoteCitationOverview(project, filename);
+      if (request.query.overview !== undefined || !['footnote', 'endnote'].includes(String(type)) || !Number.isSafeInteger(id) || id < 0
         || (request.query.sourceId !== undefined && (!sourceId || sourceId.length > 200))) {
         throw new DocxNoteCitationError('Référence de note invalide.');
       }
@@ -31,7 +35,7 @@ export function createDocxNoteCitationsRouter(projects: Projects) {
   return router;
 }
 
-export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLoopback: (request: express.Request) => boolean) {
+export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLoopback: (request: express.Request) => boolean, readSource?: SourceConnectors['source']) {
   const router = express.Router();
   router.post('/docx-note-citations', express.json({ limit: '1mb' }), (request, response) => {
     if (!isLoopback(request)) {
@@ -44,8 +48,12 @@ export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLo
       if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404);
       const type = body.type ?? 'footnote';
       if (typeof body.document !== 'string' || !body.document || !['footnote', 'endnote'].includes(type)
-        || typeof body.piece !== 'string' || typeof body.extrait !== 'string' || (body.contexte !== undefined && typeof body.contexte !== 'string')) {
-        throw new DocxNoteCitationError('Attendu : document, note, piece, extrait, et éventuellement type et contexte.');
+        || (typeof body.piece === 'string') === (typeof body.juridique === 'string') || typeof body.extrait !== 'string' || (body.contexte !== undefined && typeof body.contexte !== 'string')) {
+        throw new DocxNoteCitationError('Attendu : document, note, piece ou juridique, extrait, et éventuellement type et contexte.');
+      }
+      if (typeof body.juridique === 'string') {
+        if (!readSource) throw new DocxNoteCitationError('Lecture juridique indisponible.', 503);
+        return linkDocxNoteLegal(project.project_path, body.document, type, Number(body.note), body.juridique, body.extrait, readSource);
       }
       return linkDocxNotePiece(project.project_path, body.document, type, Number(body.note), {
         reference: body.piece, quote: body.extrait, ...(body.contexte ? { context: body.contexte } : {}),

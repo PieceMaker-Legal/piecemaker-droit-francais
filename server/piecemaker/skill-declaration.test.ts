@@ -89,6 +89,9 @@ test('une copie encore identique au dernier bundle est mise à jour', () => {
   const content = fs.readFileSync(skill, 'utf8');
   assert.match(content, /^---\nname: docx-cli\n/);
   assert.equal(content.includes('description: ancien'), false);
+  assert.match(content, /pm docx sources/);
+  assert.match(content, /docx comments add/);
+  assert.ok(fs.existsSync(path.join(path.dirname(skill), 'references', 'commands.md')));
   assert.equal(fs.existsSync(path.join(folder, '.agents', 'skills', 'docx-cli', 'scripts', 'bootstrap.sh')), true);
 });
 

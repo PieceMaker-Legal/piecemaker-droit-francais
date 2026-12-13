@@ -5,6 +5,8 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 
+import type { SourceConnectors } from '@/modules/piecemaker-suivi/index.js';
+
 import type { DocxNoteCitation, DocxNoteCitationSource } from '../../../shared/piecemaker/docx-note-citations.js';
 import type { DocxNoteSourceResult } from '../../../shared/piecemaker/docx-note-source-result.js';
 
@@ -112,7 +114,7 @@ function validateSources(input: unknown): DocxNoteCitationSource[] {
       || (source.validFrom !== undefined && (typeof source.validFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(source.validFrom)))
       || (source.validTo !== undefined && (typeof source.validTo !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(source.validTo)))
       || (source.requestedDate !== undefined && (typeof source.requestedDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(source.requestedDate)))
-      || (source.officialUrl !== undefined && (typeof source.officialUrl !== 'string' || !source.officialUrl.startsWith('https://www.legifrance.gouv.fr/')))
+      || (source.officialUrl !== undefined && (typeof source.officialUrl !== 'string' || (!source.officialUrl.startsWith('https://www.legifrance.gouv.fr/') && !/^https:\/\/www\.courdecassation\.fr\/decision\/[a-f0-9]{24}$/i.test(source.officialUrl))))
       || (source.sourceOrigin !== undefined && !['tool-result', 'decision-cache'].includes(source.sourceOrigin))
       || (source.text !== undefined && (typeof source.text !== 'string' || source.text.length > 20_000_000 || !['article', 'case'].includes(source.kind ?? '')))
       || (source.missingAnnexes !== undefined && (!Array.isArray(source.missingAnnexes) || source.missingAnnexes.length > 100 || source.missingAnnexes.some((item) => typeof item !== 'string' || item.length > 500)))
@@ -160,8 +162,9 @@ export async function readRecord(target: NoteLocation): Promise<NoteRecord | nul
 
 async function currentNote(target: NoteLocation, type: NoteType, id: number) {
   if (!Number.isSafeInteger(id) || id < 0) throw new DocxNoteCitationError('Identifiant de note invalide.');
-  const fingerprint = (await noteFingerprints(await loadArchive(target.file), [type])).get(`${type}:${id}`);
-  return fingerprint ? { part: 'body' as const, type, id, fingerprint } : null;
+  const fingerprints = await noteFingerprints(await loadArchive(target.file), [type]);
+  const fingerprint = fingerprints.get(`${type}:${id}`);
+  return fingerprint ? { part: 'body' as const, type, id, fingerprint, copies: [...fingerprints.values()].filter((value) => value === fingerprint).length } : null;
 }
 
 function output(note: NonNullable<DocxNoteCitation['note']>, sources: DocxNoteCitationSource[], status: DocxNoteCitation['status']): DocxNoteCitation {
@@ -172,15 +175,18 @@ function sourceMetadata(sources: DocxNoteCitationSource[]) {
   return sources.map(({ text, ...source }) => source);
 }
 
-export function citationOf(record: NoteRecord | null, relativeFile: string, note: NonNullable<DocxNoteCitation['note']>): DocxNoteCitation {
+export function citationOf(record: NoteRecord | null, relativeFile: string, note: NonNullable<DocxNoteCitation['note']> & { copies: number }): DocxNoteCitation {
   if (!record || record.documentPath !== relativeFile) return output(note, [], 'ordinary');
   const matches = record.notes.filter((entry) => entry.note.type === note.type && entry.note.fingerprint === note.fingerprint);
-  const entry = matches[0];
+  const exact = matches.filter((entry) => entry.ids.includes(note.id));
+  const selected = exact.length || note.copies > 1 || matches.length > 1 ? exact : matches;
+  const entry = selected[0];
   if (!entry) {
     const stale = record.notes.find((candidate) => candidate.note.type === note.type && candidate.ids.includes(note.id));
     return stale ? output(note, sourceMetadata(stale.sources), 'stale') : output(note, [], 'ordinary');
   }
-  return output(note, sourceMetadata(entry.sources), matches.length > 1 || entry.sources.some((source) => source.ambiguous) ? 'ambiguous' : entry.sources.length ? 'verified' : 'ordinary');
+  const sources = [...new Map(selected.flatMap((match) => match.sources).map((source) => [source.id, source])).values()];
+  return output(note, sourceMetadata(sources), note.copies > 1 || matches.length > 1 || sources.some((source) => source.ambiguous) ? 'ambiguous' : sources.length ? 'verified' : 'ordinary');
 }
 
 export async function readDocxNoteCitations(project: string, filename: string, type: NoteType, id: number): Promise<DocxNoteCitation> {
@@ -190,12 +196,27 @@ export async function readDocxNoteCitations(project: string, filename: string, t
   return citationOf(await readRecord(target), target.relativeFile, note);
 }
 
-export function writeDocxNoteCitations(project: string, filename: string, type: NoteType, id: number, sourcesInput: unknown): Promise<DocxNoteCitation> {
+export async function readDocxSourcesVersion(project: string, filename: string): Promise<number> {
+  const target = await location(project, filename);
+  try {
+    const directory = await realpath(target.directory);
+    const record = await lstat(target.record);
+    const recordPath = await realpath(target.record);
+    if (!within(target.root, directory) || !record.isFile() || !within(target.root, recordPath)) throw new Error('Invalid note record path');
+    return record.mtimeMs;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+    throw new DocxNoteCitationError('Registre des notes illisible.', 500);
+  }
+}
+
+export function writeDocxNoteCitations(project: string, filename: string, type: NoteType, id: number, sourcesInput: unknown, expectedFingerprint?: string): Promise<DocxNoteCitation> {
   const previous = operations.get(path.resolve(project, filename)) ?? Promise.resolve({ status: 'ordinary', sources: [] } as DocxNoteCitation);
   const operation = previous.catch(() => ({ status: 'ordinary', sources: [] } as DocxNoteCitation)).then(async () => {
     const target = await location(project, filename);
     const note = await currentNote(target, type, id);
     if (!note) throw new DocxNoteCitationError('Note native introuvable.', 404);
+    if (expectedFingerprint && expectedFingerprint !== note.fingerprint) throw new DocxNoteCitationError('La note a changé pendant la vérification.', 409);
     const incoming = validateSources(sourcesInput);
     await mkdir(path.dirname(target.directory), { recursive: true, mode: 0o700 });
     await mkdir(target.directory, { recursive: true, mode: 0o700 });
@@ -210,7 +231,8 @@ export function writeDocxNoteCitations(project: string, filename: string, type: 
       }
       const current = await readRecord(target);
       const entries = current?.documentPath === target.relativeFile ? current.notes : [];
-      const existing = entries.find((entry) => entry.note.type === type && entry.note.fingerprint === note.fingerprint);
+      const matches = entries.filter((entry) => entry.note.type === type && entry.note.fingerprint === note.fingerprint);
+      const existing = matches.find((entry) => entry.ids.includes(id)) ?? (note.copies === 1 && matches.length === 1 ? matches[0] : undefined);
       const merged = new Map((existing?.sources ?? []).map((source) => [source.id, source]));
       for (const source of incoming) merged.set(source.id, source);
       const nextEntry: NoteEntry = { note, ids: [...new Set([...(existing?.ids ?? []), id])], sources: [...merged.values()] };
@@ -225,7 +247,7 @@ export function writeDocxNoteCitations(project: string, filename: string, type: 
         await writeFile(temporary, serialized, { mode: 0o600 });
         await rename(temporary, target.record);
       } finally { await rm(temporary, { force: true }); }
-      return output(note, nextEntry.sources, nextEntry.sources.some((source) => source.ambiguous) ? 'ambiguous' : nextEntry.sources.length ? 'verified' : 'ordinary');
+      return output(note, nextEntry.sources, note.copies > 1 || nextEntry.sources.some((source) => source.ambiguous) ? 'ambiguous' : nextEntry.sources.length ? 'verified' : 'ordinary');
     });
   });
   operations.set(path.resolve(project, filename), operation);
@@ -247,25 +269,48 @@ async function noteIdAt(file: string, type: NoteType, number: number) {
   return id;
 }
 
+export async function linkDocxNoteLegal(project: string, filename: string, type: NoteType, number: number, reference: string, quote: string, readSource: SourceConnectors['source']) {
+  if (!/^(?:(?:LEGIARTI|JURITEXT|CETATEXT|CONSTEXT)\d{12}|[0-9a-f]{24})$/.test(reference) || !quote.trim() || quote.length > 8000) throw new DocxNoteCitationError('Identifiant juridique ou extrait invalide.');
+  const target = await location(project, filename);
+  const id = await noteIdAt(target.file, type, number);
+  const note = await currentNote(target, type, id);
+  if (!note) throw new DocxNoteCitationError('Note native introuvable.', 404);
+  const info = await readSource(project, reference);
+  if (!info || info.kind === 'piece') throw new DocxNoteCitationError('Texte officiel indisponible.', 422);
+  const result = resolveLegalNoteSource({
+    kind: info.kind === 'texte' ? 'article' : 'case', id: reference, title: info.title, text: info.text,
+    quotes: [{ quote }], completeness: 'complete', sourceOrigin: 'tool-result',
+    validFrom: info.validity?.from, validTo: info.validity?.to ?? undefined,
+  });
+  if (!result.source.quotes.length) throw new DocxNoteCitationError('Extrait introuvable dans la source juridique.', 422);
+  return writeDocxNoteCitations(project, filename, type, id, [result.source], note.fingerprint);
+}
+
 export async function linkDocxNotePiece(project: string, filename: string, type: NoteType, number: number, piece: { reference: string; quote: string; context?: string }): Promise<DocxNoteCitation> {
   const target = await location(project, filename);
   const id = await noteIdAt(target.file, type, number);
+  const note = await currentNote(target, type, id);
+  if (!note) throw new DocxNoteCitationError('Note native introuvable.', 404);
   let resolved: Awaited<ReturnType<typeof resolvePieceNoteSource>>;
   try { resolved = await resolvePieceNoteSource({ project, ...piece }); } catch (error) { throw new DocxNoteCitationError(error instanceof Error ? error.message : 'Pièce illisible.'); }
   if (resolved.status === 'stale' || !resolved.source.quotes.length) throw new DocxNoteCitationError('Extrait introuvable mot pour mot dans la pièce.', 422);
-  return writeDocxNoteCitations(project, filename, type, id, [resolved.source]);
+  return writeDocxNoteCitations(project, filename, type, id, [resolved.source], note.fingerprint);
 }
 
-export function recordedSource(record: NoteRecord | null, type: NoteType, fingerprint: string, sourceId: string) {
-  const noteEntry = record?.notes.find((entry) => entry.note.type === type && entry.note.fingerprint === fingerprint);
-  return noteEntry?.sources.find((entry) => entry.id === sourceId);
+export function recordedSource(record: NoteRecord | null, type: NoteType, fingerprint: string, sourceId: string, id: number) {
+  const matches = record?.notes.filter((entry) => entry.note.type === type && entry.note.fingerprint === fingerprint) ?? [];
+  const exact = matches.filter((entry) => entry.ids.includes(id));
+  return (exact.length ? exact : matches)
+    .flatMap((entry) => entry.sources)
+    .find((entry) => entry.id === sourceId);
 }
 
 export async function resolveDocxNoteSource(project: string, filename: string, type: NoteType, id: number, sourceId: string): Promise<DocxNoteSourceResult> {
   const citation = await readDocxNoteCitations(project, filename, type, id);
   if (!citation.note || citation.status === 'stale' || citation.status === 'unavailable') return { kind: 'unavailable', message: 'La note a changé depuis sa liaison.' };
+  if (!citation.sources.some((source) => source.id === sourceId)) return { kind: 'unavailable', message: 'Source citée indisponible.' };
   const target = await location(project, filename);
-  return resolveRecordedSource(project, recordedSource(await readRecord(target), type, citation.note.fingerprint, sourceId));
+  return resolveRecordedSource(project, recordedSource(await readRecord(target), type, citation.note.fingerprint, sourceId, id));
 }
 
 export async function resolveRecordedSource(project: string, source: DocxNoteCitationSource | undefined): Promise<DocxNoteSourceResult> {

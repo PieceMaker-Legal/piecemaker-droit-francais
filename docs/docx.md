@@ -83,7 +83,7 @@ Fonctionnement :
 
 Un seul volet, à droite du document, regroupe tout. C'est le volet latéral
 natif d'Eigenpal (`agentPanel` : en-tête, fermeture, largeur réglable). Il est
-ouvert par défaut sur Commentaires : les fils sont empilés, et un clic amène à
+ouvert par défaut sur Révision : les fils sont empilés, et un clic amène à
 la ligne commentée (`scrollToCommentId`). Dans une visionneuse de moins de
 800 px, il s'ouvre fermé pour laisser la page lisible. Le bouton « Volet » de la
 barre d'outils l'ouvre et le ferme. Le bouton « Table des matières » ouvre
@@ -95,10 +95,10 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
 | --- | --- |
 | Plan | Plan natif d'Eigenpal (`showOutline`), placé par CSS sur l'onglet (`docxDocumentViewer.css`) |
 | Chat | Conversation annexe du document (`DocxChatTab.tsx`) |
-| Commentaires | Fils, réponses, résolution, case « Envoyer mes commentaires à … » (`DocxCommentsTab.tsx`) |
+| Révision | Fils, réponses, choix réversibles, historique et modifications suivies (`DocxCommentsTab.tsx`) |
 | Fiche | Fiche partie existante, ouverte par un clic sur un nom surligné |
-| Sources | `DocxSourcesPanel.tsx`, ouvert par un clic sur un appel de note |
-| Propositions | `DocxReviewPanel` (versions et modifications proposées) |
+| Sources | Liste des notes dans leur ordre d’apparition, état du contrôle et détail au clic |
+| Workflows | Contrôles du document, dont « Vérifier les sources » |
 
 - Chat : le bouton « Démarrer la conversation » bifurque la session ouverte du
   dossier, comme une conversation annexe (`forkSideConversation`), puis affiche
@@ -118,9 +118,21 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
   résoudre modifient la liste puis enregistrent. ⌘/Ctrl-clic sur un passage
   commenté cible son fil. La bulle sur un passage déjà commenté ouvre son fil
   au lieu d'écraser la marque (une seule marque `comment` par passage). Quitter
-  l'onglet Commentaires annule le brouillon. Un fil résolu porte « Résolu ».
+  l’onglet Révision annule le brouillon. Les fils résolus apparaissent tout en bas
+  dans un accordéon fermé par défaut. On peut les rouvrir.
   Le Plan affiche les titres en entier. La marge ne s'ouvre plus que pour les révisions ;
   ses cartes et marqueurs de commentaire sont masqués par CSS.
+
+### Choix dans un commentaire
+
+`commentChoices.ts` reconnaît une liste finale sous le titre « Propositions » dans le commentaire ou ses réponses.
+Chaque clic remplace le passage marqué, sans appel au modèle. On peut changer de choix ou rétablir le texte d’origine.
+Le remplacement exige une ancre continue de mise en forme uniforme, sans note ni révision en cours.
+Si le passage diffère du choix actif, l’éditeur refuse de l’écraser.
+
+Le client transmet le DOCX et le choix dans la même requête avec `If-Match`.
+`docx-review.service.ts` conserve le texte d’origine, les options et les décisions datées dans `.piecemaker/word/<clé>/review.json`.
+Le fichier Word conserve le commentaire et ses réponses. Le journal des décisions reste dans le dossier.
 
 ### Consultation depuis une note native
 
@@ -138,7 +150,9 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
 - La fiche d’identité et les sources s’affichent dans les onglets Fiche et
   Sources du volet du document. Un changement de fichier écarte la cible
   précédente.
-- `DocxSourcesPanel.tsx` lit d’abord l’état et la liste des sources avec
+- `DocxSourcesPanel.tsx` demande la liste avec `?overview=1`. Le serveur réutilise le contrôle de `pm docx sources`.
+  Une note sans liaison reste visible. Une source verte confirme la présence de l’extrait, sans garantir sa portée juridique.
+  Pour une note précise, le volet lit la liste des sources avec
   `/api/piecemaker/docx-note-citations`. Il appelle le résolveur seulement
   après le choix d’une source, ou automatiquement s’il n’y en a qu’une.
 - Le serveur vérifie la version de la note et compose le lecteur texte, PDF,
@@ -150,7 +164,10 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
   numéro affiché ; le serveur le traduit en `w:id`, vérifie l’extrait mot pour
   mot avec le résolveur de pièce, puis écrit le registre
   (POST local `/api/piecemaker/local/docx-note-citations`, boucle locale
-  seulement). Les sources juridiques et XLSX n’ont pas encore de commande.
+  seulement). Pour une source juridique, `--juridique ID` remplace `--piece <chemin>`.
+  Le serveur récupère le texte et vérifie l’extrait avant de créer le lien.
+  Le MCP unifié utilise `features.case.link_note_source` et `features.case.check_docx_sources`.
+  Les classeurs XLSX restent consultables sans commande de liaison dédiée.
 - Une note sans source garde le comportement natif d’Eigenpal. Le sélecteur
   permet de choisir entre plusieurs sources. Fermer le volet rend le focus à
   l’acte.
@@ -158,7 +175,7 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
 ### Question à l'assistant depuis un commentaire
 
 La case « Envoyer mes commentaires à Claude / Codex / Mistral » de l'onglet
-Commentaires apparaît quand le chat affiche le même dossier. La réponse en
+Révision apparaît quand le chat affiche le même dossier. La réponse en
 cours s'affiche dans le fil, puis s'y ajoute comme réponse. Le choix est mémorisé.
 Le fournisseur est celui de la session ouverte ; sans session, celui choisi
 pour la nouvelle conversation. La question démarre alors cette conversation,
@@ -176,7 +193,7 @@ et la session créée est rattachée à la question au sondage suivant.
 - Le prompt contient l'identifiant du commentaire (`cN`, celui de `docx comments
   list`), le passage commenté, son paragraphe et la question. Une phrase finale
   dit que la réponse du chat est copiée dans le commentaire, et que le document
-  ne se modifie que si la question le demande, en suivi des modifications.
+  reste intact jusqu’au clic sur une option. Les réponses peuvent ajouter des options au même fil.
 - Ce prompt part sans la consigne de citation du Harness Legal
   (`citation-instructions.ts`) : la réponse n'a donc ni marqueurs ni liste
   Sources vérifiée.

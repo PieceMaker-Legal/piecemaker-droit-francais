@@ -25,4 +25,17 @@ export type DocxReview = {
   current_version_id: string | null;
   versions: { id: string; version_number: number; created_at: string; source: 'upload' | 'assistant_edit' }[];
   annotations: DocxEditAnnotation[];
+  choices: Record<number, DocxCommentChoice>;
 };
+
+export type DocxCommentChoice = {
+  commentId: number;
+  original: string;
+  options: { id: string; text: string; seriesId?: string; createdAt?: string }[];
+  selected: string | null;
+  history: { optionId: string | null; at: string }[];
+};
+
+export type DocxCommentChoiceCommand =
+  | { type: 'add-options'; commentId: number; original: string; options: { id: string; text: string }[] }
+  | { type: 'select'; commentId: number; optionId: string | null };

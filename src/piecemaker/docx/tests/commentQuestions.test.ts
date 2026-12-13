@@ -21,8 +21,8 @@ test('builds a prompt with the document, the comment, the passage, its paragraph
   assert.match(prompt, /« acte\.docx » \(\/dossier\/acte\.docx\), commentaire c7\./);
   assert.match(prompt, /> Société Exemple SAS\n> est assignée/);
   assert.match(prompt, /Paragraphe du passage :\n> La Société Exemple SAS\n> est assignée sous huit jours\./);
-  assert.match(prompt, /\n\nCe délai est-il exact \?\n\nTa réponse dans ce chat est copiée telle quelle en réponse au commentaire/);
-  assert.match(prompt, /`docx comments list` donne l’ancre de c7/);
+  assert.match(prompt, /\n\nCe délai est-il exact \?\n\nRéponds directement dans le fil/);
+  assert.match(prompt, /Propositions.*texte de remplacement/);
 });
 
 test('omits the paragraph when the passage already covers it', () => {

@@ -31,3 +31,14 @@ export type DocxNoteCitation = {
   note?: { part: 'body'; type: 'footnote' | 'endnote'; id: number; fingerprint: string };
   sources: DocxNoteCitationSource[];
 };
+
+export type DocxNoteCitationOverview = {
+  notes: Array<{
+    type: 'footnote' | 'endnote';
+    id: number;
+    number: number;
+    excerpt: string;
+    status: 'vert' | 'jaune' | 'rouge';
+    sources: DocxNoteCitationSource[];
+  }>;
+};

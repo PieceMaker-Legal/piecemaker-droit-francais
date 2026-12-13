@@ -1,14 +1,13 @@
 import type { ReactNode } from 'react';
 
-export type DocxPanelTab = 'outline' | 'chat' | 'comments' | 'fiche' | 'sources' | 'proposals' | 'workflows';
+export type DocxPanelTab = 'outline' | 'chat' | 'comments' | 'fiche' | 'sources' | 'workflows';
 
 const TABS: { id: DocxPanelTab; label: string }[] = [
-  { id: 'comments', label: 'Commentaires' },
+  { id: 'comments', label: 'Révision' },
   { id: 'outline', label: 'Plan' },
   { id: 'chat', label: 'Chat' },
   { id: 'fiche', label: 'Fiche' },
   { id: 'sources', label: 'Sources' },
-  { id: 'proposals', label: 'Propositions' },
   { id: 'workflows', label: 'Workflows' },
 ];
 

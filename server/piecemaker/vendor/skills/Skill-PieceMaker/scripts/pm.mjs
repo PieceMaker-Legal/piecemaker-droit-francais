@@ -102,9 +102,9 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   suivi_dossiers ecrire <chemin> --json '{...}'
       écrit un document du Matter board
 
-  docx note <document.docx> <N> --piece CHEMIN --extrait "TEXTE" [--contexte "TEXTE"] [--type footnote|endnote]
+  docx note <document.docx> <N> (--piece CHEMIN | --juridique ID) --extrait "TEXTE" [--contexte "TEXTE"] [--type footnote|endnote]
       relie la note N du document (numéro affiché, 1 = première note) à l’extrait
-      mot pour mot d’une pièce du dossier ; l’avocat le voit en cliquant la note
+      mot pour mot d’une pièce, d’un article ou d’une décision
   docx sources <document.docx>
       vérifie chaque note du document : vert (extrait retrouvé), jaune (doute), rouge (à vérifier) ; sortie JSON
 
@@ -859,13 +859,14 @@ async function docx(api, positional, flags, resolved) {
   }
   if (commande !== 'note') usage('docx attend note ou sources.');
   if (!document || !numero) usage('docx note attend <document.docx> <N>.');
-  if (!value(flags.piece) || !value(flags.extrait)) usage('docx note attend --piece et --extrait.');
+  if (Boolean(value(flags.piece)) === Boolean(value(flags.juridique)) || !value(flags.extrait)) usage('docx note attend --piece ou --juridique, et --extrait.');
   if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) usage('--type : footnote ou endnote.');
   const folder = path.resolve(resolved);
   const relative = path.relative(folder, path.resolve(folder, document));
   const { status, sources = [] } = await api.docxNoteFn({
     folder, document: relative, note: Number(numero), type: flags.type ? String(flags.type) : 'footnote',
-    piece: path.relative(folder, path.resolve(folder, String(flags.piece))), extrait: String(flags.extrait),
+    ...(value(flags.juridique) ? { juridique: String(flags.juridique) } : { piece: path.relative(folder, path.resolve(folder, String(flags.piece))) }),
+    extrait: String(flags.extrait),
     ...(value(flags.contexte) ? { contexte: String(flags.contexte) } : {}),
   });
   const etat = status === 'ambiguous' ? 'extrait présent à plusieurs endroits : précisez --contexte' : 'source vérifiée';

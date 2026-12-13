@@ -71,7 +71,7 @@ test('les révisions préexistantes ne deviennent pas des cartes de la nouvelle 
   assert.deepEqual(revisions.map((entry: { author: string }) => entry.author), ['Avocat', 'Avocat']);
   const env = { ...process.env };
   installDocxCommand(path.join(project, 'runtime'), process.cwd(), env);
-  assert.match(execFileSync('docx', ['--version'], { env, encoding: 'utf8' }), /^docx /);
+  assert.match(execFileSync('docx', ['--version'], { cwd: project, env: { ...env, TSX_TSCONFIG_PATH: 'server/tsconfig.json' }, encoding: 'utf8' }), /^docx /);
   assert.equal((await readDocxReview(project, file)).versions.length, 2);
 });
 

@@ -9,6 +9,7 @@ import {
   getProfileOperations,
   legalCatalogueMetadata,
   resolveOperation,
+  searchOperations,
 } from '../index.js';
 import type { Operation } from '../index.js';
 
@@ -20,6 +21,12 @@ function contractActionValues(contract: ActionContract): readonly string[] {
 }
 
 describe('registre MCP canonique', () => {
+  it('retrouve depuis le volet Word les commandes de liaison et de contrôle des sources', () => {
+    const search = searchOperations('fil', { query: 'docx sources' });
+    expect(search.ok && search.results.map(entry => entry.id)).toEqual(expect.arrayContaining(['features.case.link_note_source', 'features.case.check_docx_sources']));
+    expect(findOperation('features.case.check_docx_sources')?.origin.fixedParameters.pm).toEqual(['docx', 'sources']);
+  });
+
   it('applique les permissions des trois profils et conserve les deux lecteurs dans chacun', () => {
     expect(resolveOperation('dossier', 'features.FeatureData.set')).toMatchObject({ allowed: true, classification: 'action' });
     expect(resolveOperation('dossier', 'thread.reply')).toMatchObject({ allowed: false, reason: 'profile_forbidden' });

@@ -413,7 +413,7 @@ localRouter.use(knowledge.localRouter);
 localRouter.use(createOrchestratorLocalRouter(orchestrator, isLoopback));
 localRouter.use(createSuiviLocalRouter(suivi, isLoopback, board));
 localRouter.use(createSessionDossierRouter(sessionsDb, isLoopback));
-localRouter.use(createDocxNoteCitationsLocalRouter(projectsDb, isLoopback));
+localRouter.use(createDocxNoteCitationsLocalRouter(projectsDb, isLoopback, sourceConnectors.source));
 localRouter.use(createWorkflowsLocalRouter(projectsDb, isLoopback, workflowsFile, pmScriptPath));
 localRouter.use(createOpenPanelRequestsRouter());
 localRouter.use(createArtifactFrameRouter());
