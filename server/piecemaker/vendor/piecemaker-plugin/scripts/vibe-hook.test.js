@@ -67,6 +67,31 @@ test('guard-legal-search réserve Search_* au sous-agent research-maker', () => 
   assert.equal(hook('guard-legal-search.mjs', { ...search, session_id: 'enfant-1', parent_session_id: 'p1', transcript_path: path.join(child, 'messages.jsonl') }), null);
 });
 
+for (const name of ['mcp_legifrance.Search_Code', 'mcp_piecebridge.legal_Search_Code', 'mcp_piecebridge.pm_read', 'mcp_piecebridge.pm_act',
+  'legifrance_Search_Code', 'piecebridge_legal.Search_Code', 'piecebridge_pm_read', 'piecebridge_pm_act']) {
+  test(`guard-legal-search refuse ${name} hors research-maker`, () => {
+    const args = { query: 'bail fictif', agent_type: 'research-maker' };
+    const input = name.includes('pm_') ? { operation: 'legal.Search_Code', args } : args;
+    assert.equal(hook('guard-legal-search.mjs', pre(name, input))?.decision, 'deny');
+  });
+}
+
+test('les consultations compactes restent accessibles hors research-maker', () => {
+  assert.equal(hook('guard-legal-search.mjs', pre('mcp_piecebridge.pm_read', { operation: 'legal.consulter_article', args: { article_id: 'TEST' } })), null);
+});
+
+test('le Hérisson reconnaît les commandes Features de Vibe et ignore les lectures', async () => {
+  const { claudePayload } = await load();
+  const { commandChecks } = await import(pathToFileURL(script('herisson.mjs')).href);
+  const checks = (name, input) => commandChecks(claudePayload({ ...pre(name, input), hook_event_name: 'post_tool', tool_status: 'success' })).map(({ feature }) => feature.nom);
+  const args = { mode: 'recherche', name: 'Revue fictive' };
+  assert.deepEqual(checks('mcp_features.Feature', { action: 'run', name: 'tabular_review', command: 'prepare_review', args }), ['revue']);
+  assert.deepEqual(checks('mcp_piecebridge.features_tabular_review_prepare_review', args), ['revue']);
+  assert.deepEqual(checks('piecebridge_features.tabular_review.prepare_review', args), ['revue']);
+  assert.deepEqual(checks('mcp_piecebridge.pm_act', { operation: 'features.tabular_review.prepare_review', args }), ['revue']);
+  assert.deepEqual(checks('mcp_piecebridge.pm_read', { operation: 'features.Feature.list', args: {} }), []);
+});
+
 test('la garde des secrets refuse par code 2 et le motif passe à Vibe', () => {
   const decision = hook(secrets, pre('read_file', { file_path: secretFile }));
   assert.equal(decision.decision, 'deny');

@@ -94,7 +94,7 @@ Chiffres observés (sources, lanceur en mode dévolution tsx, Node 24, dossier f
 - La ressource `dictionnaire-juridique` n'est pas exposée comme ressource MCP par piecebridge ; elle reste accessible via l'adaptateur.
 - Les annotations `openWorldHint` des contrats Python ne sont pas fusionnées dans la façade ; seul `readOnlyHint` distingue lecture et action.
 - L'injection Claude de piecebridge (options de requête) cohabite avec la déclaration de dossier du même nom : les options priment. Risque résiduel si un client chargeait les deux : il verrait le profil injecté.
-- Les matchers du moteur Vibe (`vendor/installer/lib/vibe-hooks.mjs`) ne sont pas couverts pour les noms unifiés ; les matchers Claude, Codex et le hook du chat Mistral le sont.
+- **Résolu — matchers Vibe.** La garde Légifrance et le Hérisson reconnaissent les anciens noms, les noms natifs et les appels compacts de piecebridge. Vibe utilise `mcp_piecebridge.legal_Search_Code`, `mcp_piecebridge.pm_read` et `mcp_piecebridge.pm_act`. Le moteur historique utilise `piecebridge_legal.Search_Code`, `piecebridge_pm_read` et `piecebridge_pm_act`.
 - Les formes d'écriture par format sont dupliquées dans `unified-mcp-declaration.ts` (constructeurs de `connector-installation.ts` privés) ; elles sont identiques au mécanisme existant et testées par le retour arrière.
 - Le lanceur privilégie le module compilé (`dist-server`) sur les sources : une copie de dev ayant déjà compilé utilisera le compilé, comme l'application packagée.
 - `pm_execute` (lot 13 du plan, composition de lectures en code mode serveur) n'est pas implémenté : la fusion est complète sans lui.
