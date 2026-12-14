@@ -18,28 +18,11 @@ import type { WorkspaceFilesSlots } from '@/modules/piecemaker-workspace-tabs/Wo
 import { AgentSessionContext, CloseWorkspacePanelContext, WorkspacePanelsContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspacePanelsContext';
 import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspaceViewerContext';
 import { useAutoPanel } from '@/modules/piecemaker-workspace-tabs/useAutoPanel';
+import type { NestedProps, WorkspaceProps } from '@/modules/piecemaker-workspace-tabs/withWorkspacePanels';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
-import type { AppTab, Project, ProjectSession, SettingsMainTab } from '@/shared/types';
+import type { AppTab } from '@/shared/types';
 import { Card } from '@/shared/ui';
 import '@/modules/piecemaker-workspace-tabs/workspacePanels.css';
-
-type WorkspaceProps = {
-  activeTab: AppTab;
-  setActiveTab: Dispatch<SetStateAction<AppTab>>;
-  selectedProject: Project | null;
-  selectedSession: ProjectSession | null;
-  isMobile: boolean;
-  isLoading: boolean;
-  onShowSettings: (tab?: SettingsMainTab) => void;
-  onProjectSelect: (project: Project) => void;
-  onProjectsRefresh: () => void;
-  onMenuClick?: () => void;
-};
-
-type NestedProps = {
-  nested?: boolean;
-  onPanelsChange?: (open: boolean) => void;
-};
 
 type WorkspaceColumn = {
   id: AppTab | 'viewer';
@@ -48,8 +31,9 @@ type WorkspaceColumn = {
   split: number;
 };
 
-export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: ComponentType<Props>) {
-  return function WorkspacePanels(props: Props & NestedProps) {
+type BodyProps = WorkspaceProps & NestedProps & { Workspace: ComponentType<any> };
+
+export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
     const { activeTab, setActiveTab } = props;
     const { t } = useTranslation();
     const { plugins } = usePlugins();
@@ -298,7 +282,9 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                           <div className="piecemaker-workspace-panel-content">
                             {tab === 'git' && <GitPanel selectedProject={props.selectedProject} isMobile={props.isMobile} onFileOpen={(filePath) => openInEditor(filePath)} onProjectSelect={props.onProjectSelect} onProjectsRefresh={props.onProjectsRefresh} />}
                             {tab === 'browser' && <BrowserUsePanel isVisible={!expandedTab || expandedTab === tab} onShowSettings={props.onShowSettings} />}
-                            {plugin && <PluginTabContent pluginName={plugin.name} selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />}
+                            {plugin && (
+                              <PluginTabContent pluginName={plugin.name} selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />
+                            )}
                           </div>
                         </>}
                       </Card>}
@@ -318,6 +304,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
               <NestedWorkspaceContext.Provider value={true}>
                 <WorkspacePanels key={subagent.current.thread.id} {...({
                   ...props,
+                  Workspace,
                   nested: true,
                   selectedProject: subagent.current.project,
                   selectedSession: subagent.current.session,
@@ -326,7 +313,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                   onMenuClick: () => undefined,
                   onNavigateToSession: subagent.followSession,
                   onPanelsChange: setSubagentFull,
-                } as Props & NestedProps)} />
+                } as BodyProps)} />
               </NestedWorkspaceContext.Provider>
             </div>
           </section>}
@@ -337,5 +324,4 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       </WorkspacePanelsContext.Provider>
       </WorkspaceViewerContext.Provider>
     );
-  };
 }

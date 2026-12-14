@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useContext, useState } from 'react';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import { withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
@@ -40,6 +40,12 @@ const Workspace = withWorkspacePanels((props) => <div>
   {(['chat', 'shell', 'files', 'plugin:example', 'plugin:other'] as AppTab[]).map((tab) => <button key={tab} onClick={() => props.setActiveTab(tab)}>{tab}</button>)}
 </div>);
 
+async function renderBody(ui: ReactElement) {
+  const view = render(ui);
+  await waitFor(() => expect(view.container.querySelector('.piecemaker-workspace-panels')).toBeTruthy(), { timeout: 5000 });
+  return view;
+}
+
 function Harness() {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
   const project = { projectId: 'example', path: '/tmp/example' } as Project;
@@ -50,8 +56,8 @@ function Harness() {
   return <Workspace {...props} />;
 }
 
-it('garde chat ou terminal au centre et ouvre plusieurs cards indépendantes', () => {
-  render(<Harness />);
+it('garde chat ou terminal au centre et ouvre plusieurs cards indépendantes', async () => {
+  await renderBody(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'plugin:example' }));
   fireEvent.click(screen.getByRole('button', { name: 'plugin:other' }));
   expect(screen.getByTestId('main').textContent).toBe('chat');
@@ -67,8 +73,8 @@ it('garde chat ou terminal au centre et ouvre plusieurs cards indépendantes', (
   expect(screen.getByLabelText('Contenu example')).toBeTruthy();
 });
 
-it('agrandit puis restaure une card sans perdre son contenu ni les autres volets', () => {
-  render(<Harness />);
+it('agrandit puis restaure une card sans perdre son contenu ni les autres volets', async () => {
+  await renderBody(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'plugin:example' }));
   fireEvent.click(screen.getByRole('button', { name: 'files' }));
   fireEvent.change(screen.getByLabelText('Contenu example'), { target: { value: 'Brouillon fictif' } });
@@ -81,8 +87,8 @@ it('agrandit puis restaure une card sans perdre son contenu ni les autres volets
   expect(screen.getByText('Fichiers du dossier').closest('[hidden]')).toBeNull();
 });
 
-it('agrandit une card ouverte avant de revenir à la conversation', () => {
-  render(<Harness />);
+it('agrandit une card ouverte avant de revenir à la conversation', async () => {
+  await renderBody(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'plugin:example' }));
   fireEvent.click(screen.getByRole('button', { name: 'chat' }));
   fireEvent.click(screen.getByRole('button', { name: 'Agrandir Exemple' }));
@@ -90,8 +96,8 @@ it('agrandit une card ouverte avant de revenir à la conversation', () => {
   expect(screen.getByRole('button', { name: 'Réduire Exemple' })).toBeTruthy();
 });
 
-it('garde le volet agrandi à gauche et ouvre le nouvel éditeur à droite', () => {
-  render(<Harness />);
+it('garde le volet agrandi à gauche et ouvre le nouvel éditeur à droite', async () => {
+  await renderBody(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'plugin:example' }));
   fireEvent.click(screen.getByRole('button', { name: 'Agrandir Exemple' }));
   fireEvent.click(screen.getByRole('button', { name: 'Ouvrir l’éditeur' }));
@@ -102,8 +108,8 @@ it('garde le volet agrandi à gauche et ouvre le nouvel éditeur à droite', () 
   expect(columns[1].hasAttribute('hidden')).toBe(false);
 });
 
-it('déplace à droite le volet Fichiers qui héberge le nouvel éditeur', () => {
-  render(<Harness />);
+it('déplace à droite le volet Fichiers qui héberge le nouvel éditeur', async () => {
+  await renderBody(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'files' }));
   fireEvent.click(screen.getByRole('button', { name: 'plugin:example' }));
   fireEvent.click(screen.getByRole('button', { name: 'Agrandir Exemple' }));
@@ -115,11 +121,11 @@ it('déplace à droite le volet Fichiers qui héberge le nouvel éditeur', () =>
   expect(columns[1].hasAttribute('hidden')).toBe(false);
 });
 
-it('ouvre le .docx dès que l’agent l’écrit, sans attendre un afficher', () => {
+it('ouvre le .docx dès que l’agent l’écrit, sans attendre un afficher', async () => {
   const opened: string[] = [];
   const record = (event: Event) => opened.push((event as CustomEvent<{ path: string }>).detail.path);
   window.addEventListener('piecemaker:open-in-editor', record);
-  render(<Harness />);
+  await renderBody(<Harness />);
   act(() => {
     for (const listener of socket.listeners) {
       listener({ kind: 'tool_use', toolId: 'exec-1', toolName: 'Bash', toolInput: { command: 'docx create bonjour.docx --text bonjour' } });
@@ -135,8 +141,8 @@ it('ouvre le .docx dès que l’agent l’écrit, sans attendre un afficher', ()
   expect(opened).toEqual(['bonjour.docx']);
 });
 
-it('ouvre le volet Dossier sur la chronologie quand le LLM appelle l’outil tabular_review_index', () => {
-  render(<Harness />);
+it('ouvre le volet Dossier sur la chronologie quand le LLM appelle l’outil tabular_review_index', async () => {
+  await renderBody(<Harness />);
   const viewRequests: unknown[] = [];
   const recordView = () => viewRequests.push((window as unknown as Record<string, unknown>).__piecemakerDossierView);
   window.addEventListener('piecemaker:dossier-view', recordView);
@@ -149,8 +155,8 @@ it('ouvre le volet Dossier sur la chronologie quand le LLM appelle l’outil tab
   expect(viewRequests).toEqual(['chronology']);
 });
 
-it('permet de redimensionner le dock au clavier', () => {
-  render(<Harness />);
+it('permet de redimensionner le dock au clavier', async () => {
+  await renderBody(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'files' }));
   const divider = screen.getByRole('separator', { name: 'Largeur des volets' });
   fireEvent.keyDown(divider, { key: 'ArrowLeft' });
