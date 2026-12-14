@@ -3,6 +3,7 @@
 ```
 pm dossier sql "REQUÊTE"
 pm dossier conversion [--force] [pièce…]
+pm dossier verifier-mapping
 pm dossier arborescence [--dossiers JSON] [--motif "raison"]
 pm dossier case-index lancer [--ia claude|codex|mistral] [--modele-ia TEXT]
 pm dossier case-index lire
@@ -16,6 +17,14 @@ Convertit en Markdown **et** pseudonymise (GLiNER). Sans pièce : toutes les pi�
 La commande attend au plus 90 s, qu’elle lance la conversion ou qu’une conversion tourne déjà. Au-delà, elle renvoie l’avancée et le travail continue en arrière-plan dans PieceMaker. Ne la relancez pas en boucle : traitez d’abord le programme Catala et le suivi, qui ne lisent pas les pièces. L’index et ses liens attendent la fin du scan. Revenez ensuite à `pm dossier conversion`.
 
 Sans MinerU, le Markdown d’un scan est vide ou presque : signalez-le, n’en concluez pas que la pièce est vide.
+
+## Vérifier le mapping
+
+PieceMaker lance la revue après chaque conversion réussie. Les termes déjà validés restent exclus.
+Si l’avocat demande la revue, lancez `pm dossier verifier-mapping` dans le dossier concerné.
+La commande lance la vérification en arrière-plan. Elle ne retourne aucune identité.
+Si plusieurs fournisseurs sont connectés, l’avocat choisit dans la fenêtre du mapping.
+L’avocat tranche les incertitudes et valide les ajouts dans **Dossier → Mapping**. Ne validez jamais à sa place.
 
 ## index
 

@@ -15,10 +15,10 @@ import { createKnowledgeLocalRouter, isLoopback } from './local-routes.js';
 import { importDocumentIndexOverrides } from './overrides-import.js';
 import { createKnowledgePipeline, pythonExecutable } from './pipeline.js';
 import { createKnowledgeRouter } from './routes.js';
-import { createKnowledgeService } from './service.js';
+import { createKnowledgeService, type ReviewHooks } from './service.js';
 import { createSqlTool } from './sql-tool.js';
 
-export function createKnowledgeBackend(applicationRoot: string) {
+export function createKnowledgeBackend(applicationRoot: string, review: ReviewHooks) {
   let store: KnowledgeStore | null = null;
   let service: ReturnType<typeof createKnowledgeService> | null = null;
   const getStore = () => {
@@ -43,7 +43,7 @@ export function createKnowledgeBackend(applicationRoot: string) {
   const getService = () => {
     if (!service) {
       const pipeline = createKnowledgePipeline({ applicationRoot, projects: projectsDb, store: getStore() });
-      service = createKnowledgeService(getStore(), projectsDb, pipeline);
+      service = createKnowledgeService(getStore(), projectsDb, pipeline, review);
     }
     return service;
   };
@@ -81,5 +81,5 @@ export function createKnowledgeBackend(applicationRoot: string) {
   const localRouter = express.Router();
   localRouter.use(okf.localRouter);
   localRouter.use(createKnowledgeLocalRouter(getService, projectsDb, getSqlTool));
-  return { router, localRouter };
+  return { router, localRouter, getService };
 }

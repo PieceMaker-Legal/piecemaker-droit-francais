@@ -1,3 +1,4 @@
+import type { ReviewPlan, ReviewProvider, ReviewReport, ReviewState } from '../../../shared/piecemaker/mapping-review.js';
 import { authenticatedFetch, type ApiRequestOptions } from '../../../src/shared/authToken.js';
 import type { KnowledgeSnapshot, KnowledgeUpdateOperation } from './types.js';
 
@@ -112,6 +113,17 @@ function caseReference(projectPath: string): Promise<string> {
   caseReferences.set(projectPath, pending);
   return pending;
 }
+
+export const reviewApi = {
+  status: (projectId: string) => request<ReviewState>(BASE, '/review/status' + query(projectId)),
+  plan: (projectId: string) => request<ReviewPlan>(BASE, '/review/plan', { method: 'POST', body: JSON.stringify({
+    projectId, models: Object.fromEntries(['claude', 'codex', 'mistral'].map(provider => [provider, window.localStorage.getItem(provider + '-model') || ''])),
+  }) }),
+  run: (projectId: string, revision: string, choice: ReviewProvider, signal: AbortSignal) =>
+    request<ReviewReport>(BASE, '/review/run', { method: 'POST', signal, body: JSON.stringify({ projectId, revision, ...choice }) }),
+  validate: (projectId: string, { revision, provider, model }: ReviewReport, selected: number[], forms: Record<string, string>) =>
+    request<{ mappingValide?: string }>(BASE, '/review/validate', { method: 'POST', body: JSON.stringify({ projectId, revision, provider, model, selected, forms }) }),
+};
 
 export const knowledgeApi = {
   graph: (projectId: string) => request<KnowledgeSnapshot>(BASE, `/graph${query(projectId)}`),

@@ -530,3 +530,11 @@ test('docx sources renvoie en JSON la vérification de chaque note', async () =>
   await assert.rejects(() => run(['docx', 'sources', '--dossier', dossier], { deps }), /docx sources attend/);
   fs.rmSync(dossier, { recursive: true, force: true });
 });
+
+test('dossier verifier-mapping demande la revue du seul dossier visé', async () => {
+  const calls = [];
+  const deps = { reviewMapping: async folder => { calls.push(folder); return 'Revue en cours.'; } };
+  const dossier = path.resolve('dossier-exemple');
+  assert.equal(await run(['dossier', 'verifier-mapping', '--dossier', dossier], { deps }), 'Revue en cours.');
+  assert.deepEqual(calls, [dossier]);
+});

@@ -1,6 +1,6 @@
 ---
 name: piecemaker
-description: Outils du dossier PieceMaker, une commande pm par onglet — dossier (verifier, SQL sur pièces, personnes et mentions, conversion, index des pièces), suivi du dossier (échéances), bordereau et tampon, volets et tabular review. Use when the user asks about case documents, deadlines or the case follow-up, the chronology, SQL on the dossier, converting pieces, stamping or numbering pieces, opening or closing a panel, or a tabular review.
+description: Outils du dossier PieceMaker, une commande pm par onglet — dossier (verifier, SQL sur pièces, personnes et mentions, conversion, vérification du mapping d’anonymisation, index des pièces), suivi du dossier (échéances), bordereau et tampon, volets et tabular review. Use when the user asks about case documents, deadlines or the case follow-up, the chronology, SQL on the dossier, converting pieces, stamping or numbering pieces, opening or closing a panel, or a tabular review.
 ---
 
 # PieceMaker
@@ -21,7 +21,7 @@ Avant d'utiliser une commande, lisez sa référence dans `<cette-skill>/referenc
 | --- | --- | --- |
 | `pm check` | bilan du dossier, avec la commande ou le sous-agent qui corrige chaque défaut | `check.md` |
 | `pm tab` | lister, afficher ou fermer un volet ou un fichier | `tab.md` |
-| `pm dossier` | sql, conversion, arborescence, index des pièces | `dossier.md` |
+| `pm dossier` | sql, conversion, `pm dossier verifier-mapping`, arborescence, index des pièces | `dossier.md` |
 | `pm tabular_review` | analyse de pièces, recherche de jurisprudence, modèles | `tabular.md` |
 | `pm bordereau` | tamponner et numéroter les pièces | `bordereau.md` |
 | `pm suivi_dossiers` | verifier le suivi des échéances, lire ou ecrire le tableau | `suivi.md`, `tableau.md` |

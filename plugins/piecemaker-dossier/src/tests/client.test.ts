@@ -239,6 +239,26 @@ describe('Dossier edit action', () => {
     expect(container.querySelector('.pmd-modal')).toBeNull();
   });
 
+  it('corrige la forme juridique sans exposer ni remplacer le pseudonyme ou interroger le registre', async () => {
+    vi.stubGlobal('FormData', dom.window.FormData);
+    const update = vi.spyOn(knowledgeApi, 'update').mockResolvedValue({});
+    const search = vi.spyOn(knowledgeApi, 'searchCompanies');
+    mount(container, { context: { theme: 'light', project: { name: graph.projectId, path: '/dossier-exemple' }, session: null }, onContextChange: () => () => {}, openFileInEditor: vi.fn() });
+    await vi.waitFor(() => expect(container.querySelector('[data-edit-node]')).not.toBeNull());
+    (window as Window & { __piecemakerMappingShow?: string }).__piecemakerMappingShow = '/dossier-exemple';
+    window.dispatchEvent(new window.Event('piecemaker:mapping-show'));
+    const dialog = container.querySelector('.pmd-mapping-dialog')!;
+    expect(dialog.textContent).not.toContain('CLIENT_SAS_01');
+    expect(dialog.querySelector('[name=masked]')).toBeNull();
+    const form = dialog.querySelector<HTMLInputElement>('[name=legalForm]')!;
+    expect(form.value).toBe('SAS');
+    form.value = 'GmbH';
+    dialog.querySelector<HTMLButtonElement>('[data-save-mapping]')!.click();
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(update.mock.calls[0][1]).toContainEqual(expect.objectContaining({ op: 'upsertNode', node: expect.objectContaining({ data: expect.objectContaining({ legalForm: 'GmbH', code: 'CLIENT_SAS_01' }) }) }));
+    expect(search).not.toHaveBeenCalled();
+  });
+
   it('publishes the anonymization state and opens the mapping on request', async () => {
     const states: Array<{ anonymized: boolean; project: string }> = [];
     const listen = (event: Event) => states.push((event as CustomEvent).detail);

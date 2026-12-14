@@ -1,3 +1,4 @@
+import { mappingContexts } from '../../../shared/piecemaker/mapping-contexts.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -82,26 +83,8 @@ export function prepare(projectId, folder, markdown) {
   const databasePath = realpathSync(process.env.DATABASE_PATH || join(process.env.CLOUDCLI_HOME || join(homedir(), '.piecemaker-droit-francais'), 'auth.db'));
   const { dict, codes, alerts } = readMapping(databasePath, projectId, dossier);
   const text = mask(readFileSync(source, 'utf8').normalize('NFKC'), dict, projectId);
-  const words = [...text.matchAll(/\S+/gu)];
-  const positions = new Map();
-  const pattern = new RegExp([...codes.keys()].sort((a, b) => b.length - a.length).join('|') + '(?![0-9])', 'gu');
-  for (const [i, word] of words.entries()) {
-    for (const code of new Set(word[0].match(pattern))) {
-      if (!positions.has(code)) positions.set(code, []);
-      positions.get(code).push(i);
-    }
-  }
+  const { positions, excerpts } = mappingContexts(text, codes);
   if (!positions.size && !alerts.size) throw new ReviewError('Aucun pseudonyme du projet dans le document.');
-  function excerpts(targets, radius) {
-    const spans = [];
-    for (const i of targets.flatMap(code => positions.get(code)).sort((a, b) => a - b)) {
-      const first = Math.max(0, i - radius);
-      const last = Math.min(words.length - 1, i + radius);
-      if (!spans.length || first > spans.at(-1).last + 1) spans.push({ first, last });
-      else spans.at(-1).last = last;
-    }
-    return spans.map(({ first, last }) => text.slice(words[first].index, words[last].index + words[last][0].length));
-  }
   return { dossier, databasePath, projectId, codes, positions, alerts, excerpts };
 }
 
