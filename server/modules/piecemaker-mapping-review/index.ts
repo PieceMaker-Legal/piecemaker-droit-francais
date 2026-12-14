@@ -11,7 +11,7 @@ import { assertModel, assertProxyOrigin, openSession, probeProxy, sessionEnviron
 import type { KnowledgeSnapshot, KnowledgeUpdateInput } from '../../../plugins/piecemaker-dossier/src/types.js';
 import type { ReviewPlan, ReviewProvider, ReviewReport, ReviewState } from '../../../shared/piecemaker/mapping-review.js';
 
-import { additions, hash, parseVerdicts, planReview, system, validatedTerms } from './review.js';
+import { additions, hash, planReview, reviewVerdicts, system, validatedTerms } from './review.js';
 
 type Provider = ReviewProvider['provider'];
 type Dependencies = {
@@ -41,6 +41,15 @@ const input = z.object({
 }).strict();
 
 class ReviewError extends Error {}
+
+function readVerdicts(output: string, batch: Parameters<typeof reviewVerdicts>[1]) {
+  try {
+    return reviewVerdicts(output, batch);
+  } catch (error) {
+    console.error('[mapping-review] Réponse illisible du fournisseur :', error);
+    throw new ReviewError('Réponse du fournisseur illisible pour un lot de cibles. Relancez la vérification.');
+  }
+}
 
 async function choices(deps: Dependencies, user: number, stored: Record<string, string> = {}) {
   const available = (await deps.providers(user)).filter(status => status.installed && status.authenticated);
@@ -94,7 +103,7 @@ export function createMappingReview(deps: Dependencies) {
   deps.database.exec('CREATE TABLE IF NOT EXISTS piecemaker_review_terms (project_id TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY(project_id, fingerprint), FOREIGN KEY(project_id) REFERENCES projects(project_id) ON DELETE CASCADE)');
   const router = express.Router();
   const reports = new Map<string, ReviewReport>();
-  const cache = new Map<string, ReturnType<typeof parseVerdicts>>();
+  const cache = new Map<string, ReturnType<typeof reviewVerdicts>['decisions']>();
   const running = new Set<string>();
   async function run(prepared: Awaited<ReturnType<typeof prepare>>, { provider, model }: ReviewProvider, scope: string, signal: AbortSignal) {
     const { revision, batches, items, project, documents, skipped } = prepared;
@@ -113,7 +122,18 @@ export function createMappingReview(deps: Dependencies) {
         if (deps.proxyOrigin() !== origin) throw new ReviewError('Le proxy a changé. Relancez la vérification.');
         const session = openSession({ provider, model, system, environment, mode: 'inline', readableDirectory: project, signal });
         try {
-          decisions = parseVerdicts(await session.send(prompt), batch);
+          let verdicts = readVerdicts(await session.send(prompt), batch);
+          for (let attempt = 0; verdicts.failures.length && attempt < 2; attempt += 1) {
+            const pending = new Set(verdicts.failures.map(failure => failure.id));
+            const correction = `Ta réponse est incomplète ou incohérente pour les cibles ${[...pending].join(', ')}. Règle : cible nouvelle (champ nouvelle : true) → verdict ajout, ignorer ou incertain ; cible existante (champ nouvelle : false) → verdict ok, incertain, type, fusion ou doublon. Réponds uniquement en JSON, une ligne pour ces cibles, sans omission ni répétition.`;
+            const retry = readVerdicts(await session.send(correction), batch);
+            verdicts = {
+              decisions: [...verdicts.decisions, ...retry.decisions.filter(decision => pending.has(decision.id))],
+              failures: retry.failures.filter(failure => pending.has(failure.id)),
+            };
+          }
+          if (verdicts.failures.length) console.error('[mapping-review] Cibles sans verdict valide après réessais (laissées incertaines) :', verdicts.failures);
+          decisions = verdicts.decisions;
           calls++;
           if (cache.size >= 500) cache.delete(cache.keys().next().value!);
           cache.set(key, decisions);
@@ -248,6 +268,7 @@ export function createMappingReview(deps: Dependencies) {
       states.set(scope, { status: 'running', message: 'Vérification du mapping en cours.' });
       return response.json(await run(prepared, { provider, model }, scope, controller.signal));
     } catch (error) {
+      console.error('[mapping-review] Échec de la revue :', error);
       if (action === 'run') states.set(scope, { status: 'error', message: errorMessage(error) });
       return response.status(400).json({ error: errorMessage(error) });
     } finally { finish(projectId, user); }
