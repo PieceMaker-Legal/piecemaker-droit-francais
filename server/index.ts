@@ -29,7 +29,7 @@ import {
 import { taskmasterRoutes } from './modules/taskmaster/index.js';
 import { commandsRoutes } from './modules/commands/index.js';
 import { settingsRoutes } from './modules/settings/index.js';
-import { createSystemModule } from './modules/system/index.js';
+import { createSystemModule, keepAwakeService } from './modules/system/index.js';
 import { createAgentModule } from './modules/agent/index.js';
 import { createExternalFileRouter, createPieceMakerLocalRouter, createPieceMakerRouter, stopOriginalsJobs } from './piecemaker/index.js';
 import { createPieceMakerDesktopUpdateRouter } from './piecemaker/desktop-update/index.js';
@@ -345,6 +345,10 @@ async function startServer() {
         // Initialize authentication database
         await initializeDatabase();
 
+        // Reads the saved "keep this computer awake while agents work" choice
+        // before any run can start.
+        keepAwakeService.initialize();
+
         // Configure Web Push (VAPID keys)
         configureWebPush();
 
@@ -406,6 +410,7 @@ async function startServer() {
         const shutdownRuntimeServices = () => {
             if (shutdownPromise) return shutdownPromise;
             shutdownPromise = (async () => {
+                keepAwakeService.shutdown();
                 // Stop accepting HTTP work first. Existing requests may finish while
                 // the process pipelines and background services are being drained.
                 const serverClosed = new Promise<void>((resolve, reject) => {
