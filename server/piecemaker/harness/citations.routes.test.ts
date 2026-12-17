@@ -99,7 +99,12 @@ test('les alinéas viennent des balises p et br, pas du texte à plat', async (t
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/piecemaker/citations/${token}/legifrance`, { headers: { authorization: 'Bearer test' } });
+  const base = `http://127.0.0.1:${address.port}/api/piecemaker`;
+  const headers = { authorization: 'Bearer test' };
+  assert.equal((await fetch(`${base}/legifrance/${id}`)).status, 401);
+  assert.equal((await fetch(`${base}/legifrance/invalide`, { headers })).status, 404);
+  assert.deepEqual(await (await fetch(`${base}/legifrance/${id}`, { headers })).json(), { blocks: ['Intro :', 'Suite du texte.'] });
+  const response = await fetch(`${base}/citations/${token}/legifrance`, { headers });
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await response.json(), { blocks: ['Intro :', 'Suite du texte.'] });
 });

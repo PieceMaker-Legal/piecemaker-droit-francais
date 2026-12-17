@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useContext, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
@@ -7,6 +7,17 @@ import { requestWorkspacePanel, withWorkspacePanels } from '@/modules/piecemaker
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspaceViewerContext';
 import type { AppTab, Project, ServerEvent } from '@/shared/types';
+
+const panels = vi.hoisted(() => ({
+  pollWorkspacePanel: vi.fn().mockResolvedValue({ request: null }),
+  pollWorkspacePanelClose: vi.fn().mockResolvedValue({ request: null }),
+  acknowledgeWorkspacePanel: vi.fn(),
+  acknowledgeWorkspacePanelClose: vi.fn(),
+}));
+vi.mock('@/shared/api', async (original) => ({ ...await original<object>(), ...panels }));
+
+const source = vi.hoisted(() => vi.fn(async () => ['Texte de démonstration']));
+vi.mock('@/piecemaker/citations/api', () => ({ fetchLegifranceText: source }));
 
 const socket = vi.hoisted(() => ({ listeners: new Set<(event: ServerEvent) => void>() }));
 
@@ -39,6 +50,8 @@ vi.mock('@/modules/browser-use', () => ({ useBrowserUseEnabled: () => true, Brow
 
 const Workspace = withWorkspacePanels((props) => <div>
   <div data-testid="main">{props.activeTab}</div>
+  <a href="https://example.org/page">Lien externe</a>
+  <a href="https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000000000001/">Lien officiel</a>
   {(['chat', 'shell', 'files', 'plugin:example', 'plugin:other'] as AppTab[]).map((tab) => <button key={tab} onClick={() => props.setActiveTab(tab)}>{tab}</button>)}
 </div>);
 
@@ -53,7 +66,7 @@ vi.mock('@/modules/piecemaker-workspace-tabs/SecondChat', () => ({
 
 function Harness({ session = false }: { session?: boolean }) {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
-  const project = { projectId: 'example', path: '/tmp/example' } as Project;
+  const project = { projectId: 'example', path: '/tmp/example', fullPath: '/tmp/example' } as Project;
   const props: ComponentProps<typeof Workspace> = {
     activeTab, setActiveTab, selectedProject: project, selectedSession: session ? { id: 'existing' } as ComponentProps<typeof Workspace>['selectedSession'] : null, isMobile: false,
     isLoading: false, onShowSettings: vi.fn(), onProjectSelect: vi.fn(), onProjectsRefresh: vi.fn(),
@@ -188,6 +201,7 @@ it('ouvre les fichiers et les artefacts à côté de la session puis rétablit l
   expect(screen.getAllByLabelText('Contenu piecemaker-artifacts')).toHaveLength(1);
   act(() => openInEditor('/tmp/example/notes.md'));
   fireEvent.click(screen.getByRole('button', { name: 'Ouvrir l’éditeur' }));
+  act(() => requestWorkspacePanel('plugin:piecemaker-artifacts'));
   expect(main.closest('[data-ide-path]')?.getAttribute('data-ide-path')).toBe('notes.md');
   const toggle = screen.getByRole('button', { name: 'Masquer l’arborescence de fichiers' });
   const explorer = toggle.closest('.piecemaker-explorer-header');
@@ -222,4 +236,73 @@ it('conserve le chat principal quand on ouvre et ferme une conversation parallè
   expect(newSession).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText('Nouvelle conversation'));
   expect(newSession).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'example' }));
+});
+
+it('bloque les ouvertures automatiques de l’agent uniquement dans l’IDE', () => {
+  render(<Harness />);
+  const opened = vi.fn();
+  window.addEventListener('piecemaker:open-in-editor', opened);
+  try {
+    act(() => requestWorkspacePanel('ide'));
+    act(() => {
+      requestWorkspacePanel('plugin:other');
+      requestWorkspacePanel('shell');
+      for (const listener of socket.listeners) {
+        listener({ kind: 'tool_use', toolId: 'auto-word', toolName: 'Write', toolInput: { file_path: 'autre.docx' } });
+        listener({ kind: 'tool_use', toolId: 'auto-index', toolName: 'mcp__piecemaker__tabular_review_index', toolInput: { action: 'lister' } });
+      }
+    });
+    expect(screen.getByTestId('main').closest('[data-ide="true"]')).toBeTruthy();
+    expect(screen.queryByLabelText('Contenu other')).toBeNull();
+    expect(screen.queryByLabelText('Contenu piecemaker-dossier')).toBeNull();
+    expect(opened).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Fermer IDE'));
+    act(() => requestWorkspacePanel('plugin:other'));
+    expect(screen.getByLabelText('Contenu other')).toBeTruthy();
+  } finally {
+    window.removeEventListener('piecemaker:open-in-editor', opened);
+  }
+});
+
+it('conserve la session et la page Web et consulte le texte Légifrance dans le même volet', async () => {
+  render(<Harness />);
+  const main = screen.getByTestId('main');
+  act(() => requestWorkspacePanel('ide'));
+  fireEvent.click(screen.getByText('Lien externe'));
+  const frame = screen.getByTitle('example.org');
+  expect(frame.getAttribute('src')).toBe('https://example.org/page');
+  expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+  expect(main.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+  expect(screen.getByTestId('main')).toBe(main);
+  expect(main.closest('[hidden]')).toBeNull();
+  expect(frame.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Web' }));
+  expect(screen.getByTitle('example.org')).toBe(frame);
+  fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+  fireEvent.click(screen.getByText('Lien officiel'));
+  await screen.findByText('Texte de démonstration');
+  expect(source).toHaveBeenCalledWith('LEGIARTI000000000001', expect.any(AbortSignal));
+  expect(screen.queryByTitle('example.org')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Fermer le site'));
+  expect(main.closest('[hidden]')).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Web' })).toBeNull();
+});
+
+it('acquitte les demandes du serveur sans ouvrir ni fermer de document dans l’IDE', async () => {
+  const change = vi.fn();
+  window.addEventListener('piecemaker:open-in-editor', change);
+  window.addEventListener('piecemaker:close-in-editor', change);
+  try {
+    panels.pollWorkspacePanel.mockResolvedValueOnce({ request: { id: 'ouverture', tab: 'files', document: 'autre.docx' } });
+    panels.pollWorkspacePanelClose.mockResolvedValueOnce({ request: { id: 'fermeture', tab: 'files', document: 'note.docx' } });
+    render(<Harness />);
+    act(() => requestWorkspacePanel('ide'));
+    await waitFor(() => expect(panels.acknowledgeWorkspacePanelClose).toHaveBeenCalledWith('/tmp/example', 'fermeture'));
+    expect(panels.acknowledgeWorkspacePanel).toHaveBeenCalledWith('/tmp/example', 'ouverture');
+    expect(change).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener('piecemaker:open-in-editor', change);
+    window.removeEventListener('piecemaker:close-in-editor', change);
+  }
 });

@@ -550,7 +550,8 @@
 .piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe,
 [data-ide-dossier] .pmd-header,
 .piecemaker-ide-tools:not(:empty) + .piecemaker-ide-chat-header,
-.piecemaker-ide-tools [data-tab='chat'] > [role='tabpanel'],
+.piecemaker-ide-tools :is([data-tab='chat'], [data-tab='web']) > [role='tabpanel'],
+[data-ide-web]:not([hidden]) ~ .pm-main-chat-buttons,
 .piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) ~ .piecemaker-session {
   display: none;
 }
@@ -561,14 +562,16 @@
   border-left: 1px solid hsl(var(--border));
 }
 
-.piecemaker-session {
+.piecemaker-workspace-primary > [data-ide-web]:not([hidden]) { display: flex; }
+
+.piecemaker-session:not([hidden]) {
   display: flex;
   height: 100%;
   flex: 1;
   min-height: 0;
 }
 
-.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) {
+.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'], [data-tab='web'])) {
   min-height: 0;
   flex: 1;
 }
@@ -620,7 +623,7 @@
 [data-ide='false'] > .piecemaker-workspace-primary:has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
   padding-right: 76px;
 }
-[data-ide='mobile'] .piecemaker-ide-tools:empty + .piecemaker-ide-chat-header {
+[data-ide='mobile'] .piecemaker-ide-tools:empty + .piecemaker-ide-chat-header:not([role='tablist']) {
   display: none;
 }
 

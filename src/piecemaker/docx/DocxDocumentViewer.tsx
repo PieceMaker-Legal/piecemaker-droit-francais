@@ -570,6 +570,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   };
 
   const openPanel = (tab: DocxPanelTab) => {
+    ide?.web?.select(false);
     setPanelTab(tab);
     if (!ide) setPanelOpen(true);
   };
@@ -1017,7 +1018,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const panelButtonClass = (active: boolean) => `relative rounded-md p-1.5 hover:bg-muted ${active ? 'bg-muted text-foreground' : 'text-muted-foreground'}`;
 
   const renderPanel = () => (
-    <DocxSidePanel tab={panelTab} onTab={(tab) => {
+    <DocxSidePanel web={ide?.web} tab={panelTab} onTab={(tab) => {
       if (tab === 'sources' || tab === 'fiche') setIdentityLookup({ projectId, filePath: file.path, target: null });
       setPanelTab(tab);
     }} counts={{ comments: commentCount }}>

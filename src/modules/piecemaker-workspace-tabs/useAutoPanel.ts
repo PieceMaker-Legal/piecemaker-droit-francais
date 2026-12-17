@@ -33,6 +33,7 @@ const ARTIFACTS_SHOW_EVENT = 'piecemaker:artifacts-show';
 const ARTIFACTS_SHOW_KEY = '__piecemakerArtifactsShow';
 
 type AutoPanelState = {
+  ide: boolean;
   sessionId: string | null;
   projectPath: string | null;
   openTab: (tab: AppTab | 'ide') => void;
@@ -63,13 +64,13 @@ function show(target: AutoPanelTarget, state: AutoPanelState, toolId: string) {
   }
 }
 
-export function useAutoPanel(sessionId: string | null, projectPath: string | null, openTab: (tab: AppTab | 'ide') => void, closeTab: (tab: AppTab) => void) {
+export function useAutoPanel(sessionId: string | null, projectPath: string | null, openTab: (tab: AppTab | 'ide') => void, closeTab: (tab: AppTab) => void, ide: boolean) {
   const { subscribe } = useWebSocket();
   const listening = useWorkspaceListening();
-  const state = useRef<AutoPanelState>({ sessionId, projectPath, openTab, closeTab });
+  const state = useRef<AutoPanelState>({ sessionId, projectPath, openTab, closeTab, ide });
 
   useLayoutEffect(() => {
-    state.current = { sessionId, projectPath, openTab, closeTab };
+    state.current = { sessionId, projectPath, openTab, closeTab, ide };
   });
 
   useEffect(() => {
@@ -88,6 +89,7 @@ export function useAutoPanel(sessionId: string | null, projectPath: string | nul
     const awaitingArtifact = new Set<string>();
     return subscribe((event) => {
       if (event.kind === 'tool_result' && typeof event.toolId === 'string' && awaitingArtifact.delete(event.toolId)) {
+        if (state.current.ide) return;
         const artifact = artifactFromResult(event.content);
         if (artifact) {
           (window as unknown as PendingWindow)[ARTIFACTS_SHOW_KEY] = { project: state.current.projectPath, artifact };
@@ -97,6 +99,7 @@ export function useAutoPanel(sessionId: string | null, projectPath: string | nul
         return;
       }
       if (event.kind === 'tool_result' && typeof event.toolId === 'string' && awaitingDraft.delete(event.toolId)) {
+        if (state.current.ide) return;
         const draft = draftFromResult(event.content);
         if (draft) show({ kind: 'tabular-review', review: null, draft }, state.current, event.toolId);
         return;
@@ -107,6 +110,7 @@ export function useAutoPanel(sessionId: string | null, projectPath: string | nul
       const toolId = typeof event.toolId === 'string' ? event.toolId : '';
       if (toolId && seen.has(toolId)) return;
       if (toolId) seen.add(toolId);
+      if (current.ide) return;
       const sentAt = Date.parse(String(event.timestamp ?? ''));
       if (Number.isFinite(sentAt) && Date.now() - sentAt > MAX_AGE_MS) return;
       if (toolId && isArtifactPublish(event.toolName, event.toolInput)) awaitingArtifact.add(toolId);
@@ -129,38 +133,36 @@ export function useAutoPanel(sessionId: string | null, projectPath: string | nul
       try {
         const result = await pollWorkspacePanel(projectPath);
         const request = result.request;
-        if (active && request) {
-          let handled = false;
+        if (active && request && state.current.ide) {
+          await acknowledgeWorkspacePanel(projectPath, request.id);
+        } else if (active && request) {
+          let handled = true;
           if (request.tab === 'files' && request.document) {
             state.current.openTab('files');
             openInEditor(request.document);
-            handled = true;
           } else if (request.tab === DOSSIER_TAB) {
             show({ kind: 'dossier', view: request.view === 'chronology' || request.view === 'index-analysis' ? request.view : 'general' }, state.current, request.id);
-            handled = true;
           } else if (request.tab === TABULAR_REVIEW_TAB) {
             show({ kind: 'tabular-review', review: request.review ?? null, ...(request.draft ? { draft: request.draft } : {}) }, state.current, request.id);
-            handled = true;
           } else if (request.tab === TAMPON_TAB) {
             show({ kind: 'tampon', reload: true }, state.current, request.id);
-            handled = true;
           } else if (request.tab === ARTIFACTS_TAB) {
             (window as unknown as PendingWindow)[ARTIFACTS_SHOW_KEY] = { project: projectPath, artifact: request.review ?? null };
             state.current.openTab(ARTIFACTS_TAB);
             window.dispatchEvent(new Event(ARTIFACTS_SHOW_EVENT));
-            handled = true;
           } else if (PLAIN_TABS.includes(request.tab as AppTab)) {
             state.current.openTab(request.tab as AppTab);
-            handled = true;
-          }
+          } else handled = false;
           if (handled) await acknowledgeWorkspacePanel(projectPath, request.id);
         }
         if (!active) return;
         const closing = await pollWorkspacePanelClose(projectPath);
         const closeRequest = closing.request;
         if (!active || !closeRequest) return;
-        if (closeRequest.tab === 'files' && closeRequest.document) closeInEditor(closeRequest.document);
-        else state.current.closeTab(closeRequest.tab as AppTab);
+        if (!state.current.ide) {
+          if (closeRequest.tab === 'files' && closeRequest.document) closeInEditor(closeRequest.document);
+          else state.current.closeTab(closeRequest.tab as AppTab);
+        }
         await acknowledgeWorkspacePanelClose(projectPath, closeRequest.id);
       } catch {
         return;

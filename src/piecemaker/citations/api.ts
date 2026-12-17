@@ -31,7 +31,15 @@ export async function fetchCitationSource(token: string, signal: AbortSignal): P
 
 export async function fetchLegifranceBlocks(token: string, signal: AbortSignal): Promise<string[] | null> {
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
-  const response = await authenticatedFetch(`/api/piecemaker/citations/${token}/legifrance`, { signal });
+  return loadBlocks(`/api/piecemaker/citations/${token}/legifrance`, signal);
+}
+
+export async function fetchLegifranceText(id: string, signal: AbortSignal) {
+  return await loadBlocks(`/api/piecemaker/legifrance/${encodeURIComponent(id)}`, signal) ?? [];
+}
+
+async function loadBlocks(path: string, signal: AbortSignal) {
+  const response = await authenticatedFetch(path, { signal });
   if (!response.ok) return null;
   const body = await response.json() as { blocks?: unknown };
   if (!Array.isArray(body.blocks)) return null;

@@ -20,6 +20,8 @@ import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/cont
 import { useAutoPanel } from '@/modules/piecemaker-workspace-tabs/useAutoPanel';
 import { useOptionalProjectCommandState } from '@/piecemaker/projectState';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
+import { IdeWebPanel, WebTab } from '@/piecemaker/editor-tabs/IdeWeb';
+import { useIdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
 import type { AppTab, Project, ProjectSession, SettingsMainTab } from '@/shared/types';
 import { Card } from '@/shared/ui';
 import '@/modules/piecemaker-workspace-tabs/workspacePanels.css';
@@ -89,7 +91,9 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     const enabledPanels = enabledColumns.flatMap((column) => column.tabs);
     const filesHost = enabledPanels.includes('files') ? filesSlots : null;
     const ide = expanded === 'ide';
+    const { web, capture } = useIdeWeb(ide, props.selectedProject?.projectId);
     const ideViewer = ide && props.selectedProject ? {
+      web,
       target: ideTarget,
       visible: viewerOpen && Boolean(filesHost?.documentVisible),
       sessionId: props.selectedSession?.id ?? null,
@@ -156,17 +160,16 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
           : [...current, { id: 'files', tabs: ['files'], width: 1, split: 100 }]);
         return;
       }
-      if (ide && (tab === 'plugin:piecemaker-artifacts' || tab === 'chat')) return;
-      if (ide && tab !== 'files') setExpanded(null);
+      if (ide) return;
       if (tab === 'chat' || tab === 'shell') {
         setMainTab(tab);
         setExpanded(null);
         setExpandedCompanion(null);
       } else {
-        if (!ide && expandedTab && !columns.some((column) => column.tabs.includes(tab))) setExpandedCompanion(tab);
+        if (expandedTab && !columns.some((column) => column.tabs.includes(tab))) setExpandedCompanion(tab);
         setColumns((current) => {
           if (current.some((column) => column.tabs.includes(tab))) return current;
-          if (!ide && expandedTab) {
+          if (expandedTab) {
             const expandedColumnIndex = expandedTab === 'viewer' ? -1 : current.findIndex((column) => column.tabs.includes(expandedTab));
             const newColumn = { id: tab, tabs: [tab], width: current.length ? current.reduce((sum, column) => sum + column.width, 0) / current.length : 1, split: 50 };
             if (expandedColumnIndex < 0) return [...current, newColumn];
@@ -192,7 +195,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       if (props.activeTab === tab) props.setActiveTab(mainTab);
     }, [mainTab, props, filesHost, viewerOpen]);
 
-    useAutoPanel(props.selectedSession?.id ?? null, props.selectedProject?.fullPath ?? null, open, close);
+    useAutoPanel(props.selectedSession?.id ?? null, props.selectedProject?.fullPath ?? null, open, close, ide);
 
     const { onPanelsChange } = props;
     const panelsOpen = enabledPanels.length > 0 || viewerOpen;
@@ -225,10 +228,11 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     }, [isAgentSession, props.isMobile, props.selectedSession?.id, ide]);
 
     const select: Dispatch<SetStateAction<AppTab>> = useCallback((action) => {
+      if (ide) return;
       const tab = typeof action === 'function' ? action(activeTab) : action;
       open(tab);
       setActiveTab(tab);
-    }, [activeTab, setActiveTab, open]);
+    }, [activeTab, setActiveTab, open, ide]);
 
     const setDockSize = (requestedPercent: number) => {
       let percent = Math.max(0, Math.min(100, requestedPercent));
@@ -281,16 +285,22 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       <WorkspacePanelsContext.Provider value={enabledPanels}>
       <CloseWorkspacePanelContext.Provider value={close}>
       <AgentSessionContext.Provider value={isAgentSession}>
-      <SubagentContext.Provider value={subagent.api}>
-        <div ref={containerRef} className="piecemaker-workspace-panels" data-ide={ide && props.isMobile ? 'mobile' : ide}>
+      <SubagentContext.Provider value={ide ? null : subagent.api}>
+        <div ref={containerRef} onClickCapture={capture} className="piecemaker-workspace-panels" data-ide={ide && props.isMobile ? 'mobile' : ide}>
           <div className="piecemaker-workspace-primary" data-parallel={parallel} hidden={Boolean(expandedTab) && !ide}>
             {ide && <div ref={setIdeTarget} className="piecemaker-ide-tools" />}
-            {ide && <header className="piecemaker-ide-chat-header">Chat</header>}
+            {ide && <header className="piecemaker-ide-chat-header" role={web ? 'tablist' : undefined}>
+              {web ? <>
+                <button type="button" role="tab" aria-selected={!web.active} className="rounded-md px-2 py-1 aria-selected:bg-muted" onClick={() => web.select(false)}>Chat</button>
+                <WebTab web={web} />
+              </> : 'Chat'}
+            </header>}
+            {web && <IdeWebPanel web={web} />}
             {!props.nested && command && mainTab === 'chat' && props.selectedProject && <div className="pm-chat-buttons pm-main-chat-buttons">
               {props.selectedSession && <button type="button" title="Nouvelle conversation" aria-label="Nouvelle conversation" onClick={() => command.handleNewSession(props.selectedProject!)}><Plus /></button>}
               {!props.isMobile && !parallel && <button type="button" title="Démarrer une autre conversation" aria-label="Démarrer une autre conversation" onClick={() => setParallel(true)}><Columns2 /></button>}
             </div>}
-            <div className="piecemaker-session" data-ide-path={ideViewer?.visible ? idePath : undefined}>
+            <div className="piecemaker-session" hidden={web?.active} data-ide-path={ideViewer?.visible ? idePath : undefined}>
               <div className="pm-main-chat"><Workspace {...props} activeTab={mainTab} setActiveTab={select} /></div>
               {parallel && <Suspense fallback={null}><SecondChat key={props.selectedProject?.projectId} onClose={() => setParallel(false)} /></Suspense>}
             </div>
@@ -356,7 +366,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
               </Fragment>)}
             </aside>
           </>}
-          {subagent.current && <section className={`pm-subagent ${subagentFull ? 'is-full' : ''}`} style={{ width: subagentFull || props.isMobile ? '100%' : `${dockWidth}%` }} aria-label={`Fil ${subagent.current.thread.title}`}>
+          {!ide && subagent.current && <section className={`pm-subagent ${subagentFull ? 'is-full' : ''}`} style={{ width: subagentFull || props.isMobile ? '100%' : `${dockWidth}%` }} aria-label={`Fil ${subagent.current.thread.title}`}>
             <header className="pm-subagent-bar">
               <button type="button" aria-label="Revenir à l’agent central" title="Revenir à l’agent central" onClick={subagent.close}><ArrowLeft /></button>
               <span className="pm-subagent-title">{subagent.current.thread.title}</span>

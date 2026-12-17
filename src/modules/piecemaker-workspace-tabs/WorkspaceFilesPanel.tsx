@@ -46,8 +46,9 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
   useEffect(() => {
     const selectPanel = (event: Event) => {
       const tab = (event as CustomEvent).detail?.tab;
-      if (tab === 'ide') setTreeVisible(true);
-      if (tab === 'ide' || tab === 'plugin:piecemaker-artifacts') setView('gallery');
+      if (tab !== 'ide') return;
+      setTreeVisible(true);
+      setView('gallery');
     };
     const showArtifacts = () => setView('gallery');
     tabs?.addEventListener('click', showDocument);
