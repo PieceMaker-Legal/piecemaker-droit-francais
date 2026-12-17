@@ -21,6 +21,7 @@ Deux points de branchement distincts :
   modifié. Le terminal PTY brut n'est pas une conversation structurée : cette
   visionneuse et ces annotations concernent le chat, pas son affichage ANSI.
 
+- **Lecture dans l’IDE et les citations** — `harness/legifrance-html.ts` consulte les deux caches ci-dessous avant toute demande de jeton ou de texte à PISTE. Les consultations simultanées du même identifiant partagent un seul téléchargement. Le serveur conserve la réponse dans le cache commun et privilégie le HTML pour restituer les alinéas.
 - **Cache des décisions** `~/.piecemaker/decisions/<id>.json` — un seul cache,
   écrit là où les décisions sont téléchargées : `tools/decision_cache.py` dans
   le MCP Légifrance (Claude, Codex, Mistral) et `decision-cache.ts` dans
