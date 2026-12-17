@@ -475,7 +475,12 @@
 }
 
 .piecemaker-files-panel[data-ide-files='true'][data-tree-visible='false'] {
-  grid-template-columns: 0 minmax(0, 1fr);
+  grid-template-columns: 41px minmax(0, 1fr);
+}
+
+[data-ide-files='true'][data-tree-visible='false'] .piecemaker-explorer-header {
+  grid-row: 1 / -1;
+  align-items: flex-start;
 }
 
 [data-ide-files='true'] .piecemaker-files-body {
@@ -543,7 +548,6 @@
 
 .piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > div > .pwa-header-safe,
 [data-ide-dossier] .pmd-header,
-[data-ide-dossier] [data-action='index-chronology'],
 .piecemaker-ide-tools:not(:empty) + .piecemaker-ide-chat-header,
 .piecemaker-ide-tools [data-tab='chat'] > [role='tabpanel'],
 .piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) ~ .piecemaker-session {

@@ -36,15 +36,23 @@ beforeEach(() => {
 afterEach(() => { unmount(container); dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Case index', () => {
-  it.each(['index', 'chronology'])('ouvre la vue IDE %s sans changer la préférence du dossier', async (view) => {
+  it('filtre les pièces dans le même index IDE sans changer la préférence du dossier', async () => {
     vi.mocked(mountIndexAnalysis).mockClear();
     vi.stubGlobal('localStorage', dom.window.localStorage);
-    const preference = view === 'index' ? '1' : '0';
+    const preference = '1';
     localStorage.setItem('pmd-index-chronologie', preference);
-    container.dataset.ideDossier = view;
+    container.dataset.ideDossier = 'index';
     mount(container, { context: { theme: 'light', project: { name: graph.projectId, path: '/dossier-exemple' }, session: null }, onContextChange: () => () => undefined, rpc: vi.fn(), openFileInEditor: vi.fn() } as never);
     await vi.waitFor(() => expect(mountIndexAnalysis).toHaveBeenCalledOnce());
-    expect(vi.mocked(mountIndexAnalysis).mock.calls[0][3]!.active()).toBe(view === 'chronology');
+    const chronology = vi.mocked(mountIndexAnalysis).mock.calls[0][3]!;
+    const toggle = () => container.querySelector<HTMLButtonElement>('[data-action="index-chronology"]')!;
+    expect(chronology.active()).toBe(false);
+    toggle().click();
+    expect(chronology.active()).toBe(true);
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    toggle().click();
+    expect(chronology.active()).toBe(false);
+    expect(mountIndexAnalysis).toHaveBeenCalledOnce();
     expect(localStorage.getItem('pmd-index-chronologie')).toBe(preference);
   });
 

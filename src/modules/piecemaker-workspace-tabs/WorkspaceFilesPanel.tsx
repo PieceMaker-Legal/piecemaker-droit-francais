@@ -1,4 +1,4 @@
-import { CalendarDays, FolderTree, EllipsisVertical, EyeOff, LayoutGrid, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
+import { EllipsisVertical, EyeOff, FolderTree, LayoutGrid, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
@@ -34,10 +34,10 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
   const [tabs, setTabs] = useState<HTMLElement | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const ide = Boolean(children);
-  const [view, setView] = useState<'gallery' | 'document' | 'index' | 'chronology'>('gallery');
+  const [view, setView] = useState<'gallery' | 'document' | 'index'>('gallery');
   const showDocument = useCallback(() => setView('document'), []);
   const documentVisible = documentOpen && (!ide || view === 'document');
-  const showDossier = ide && dossier && (view === 'index' || view === 'chronology');
+  const showDossier = ide && dossier && view === 'index';
   const showGallery = ide && !showDossier && !documentVisible;
   const hasContent = documentOpen || ide;
   const showTree = treeVisible || !hasContent;
@@ -101,6 +101,12 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
     requestAnimationFrame(() => treeRef.current?.querySelector<HTMLInputElement>('input[type="text"]')?.focus());
   };
 
+  const treeToggle = (
+    <Tooltip position="bottom" content={<span className="flex items-center gap-3">{treeToggleLabel}<kbd className="opacity-60">⇧⌘Y</kbd></span>}>
+      <button type="button" aria-label={treeToggleLabel} aria-keyshortcuts="Shift+Meta+Y" aria-pressed={showTree} disabled={!hasContent} onClick={() => setTreeVisible(!showTree)}><List /></button>
+    </Tooltip>
+  );
+
   const fileTools = (
     <>
       <button type="button" aria-label="Filtrer les fichiers" onClick={focusFilter}><Search /></button>
@@ -113,16 +119,15 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
 
   return (
     <Card className="piecemaker-workspace-panel piecemaker-files-panel" hidden={hidden} style={style} data-ide-files={ide} data-tree-visible={showTree}>
-      {ide && showTree && <header className="piecemaker-workspace-panel-header piecemaker-explorer-header">
-        <span className="truncate text-xs font-medium">Fichiers</span>
-        {fileTools}
+      {ide && <header className="piecemaker-workspace-panel-header piecemaker-explorer-header">
+        {treeToggle}
+        {showTree && <span className="truncate text-xs font-medium">Fichiers</span>}
+        {showTree && fileTools}
       </header>}
       <header className="piecemaker-workspace-panel-header">
-        <Tooltip position="bottom" content={<span className="flex items-center gap-3">{treeToggleLabel}<kbd className="opacity-60">⇧⌘Y</kbd></span>}>
-          <button type="button" aria-label={treeToggleLabel} aria-keyshortcuts="Shift+Meta+Y" aria-pressed={showTree} disabled={!hasContent} onClick={() => setTreeVisible(!showTree)}><List /></button>
-        </Tooltip>
+        {!ide && treeToggle}
         {ide && <button type="button" className="piecemaker-gallery-toggle" aria-label="Artefacts du dossier" title="Artefacts du dossier" aria-pressed={showGallery} onClick={() => setView('gallery')}><LayoutGrid />Artefacts</button>}
-        {showDossier && <strong className="text-xs font-medium">{view === 'index' ? 'Index' : 'Chronologie'}</strong>}
+        {showDossier && <strong className="text-xs font-medium">Index</strong>}
         <div ref={setTabs} className="piecemaker-files-tabs-slot" />
         {!ide && !documentOpen && <span className="truncate text-sm font-medium">{label}</span>}
         {!ide && fileTools}
@@ -133,12 +138,11 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
         <div ref={treeRef} className="piecemaker-files-tree" data-tools-visible={toolsVisible} hidden={!showTree}>
           {ide && dossier && <nav aria-label="Vues du dossier" className="piecemaker-ide-views">
             <button type="button" aria-pressed={view === 'index'} onClick={() => setView('index')}><FolderTree />Index</button>
-            <button type="button" aria-pressed={view === 'chronology'} onClick={() => setView('chronology')}><CalendarDays />Chronologie</button>
           </nav>}
           <FileTree selectedProject={selectedProject} onFileOpen={openInEditor} />
         </div>
         <div ref={setViewer} className="piecemaker-files-viewer" hidden={!documentVisible} />
-        {showDossier && <div key={view} className="piecemaker-files-viewer" data-ide-dossier={view}>{dossier}</div>}
+        {showDossier && <div className="piecemaker-files-viewer" data-ide-dossier="index">{dossier}</div>}
         {ide && <div className="piecemaker-files-viewer" hidden={!showGallery}>{children}</div>}
       </div>
     </Card>

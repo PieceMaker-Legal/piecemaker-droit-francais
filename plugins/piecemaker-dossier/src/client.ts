@@ -73,7 +73,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   let indexHost: HTMLElement | null = null;
   let indexProject = '';
   let disposeIndex: (() => void) | null = null;
-  let indexChronology = ideView ? ideView === 'chronology' : (() => { try { return localStorage.getItem('pmd-index-chronologie') === '1'; } catch { return false; } })();
+  let indexChronology = !ideView && (() => { try { return localStorage.getItem('pmd-index-chronologie') === '1'; } catch { return false; } })();
   const chronologyListeners = new Set<() => void>();
   const notifyChronology = () => chronologyListeners.forEach((listener) => listener());
   const chronology: IndexChronology = {
@@ -522,7 +522,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       }
       if (action === 'index-chronology') {
         indexChronology = !indexChronology;
-        try { localStorage.setItem('pmd-index-chronologie', indexChronology ? '1' : '0'); } catch { /* préférence locale seulement */ }
+        if (!ideView) try { localStorage.setItem('pmd-index-chronologie', indexChronology ? '1' : '0'); } catch { /* préférence locale seulement */ }
         paintContent();
         notifyChronology();
         return;
