@@ -49,3 +49,14 @@ it('ouvre l’agent central dans son propre projet, au-dessus des dossiers', asy
   await act(async () => undefined);
   expect(onSessionSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-central', __provider: 'claude', __projectId: 'central' }), 'central');
 });
+
+it('ouvre l’IDE au-dessus de l’agent central sans changer de session', () => {
+  const onSessionSelect = vi.fn();
+  render(<SidebarCentralAgentButton onSessionSelect={onSessionSelect} t={t} />);
+  const [ide, central] = screen.getAllByRole('button');
+  expect(ide.textContent).toBe('IDE');
+  expect(central.textContent).toBe('sessions.centralAgent');
+  fireEvent.click(ide);
+  expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('ide');
+  expect(onSessionSelect).not.toHaveBeenCalled();
+});

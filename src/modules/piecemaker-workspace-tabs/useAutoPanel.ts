@@ -35,7 +35,7 @@ const ARTIFACTS_SHOW_KEY = '__piecemakerArtifactsShow';
 type AutoPanelState = {
   sessionId: string | null;
   projectPath: string | null;
-  openTab: (tab: AppTab) => void;
+  openTab: (tab: AppTab | 'ide') => void;
   closeTab: (tab: AppTab) => void;
 };
 
@@ -63,7 +63,7 @@ function show(target: AutoPanelTarget, state: AutoPanelState, toolId: string) {
   }
 }
 
-export function useAutoPanel(sessionId: string | null, projectPath: string | null, openTab: (tab: AppTab) => void, closeTab: (tab: AppTab) => void) {
+export function useAutoPanel(sessionId: string | null, projectPath: string | null, openTab: (tab: AppTab | 'ide') => void, closeTab: (tab: AppTab) => void) {
   const { subscribe } = useWebSocket();
   const listening = useWorkspaceListening();
   const state = useRef<AutoPanelState>({ sessionId, projectPath, openTab, closeTab });

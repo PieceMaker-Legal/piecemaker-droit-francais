@@ -3,7 +3,8 @@ import { useContext, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
 
-import { withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
+import { requestWorkspacePanel, withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
+import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspaceViewerContext';
 import type { AppTab, Project, ServerEvent } from '@/shared/types';
 
@@ -24,6 +25,7 @@ vi.mock('@/modules/plugins', () => ({
   usePlugins: () => ({ plugins: [
     { name: 'example', displayName: 'Exemple', enabled: true },
     { name: 'other', displayName: 'Autre', enabled: true },
+    { name: 'piecemaker-artifacts', displayName: 'Artifacts', enabled: true },
     { name: 'piecemaker-dossier', displayName: 'Dossier', enabled: true },
   ] }),
   PluginTabContent: ({ pluginName }: { pluginName: string }) => {
@@ -157,4 +159,32 @@ it('permet de redimensionner le dock au clavier', () => {
   expect(divider.getAttribute('aria-valuenow')).toBe('50');
   fireEvent.keyDown(divider, { key: 'ArrowRight' });
   expect(divider.getAttribute('aria-valuenow')).toBe('48');
+});
+
+it('ouvre les fichiers et les artefacts à côté de la session puis rétablit les volets précédents', () => {
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'shell' }));
+  fireEvent.click(screen.getByRole('button', { name: 'plugin:example' }));
+  const main = screen.getByTestId('main');
+  act(() => requestWorkspacePanel('ide'));
+  expect(main.textContent).toBe('chat');
+  expect(main.closest('[hidden]')).toBeNull();
+  expect(main.closest('[data-ide="true"]')).toBeTruthy();
+  expect(screen.getByText('Fichiers du dossier').closest('[hidden]')).toBeNull();
+  const gallery = screen.getByLabelText('Contenu piecemaker-artifacts');
+  expect(gallery.closest('.piecemaker-files-viewer')).toBeTruthy();
+  expect(gallery.closest('[hidden]')).toBeNull();
+  expect(screen.getByLabelText('Contenu example').closest('[hidden]')).toBeTruthy();
+  act(() => requestWorkspacePanel('plugin:piecemaker-artifacts'));
+  expect(screen.getAllByLabelText('Contenu piecemaker-artifacts')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Ouvrir l’éditeur' }));
+  expect(gallery.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Artefacts du dossier' }));
+  expect(gallery.closest('[hidden]')).toBeNull();
+  act(() => openInEditor('/tmp/example/notes.md'));
+  expect(gallery.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Fermer IDE' }));
+  expect(screen.getByTestId('main')).toBe(main);
+  expect(screen.getByLabelText('Contenu example').closest('[hidden]')).toBeNull();
+  expect(screen.queryByText('Fichiers du dossier')).toBeNull();
 });

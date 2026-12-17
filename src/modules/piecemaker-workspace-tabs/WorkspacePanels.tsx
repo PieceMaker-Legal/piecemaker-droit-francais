@@ -56,7 +56,8 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     const browserEnabled = useBrowserUseEnabled();
     const [mainTab, setMainTab] = useState<AppTab>(props.activeTab === 'shell' ? 'shell' : 'chat');
     const [columns, setColumns] = useState<WorkspaceColumn[]>([]);
-    const [expanded, setExpanded] = useState<AppTab | 'viewer' | null>(null);
+    const [expanded, setExpanded] = useState<AppTab | 'viewer' | 'ide' | null>(null);
+    const [ideWidth, setIdeWidth] = useState(68);
     const [expandedCompanion, setExpandedCompanion] = useState<AppTab | 'viewer' | null>(null);
     const [dockWidth, setDockWidth] = useState(48);
     const [viewerOpen, setViewerOpen] = useState(false);
@@ -78,7 +79,8 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
         : tab.startsWith('plugin:') ? plugins.some((plugin) => plugin.enabled && tab === `plugin:${plugin.name}`) : true) })).filter((column) => column.tabs.length > 0);
     const enabledPanels = enabledColumns.flatMap((column) => column.tabs);
     const filesHost = enabledPanels.includes('files') ? filesSlots : null;
-    const expandedTab = expanded === 'viewer' ? viewerOpen ? filesHost ? 'files' : expanded : null : expanded && enabledPanels.includes(expanded) ? expanded : null;
+    const ide = expanded === 'ide';
+    const expandedTab = ide ? 'files' : expanded === 'viewer' ? viewerOpen ? filesHost ? 'files' : expanded : null : expanded && enabledPanels.includes(expanded) ? expanded : null;
     const viewerColumn: WorkspaceColumn | null = viewerOpen && !filesHost
       ? { id: 'viewer', tabs: [], width: viewerWidth ?? (enabledColumns.length ? enabledColumns.reduce((sum, column) => sum + column.width, 0) / enabledColumns.length : 1), split: 100 }
       : null;
@@ -113,8 +115,8 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       }
     }, [expandedTab, filesHost]);
     useEffect(() => {
-      if (viewerOpen && props.isMobile) setExpanded(filesHost ? 'files' : 'viewer');
-    }, [viewerOpen, props.isMobile, filesHost]);
+      if (!ide && viewerOpen && props.isMobile) setExpanded(filesHost ? 'files' : 'viewer');
+    }, [ide, viewerOpen, props.isMobile, filesHost]);
     const toggleViewerExpand = useCallback(() => {
       setExpanded(expandedTab === 'viewer' ? null : 'viewer');
       setExpandedCompanion(null);
@@ -129,16 +131,26 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       setViewerTarget(element);
     }, []);
 
-    const open = useCallback((tab: AppTab) => {
+    const open = useCallback((tab: AppTab | 'ide') => {
+      if (tab === 'ide') {
+        setMainTab('chat');
+        setExpanded('ide');
+        setExpandedCompanion(null);
+        setColumns((current) => current.some((column) => column.tabs.includes('files')) ? current
+          : [...current, { id: 'files', tabs: ['files'], width: 1, split: 100 }]);
+        return;
+      }
+      if (ide && tab === 'plugin:piecemaker-artifacts') return;
+      if (ide && tab !== 'files') setExpanded(null);
       if (tab === 'chat' || tab === 'shell') {
         setMainTab(tab);
         setExpanded(null);
         setExpandedCompanion(null);
       } else {
-        if (expandedTab && !columns.some((column) => column.tabs.includes(tab))) setExpandedCompanion(tab);
+        if (!ide && expandedTab && !columns.some((column) => column.tabs.includes(tab))) setExpandedCompanion(tab);
         setColumns((current) => {
           if (current.some((column) => column.tabs.includes(tab))) return current;
-          if (expandedTab) {
+          if (!ide && expandedTab) {
             const expandedColumnIndex = expandedTab === 'viewer' ? -1 : current.findIndex((column) => column.tabs.includes(expandedTab));
             const newColumn = { id: tab, tabs: [tab], width: current.length ? current.reduce((sum, column) => sum + column.width, 0) / current.length : 1, split: 50 };
             if (expandedColumnIndex < 0) return [...current, newColumn];
@@ -151,7 +163,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
             : [...current, { id: tab, tabs: [tab], width: current.length ? current.reduce((sum, column) => sum + column.width, 0) / current.length : columnRefs.current.get('viewer')?.getBoundingClientRect().width || 1, split: 50 }];
         });
       }
-    }, [columns, expandedTab, isAgentSession]);
+    }, [columns, expandedTab, ide, isAgentSession]);
 
     const close = useCallback((tab: AppTab) => {
       if (tab === 'files' && filesHost && viewerOpen) {
@@ -159,7 +171,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
         setViewerOpen(false);
       }
       setColumns((current) => current.map((column) => ({ ...column, tabs: column.tabs.filter((item) => item !== tab) })).filter((column) => column.tabs.length > 0));
-      setExpanded((current) => current === tab ? null : current);
+      setExpanded((current) => current === tab || (current === 'ide' && tab === 'files') ? null : current);
       setExpandedCompanion(null);
       if (props.activeTab === tab) props.setActiveTab(mainTab);
     }, [mainTab, props, filesHost, viewerOpen]);
@@ -192,8 +204,8 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     openRef.current = open;
     useEffect(() => openRef.current(props.activeTab), [props.activeTab, props.selectedProject?.projectId]);
     useEffect(() => {
-      if (isAgentSession && !props.isMobile) openRef.current('agent');
-    }, [isAgentSession, props.isMobile, props.selectedSession?.id]);
+      if (isAgentSession && !props.isMobile && !ide) openRef.current('agent');
+    }, [isAgentSession, props.isMobile, props.selectedSession?.id, ide]);
 
     const select: Dispatch<SetStateAction<AppTab>> = useCallback((action) => {
       const tab = typeof action === 'function' ? action(activeTab) : action;
@@ -253,11 +265,15 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       <CloseWorkspacePanelContext.Provider value={close}>
       <AgentSessionContext.Provider value={isAgentSession}>
       <SubagentContext.Provider value={subagent.api}>
-        <div ref={containerRef} className="piecemaker-workspace-panels">
-          <div className="piecemaker-workspace-primary" hidden={Boolean(expandedTab)}>
+        <div ref={containerRef} className="piecemaker-workspace-panels" data-ide={ide && props.isMobile ? 'mobile' : ide}>
+          <div className="piecemaker-workspace-primary" hidden={Boolean(expandedTab) && !ide}>
             <Workspace {...props} activeTab={mainTab} setActiveTab={select} />
           </div>
           {!props.isLoading && props.selectedProject && layoutColumns.length > 0 && <>
+            {ide && !props.isMobile && <WorkspaceColumnSeparator orientation="vertical" label="Largeur de l’IDE" value={ideWidth} onMove={(delta) => {
+              const width = containerRef.current?.clientWidth;
+              if (width) setIdeWidth((current) => Math.max(30, Math.min(85, current + delta / width * 100)));
+            }} />}
             {!expandedTab && !props.isMobile && <div
               role="separator" aria-label="Largeur des volets" aria-orientation="vertical"
               aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(dockWidth)} tabIndex={0}
@@ -271,7 +287,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                 setDockSize(dockWidth + (event.key === 'ArrowLeft' ? 2 : -2));
               }}
             />}
-            <aside ref={dockRef} className={`piecemaker-workspace-dock ${expandedTab ? 'is-expanded' : ''}`} style={{ width: expandedTab || props.isMobile ? '100%' : `${dockWidth}%` }} aria-label="Volets des outils">
+            <aside ref={dockRef} className={`piecemaker-workspace-dock ${expandedTab ? 'is-expanded' : ''}`} style={{ width: ide && !props.isMobile ? `${ideWidth}%` : expandedTab || props.isMobile ? '100%' : `${dockWidth}%` }} aria-label="Volets des outils">
               {layoutColumns.map((column, columnIndex) => <Fragment key={`${props.selectedProject!.projectId}:${column.id}`}>
                 {columnIndex > 0 && (!expandedTab || hasExpandedPair && column.id === companionColumn?.id) && <WorkspaceColumnSeparator orientation="vertical" label={`Largeur colonnes ${columnIndex} et ${columnIndex + 1}`} value={layoutColumns[columnIndex - 1].width / (layoutColumns[columnIndex - 1].width + column.width) * 100} onMove={(delta) => resizeColumns(layoutColumns[columnIndex - 1], column, delta)} />}
                 <div className="piecemaker-workspace-column" aria-label={column.id === 'viewer' ? 'Colonne visionneuse' : undefined} hidden={Boolean(expandedTab && (hasExpandedPair ? column.id !== expandedColumn?.id && column.id !== companionColumn?.id : column.id === 'viewer' ? expandedTab !== 'viewer' : expandedTab === 'viewer' || !column.tabs.includes(expandedTab)))} style={{ flexGrow: hasExpandedPair || !expandedTab ? column.width : 1 }} ref={column.id === 'viewer' ? bindViewerColumn : (element) => { if (element) columnRefs.current.set(column.id, element); else columnRefs.current.delete(column.id); }}>
@@ -288,7 +304,11 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                     </>;
                     return <Fragment key={tab}>
                       {rowIndex > 0 && !expandedTab && <WorkspaceColumnSeparator orientation="horizontal" label={`Hauteur fenêtres colonne ${columnIndex + 1}`} value={column.split} onMove={(delta) => resizeRows(column, delta)} />}
-                      {tab === 'files' ? <WorkspaceFilesPanel label={label} selectedProject={props.selectedProject} documentOpen={viewerOpen} expanded={expandedTab === tab} hidden={hidden} style={style} onSlots={setFilesSlots} onToggleExpand={toggleFilesExpand} onClose={() => close(tab)} />
+                      {tab === 'files' ? <WorkspaceFilesPanel label={ide ? 'IDE' : label} selectedProject={props.selectedProject} documentOpen={viewerOpen} expanded={expandedTab === tab} hidden={hidden} style={style} onSlots={setFilesSlots} onToggleExpand={toggleFilesExpand} onClose={() => close(tab)}>
+                        {ide && (plugins.some((item) => item.name === 'piecemaker-artifacts' && item.enabled)
+                          ? <PluginTabContent pluginName="piecemaker-artifacts" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />
+                          : <p className="p-3 text-sm text-muted-foreground">Activez le module Artifacts pour afficher les artefacts du dossier.</p>)}
+                      </WorkspaceFilesPanel>
                       : <Card className="piecemaker-workspace-panel" hidden={hidden} style={style}>
                         {tab === 'agent' ? <AgentPanel key={props.selectedProject!.fullPath} projectId={props.selectedProject!.projectId} projectPath={props.selectedProject!.fullPath} panelActions={panelActions} onShowSettings={props.onShowSettings} /> : <>
                           <header className="piecemaker-workspace-panel-header">
@@ -298,7 +318,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                           <div className="piecemaker-workspace-panel-content">
                             {tab === 'git' && <GitPanel selectedProject={props.selectedProject} isMobile={props.isMobile} onFileOpen={(filePath) => openInEditor(filePath)} onProjectSelect={props.onProjectSelect} onProjectsRefresh={props.onProjectsRefresh} />}
                             {tab === 'browser' && <BrowserUsePanel isVisible={!expandedTab || expandedTab === tab} onShowSettings={props.onShowSettings} />}
-                            {plugin && <PluginTabContent pluginName={plugin.name} selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />}
+                            {plugin && !(ide && plugin.name === 'piecemaker-artifacts') && <PluginTabContent pluginName={plugin.name} selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />}
                           </div>
                         </>}
                       </Card>}

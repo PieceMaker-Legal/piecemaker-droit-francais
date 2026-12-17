@@ -1,7 +1,8 @@
+import { Columns3 } from 'lucide-react';
 import { useState } from 'react';
 import type { TFunction } from 'i18next';
 
-import { agentApi } from '@/modules/piecemaker-workspace-tabs';
+import { agentApi, requestWorkspacePanel } from '@/modules/piecemaker-workspace-tabs';
 import type { SessionWithProvider } from '@/shared/types';
 
 type SidebarCentralAgentButtonProps = {
@@ -29,6 +30,15 @@ export default function SidebarCentralAgentButton({ onSessionSelect, t }: Sideba
 
   return (
     <div className="px-3 pb-2 pt-1 md:px-0">
+      <button
+        type="button"
+        className="mb-2 flex h-8 w-full items-center gap-2 rounded-md bg-muted px-3 text-xs font-medium transition-colors hover:bg-accent"
+        title="Integrated Draft Environment"
+        onClick={() => requestWorkspacePanel('ide')}
+      >
+        <Columns3 aria-hidden="true" className="h-3 w-3" />
+        IDE
+      </button>
       <button
         type="button"
         className="flex h-8 w-full items-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"

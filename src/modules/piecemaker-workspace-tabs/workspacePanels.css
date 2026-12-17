@@ -6,6 +6,18 @@
   overflow: hidden;
 }
 
+.piecemaker-workspace-panels[data-ide='true'] {
+  flex-direction: row-reverse;
+}
+
+.piecemaker-workspace-panels[data-ide='mobile'] {
+  flex-direction: column-reverse;
+}
+
+.piecemaker-workspace-panels[data-ide='mobile'] > .piecemaker-workspace-dock {
+  height: 55%;
+}
+
 .piecemaker-workspace-primary {
   flex: 1;
   min-width: 0;
