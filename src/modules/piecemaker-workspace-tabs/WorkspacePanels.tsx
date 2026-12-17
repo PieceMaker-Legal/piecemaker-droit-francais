@@ -57,6 +57,8 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     const [mainTab, setMainTab] = useState<AppTab>(props.activeTab === 'shell' ? 'shell' : 'chat');
     const [columns, setColumns] = useState<WorkspaceColumn[]>([]);
     const [expanded, setExpanded] = useState<AppTab | 'viewer' | 'ide' | null>(null);
+    const [ideTarget, setIdeTarget] = useState<HTMLDivElement | null>(null);
+    const [idePath, setIdePath] = useState<string | null>(null);
     const [ideWidth, setIdeWidth] = useState(68);
     const [expandedCompanion, setExpandedCompanion] = useState<AppTab | 'viewer' | null>(null);
     const [dockWidth, setDockWidth] = useState(48);
@@ -80,6 +82,13 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     const enabledPanels = enabledColumns.flatMap((column) => column.tabs);
     const filesHost = enabledPanels.includes('files') ? filesSlots : null;
     const ide = expanded === 'ide';
+    const ideViewer = ide && props.selectedProject ? {
+      target: ideTarget,
+      visible: viewerOpen && Boolean(filesHost?.documentVisible),
+      sessionId: props.selectedSession?.id ?? null,
+      projectId: props.selectedProject.projectId,
+      setPath: setIdePath,
+    } : undefined;
     const expandedTab = ide ? 'files' : expanded === 'viewer' ? viewerOpen ? filesHost ? 'files' : expanded : null : expanded && enabledPanels.includes(expanded) ? expanded : null;
     const viewerColumn: WorkspaceColumn | null = viewerOpen && !filesHost
       ? { id: 'viewer', tabs: [], width: viewerWidth ?? (enabledColumns.length ? enabledColumns.reduce((sum, column) => sum + column.width, 0) / enabledColumns.length : 1), split: 100 }
@@ -259,7 +268,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     };
 
     return (
-      <WorkspaceViewerContext.Provider value={filesHost ? { target: filesHost.viewer, tabsTarget: filesHost.tabs, register: registerViewer, closeRef: closeViewerRef, expanded: expandedTab === 'files', toggleExpand: toggleFilesExpand }
+      <WorkspaceViewerContext.Provider value={filesHost ? { ide: ideViewer, showDocument: filesHost.showDocument, target: filesHost.viewer, tabsTarget: filesHost.tabs, register: registerViewer, closeRef: closeViewerRef, expanded: expandedTab === 'files', toggleExpand: toggleFilesExpand }
         : { target: viewerTarget, tabsTarget: null, register: registerViewer, closeRef: closeViewerRef, expanded: expandedTab === 'viewer', toggleExpand: toggleViewerExpand }}>
       <WorkspacePanelsContext.Provider value={enabledPanels}>
       <CloseWorkspacePanelContext.Provider value={close}>
@@ -267,7 +276,11 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       <SubagentContext.Provider value={subagent.api}>
         <div ref={containerRef} className="piecemaker-workspace-panels" data-ide={ide && props.isMobile ? 'mobile' : ide}>
           <div className="piecemaker-workspace-primary" hidden={Boolean(expandedTab) && !ide}>
-            <Workspace {...props} activeTab={mainTab} setActiveTab={select} />
+            {ide && <div ref={setIdeTarget} className="piecemaker-ide-tools" />}
+            {ide && <header className="piecemaker-ide-chat-header">Chat</header>}
+            <div className="piecemaker-session" data-ide-path={ideViewer?.visible ? idePath : undefined}>
+              <Workspace {...props} activeTab={mainTab} setActiveTab={select} />
+            </div>
           </div>
           {!props.isLoading && props.selectedProject && layoutColumns.length > 0 && <>
             {ide && !props.isMobile && <WorkspaceColumnSeparator orientation="vertical" label="Largeur de l’IDE" value={ideWidth} onMove={(delta) => {
@@ -304,7 +317,9 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                     </>;
                     return <Fragment key={tab}>
                       {rowIndex > 0 && !expandedTab && <WorkspaceColumnSeparator orientation="horizontal" label={`Hauteur fenêtres colonne ${columnIndex + 1}`} value={column.split} onMove={(delta) => resizeRows(column, delta)} />}
-                      {tab === 'files' ? <WorkspaceFilesPanel label={ide ? 'IDE' : label} selectedProject={props.selectedProject} documentOpen={viewerOpen} expanded={expandedTab === tab} hidden={hidden} style={style} onSlots={setFilesSlots} onToggleExpand={toggleFilesExpand} onClose={() => close(tab)}>
+                      {tab === 'files' ? <WorkspaceFilesPanel label={ide ? 'IDE' : label} selectedProject={props.selectedProject} documentOpen={viewerOpen} expanded={expandedTab === tab} hidden={hidden} style={style} onSlots={setFilesSlots} onToggleExpand={toggleFilesExpand} onClose={() => close(tab)}
+                        dossier={ide && plugins.some((item) => item.name === 'piecemaker-dossier' && item.enabled) &&
+                          <PluginTabContent pluginName="piecemaker-dossier" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />}>
                         {ide && (plugins.some((item) => item.name === 'piecemaker-artifacts' && item.enabled)
                           ? <PluginTabContent pluginName="piecemaker-artifacts" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />
                           : <p className="p-3 text-sm text-muted-foreground">Activez le module Artifacts pour afficher les artefacts du dossier.</p>)}

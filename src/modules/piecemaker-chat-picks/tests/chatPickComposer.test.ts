@@ -90,3 +90,30 @@ it('ouvre un fil de commentaire ancré sur l’élément marqué Commenter et no
     assert.equal(document.querySelector('[data-comment="0"]')!.getAttribute('aria-pressed'), 'false');
   } finally { stop(); }
 });
+
+it('suit le document IDE à chaque envoi sans conserver le document masqué', async () => {
+  document.body.innerHTML = '<div data-ide-path="pieces/a.pdf"><form data-slot="prompt-input"><textarea data-slot="prompt-input-textarea"></textarea></form></div>';
+  const host = document.querySelector('div')!;
+  const field = document.querySelector('textarea')!;
+  const stop = startChatPickComposer();
+  try {
+    const sent: string[] = [];
+    field.addEventListener('keydown', () => sent.push(field.value));
+    const enter = () => field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    field.value = 'Résume';
+    assert.equal(host.querySelector('.pmc-pick')?.textContent, 'a.pdf');
+    enter();
+    host.dataset.idePath = 'b.docx';
+    await wait(0);
+    assert.equal(host.querySelector('.pmc-pick')?.textContent, 'b.docx');
+    enter();
+    delete host.dataset.idePath;
+    await wait(0);
+    assert.equal(host.querySelector('.pmc-pick'), null);
+    enter();
+    assert.deepEqual(sent, ['Résume\n\nDocument ouvert dans l’IDE : "pieces/a.pdf"', 'Résume\n\nDocument ouvert dans l’IDE : "b.docx"', 'Résume']);
+  } finally {
+    stop();
+    document.body.replaceChildren();
+  }
+});

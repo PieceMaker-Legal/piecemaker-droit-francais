@@ -1,4 +1,5 @@
 import { createRef, useContext, useEffect } from 'react';
+import { IdeContext } from '@/piecemaker/editor-tabs/IdeContext';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -235,4 +236,20 @@ describe('exceptions CloudCLI : le panneau latéral passe par les onglets PieceM
     openInEditor(citationPath(token, 'Citation [1]'));
     expect(openFile).toHaveBeenCalledWith(citationPath(token, 'Citation [1]'));
   });
+});
+
+it('transmet au chat le chemin résolu du document actif et le retire à la fermeture', async () => {
+  const setPath = vi.fn();
+  const editor = (path: string) => (
+    <IdeContext.Provider value={{ visible: true, target: null, projectId: 'dossier-a', sessionId: null, setPath }}>
+      <TabbedCodeEditor file={file(path)} projectPath="/reel/dossier" onClose={vi.fn()} isSidebar />
+    </IdeContext.Provider>
+  );
+  const view = render(editor('/dossier/a.pdf'));
+  await screen.findByTestId('code-editor');
+  expect(setPath).toHaveBeenLastCalledWith('a.pdf');
+  await act(async () => view.rerender(editor('/dossier/b.md')));
+  expect(setPath).toHaveBeenLastCalledWith('b.md');
+  view.unmount();
+  expect(setPath).toHaveBeenLastCalledWith(null);
 });

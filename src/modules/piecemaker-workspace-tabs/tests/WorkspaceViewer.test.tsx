@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
 
-import { withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
+import { requestWorkspacePanel, withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
 import { WorkspaceViewer } from '@/modules/piecemaker-workspace-tabs/WorkspaceViewer';
 import type { AppTab, CodeEditorFile, Project } from '@/shared/types';
 
@@ -13,7 +13,7 @@ vi.mock('@/modules/file-tree', () => ({ FileTree: () => null }));
 vi.mock('@/modules/git-panel', () => ({ GitPanel: () => null }));
 vi.mock('@/modules/browser-use', () => ({ useBrowserUseEnabled: () => false, BrowserUsePanel: () => null }));
 vi.mock('@/modules/code-editor', () => ({ EditorSidebar: () => null }));
-vi.mock('@/modules/piecemaker-workspace-tabs/useAutoPanel', () => ({ useAutoPanel: () => undefined }));
+vi.mock('@/shared/context/WebSocketContext', () => ({ useWebSocket: () => ({ subscribe: () => () => undefined }) }));
 vi.mock('@/piecemaker/editor-tabs/TabbedCodeEditor', () => ({
   default: ({ isExpanded, onToggleExpand }: { isExpanded: boolean; onToggleExpand: () => void }) => (
     <button type="button" onClick={onToggleExpand}>{isExpanded ? 'Réduire le document' : 'Agrandir le document'}</button>
@@ -22,10 +22,14 @@ vi.mock('@/piecemaker/editor-tabs/TabbedCodeEditor', () => ({
 
 const document: CodeEditorFile = { name: 'note.md', path: '/dossier/note.md', projectId: 'exemple' };
 
-const Workspace = withWorkspacePanels((props) => <div data-testid="main">
-  <button type="button" onClick={() => props.setActiveTab('files')}>files</button>
-  <WorkspaceViewer editingFile={document} projectPath="/dossier" onCloseEditor={vi.fn()} onUnsavedChangesChange={vi.fn()} isMobile={false} editorExpanded={false} editorWidth={600} hasManualWidth={false} resizeHandleRef={{ current: null }} onResizeStart={vi.fn()} onToggleEditorExpand={vi.fn()} />
-</div>);
+const Workspace = withWorkspacePanels((props) => {
+  const [file, setFile] = useState(document);
+  return <div data-testid="main">
+    <button type="button" onClick={() => setFile({ ...document })}>Lien du chat</button>
+    <button type="button" onClick={() => props.setActiveTab('files')}>files</button>
+    <WorkspaceViewer editingFile={file} projectPath="/dossier" onCloseEditor={vi.fn()} onUnsavedChangesChange={vi.fn()} isMobile={false} editorExpanded={false} editorWidth={600} hasManualWidth={false} resizeHandleRef={{ current: null }} onResizeStart={vi.fn()} onToggleEditorExpand={vi.fn()} />
+  </div>;
+});
 
 function Harness() {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
@@ -51,5 +55,15 @@ it('garde le document agrandi quand le volet Fichiers s’ouvre et l’accueille
   expect(screen.getByTestId('main').closest('[hidden]')).toBeTruthy();
   expect(globalThis.document.querySelector('.piecemaker-files-panel')?.hasAttribute('hidden')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Réduire le document' }));
+  expect(screen.getByTestId('main').closest('[hidden]')).toBeNull();
+});
+
+it('affiche le fichier demandé depuis le chat même quand la galerie est active', () => {
+  render(<Harness />);
+  act(() => requestWorkspacePanel('ide'));
+  const gallery = screen.getByRole('button', { name: 'Artefacts du dossier' });
+  expect(gallery.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Lien du chat' }));
+  expect(gallery.getAttribute('aria-pressed')).toBe('false');
   expect(screen.getByTestId('main').closest('[hidden]')).toBeNull();
 });

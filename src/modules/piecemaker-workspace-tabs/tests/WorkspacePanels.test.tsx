@@ -30,7 +30,7 @@ vi.mock('@/modules/plugins', () => ({
   ] }),
   PluginTabContent: ({ pluginName }: { pluginName: string }) => {
     const viewer = useContext(WorkspaceViewerContext);
-    return <><input aria-label={`Contenu ${pluginName}`} /><button onClick={() => viewer?.register(true)}>Ouvrir l’éditeur</button></>;
+    return <><input aria-label={`Contenu ${pluginName}`} /><button onClick={() => { viewer?.register(true); viewer?.ide?.setPath('notes.md'); }}>Ouvrir l’éditeur</button></>;
   },
 }));
 vi.mock('@/modules/file-tree', () => ({ FileTree: () => <div>Fichiers du dossier</div> }));
@@ -177,7 +177,15 @@ it('ouvre les fichiers et les artefacts à côté de la session puis rétablit l
   expect(screen.getByLabelText('Contenu example').closest('[hidden]')).toBeTruthy();
   act(() => requestWorkspacePanel('plugin:piecemaker-artifacts'));
   expect(screen.getAllByLabelText('Contenu piecemaker-artifacts')).toHaveLength(1);
+  act(() => openInEditor('/tmp/example/notes.md'));
   fireEvent.click(screen.getByRole('button', { name: 'Ouvrir l’éditeur' }));
+  expect(main.closest('[data-ide-path]')?.getAttribute('data-ide-path')).toBe('notes.md');
+  fireEvent.click(screen.getByRole('button', { name: 'Chronologie' }));
+  expect(screen.getByLabelText('Contenu piecemaker-dossier').closest('[data-ide-dossier="chronology"]')).toBeTruthy();
+  expect(main.closest('[data-ide-path]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Index' }));
+  expect(screen.getByLabelText('Contenu piecemaker-dossier').closest('[data-ide-dossier="index"]')).toBeTruthy();
+  expect(screen.getByTestId('main')).toBe(main);
   expect(gallery.closest('[hidden]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Artefacts du dossier' }));
   expect(gallery.closest('[hidden]')).toBeNull();

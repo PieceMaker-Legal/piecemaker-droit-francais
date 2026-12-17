@@ -36,6 +36,18 @@ beforeEach(() => {
 afterEach(() => { unmount(container); dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Case index', () => {
+  it.each(['index', 'chronology'])('ouvre la vue IDE %s sans changer la préférence du dossier', async (view) => {
+    vi.mocked(mountIndexAnalysis).mockClear();
+    vi.stubGlobal('localStorage', dom.window.localStorage);
+    const preference = view === 'index' ? '1' : '0';
+    localStorage.setItem('pmd-index-chronologie', preference);
+    container.dataset.ideDossier = view;
+    mount(container, { context: { theme: 'light', project: { name: graph.projectId, path: '/dossier-exemple' }, session: null }, onContextChange: () => () => undefined, rpc: vi.fn(), openFileInEditor: vi.fn() } as never);
+    await vi.waitFor(() => expect(mountIndexAnalysis).toHaveBeenCalledOnce());
+    expect(vi.mocked(mountIndexAnalysis).mock.calls[0][3]!.active()).toBe(view === 'chronology');
+    expect(localStorage.getItem('pmd-index-chronologie')).toBe(preference);
+  });
+
   it('affiche la revue de l’Index dans l’onglet même, sans tableau à part ni fenêtre', async () => {
     vi.mocked(mountIndexAnalysis).mockClear();
     const shown = vi.fn();

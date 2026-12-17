@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
+import { IdeContext } from '@/piecemaker/editor-tabs/IdeContext';
 import CodeEditor from '@/modules/code-editor/CodeEditor';
 import { setActiveDocument } from '@/modules/piecemaker-context-suggestions';
 import { resolveFileRef } from '@/piecemaker/chat/fileRef';
@@ -57,6 +58,15 @@ function ResolvedCodeEditor({ props, file, onClose }: { props: CodeEditorProps; 
   }, [file.path, file.projectId]);
 
   const path = resolved?.ref === file.path ? resolved.path : undefined;
+  const ide = useContext(IdeContext);
+  const setPath = ide?.setPath;
+  const local = !file.projectId || file.projectId === ide?.projectId;
+  useLayoutEffect(() => {
+    if (!setPath || !local || !path) return;
+    const root = props.projectPath;
+    setPath(root && (path.startsWith(root + '/') || path.startsWith(root + '\\')) ? path.slice(root.length + 1) : path);
+    return () => setPath(null);
+  }, [setPath, local, path, props.projectPath]);
   const resolvedFile = useMemo(() => (path ? { ...file, path } : null), [file, path]);
 
   if (path === undefined) return null;
@@ -122,7 +132,8 @@ export default function TabbedCodeEditor(props: CodeEditorProps) {
   }, [file, openedFile]);
 
   const active = tabs.find((tab) => tabKey(tab) === activeKey) ?? tabs[tabs.length - 1];
-  const activeDocument = isSidebar && !parseEditorPanel(active.path) ? active.path : null;
+  const ide = useContext(IdeContext);
+  const activeDocument = ide?.visible !== false && isSidebar && !parseEditorPanel(active.path) ? active.path : null;
   const activeKind = parseEditorPanel(active.path)?.kind;
   const activeHasNoCloseButton = activeKind === 'plan' || activeKind === 'session';
 
@@ -178,7 +189,7 @@ export default function TabbedCodeEditor(props: CodeEditorProps) {
         {isSidebar && createPortal(<div role="tablist" aria-label="Documents ouverts" className="piecemaker-files-tabs">
           {tabs.map((tab) => {
             const key = tabKey(tab);
-            const selected = key === tabKey(active);
+            const selected = ide?.visible !== false && key === tabKey(active);
             const label = tabLabel(tab);
             return (
               <div key={key} className="piecemaker-files-tab" data-selected={selected}>

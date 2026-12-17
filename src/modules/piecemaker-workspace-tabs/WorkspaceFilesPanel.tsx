@@ -1,5 +1,5 @@
-import { EllipsisVertical, EyeOff, LayoutGrid, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CalendarDays, FolderTree, EllipsisVertical, EyeOff, LayoutGrid, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { FileTree } from '@/modules/file-tree';
@@ -8,12 +8,13 @@ import { OPEN_IN_EDITOR_EVENT, openInEditor } from '@/piecemaker/editor-tabs/edi
 import type { Project } from '@/shared/types';
 import { Card, Tooltip } from '@/shared/ui';
 
-export type WorkspaceFilesSlots = { viewer: HTMLElement; tabs: HTMLElement };
+export type WorkspaceFilesSlots = { viewer: HTMLElement; tabs: HTMLElement; documentVisible: boolean; showDocument: () => void };
 
 const HIDE_DOT_FOLDERS_LABEL = 'Masquer les dossiers commençant par un point';
 
 type WorkspaceFilesPanelProps = {
   children?: ReactNode;
+  dossier?: ReactNode;
   label: string;
   selectedProject: Project | null;
   documentOpen: boolean;
@@ -25,7 +26,7 @@ type WorkspaceFilesPanelProps = {
   onClose: () => void;
 };
 
-export function WorkspaceFilesPanel({ children, label, selectedProject, documentOpen, expanded, hidden, style, onSlots, onToggleExpand, onClose }: WorkspaceFilesPanelProps) {
+export function WorkspaceFilesPanel({ children, dossier, label, selectedProject, documentOpen, expanded, hidden, style, onSlots, onToggleExpand, onClose }: WorkspaceFilesPanelProps) {
   const [treeVisible, setTreeVisible] = useState(true);
   const [toolsVisible, setToolsVisible] = useState(false);
   const [hideDotFolders, setHideDotFolders] = useState(true);
@@ -33,8 +34,11 @@ export function WorkspaceFilesPanel({ children, label, selectedProject, document
   const [tabs, setTabs] = useState<HTMLElement | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const ide = Boolean(children);
-  const [gallerySelected, setGallerySelected] = useState(documentOpen);
-  const showGallery = ide && (gallerySelected || !documentOpen);
+  const [view, setView] = useState<'gallery' | 'document' | 'index' | 'chronology'>('gallery');
+  const showDocument = useCallback(() => setView('document'), []);
+  const documentVisible = documentOpen && (!ide || view === 'document');
+  const showDossier = ide && dossier && (view === 'index' || view === 'chronology');
+  const showGallery = ide && !showDossier && !documentVisible;
   const hasContent = documentOpen || ide;
   const showTree = treeVisible || !hasContent;
 
@@ -42,10 +46,9 @@ export function WorkspaceFilesPanel({ children, label, selectedProject, document
     const selectPanel = (event: Event) => {
       const tab = (event as CustomEvent).detail?.tab;
       if (tab === 'ide') setTreeVisible(true);
-      if (tab === 'ide' || tab === 'plugin:piecemaker-artifacts') setGallerySelected(documentOpen);
+      if (tab === 'ide' || tab === 'plugin:piecemaker-artifacts') setView('gallery');
     };
-    const showDocument = () => setGallerySelected(false);
-    const showArtifacts = () => setGallerySelected(documentOpen);
+    const showArtifacts = () => setView('gallery');
     tabs?.addEventListener('click', showDocument);
     window.addEventListener(OPEN_PANEL_EVENT, selectPanel);
     window.addEventListener(OPEN_IN_EDITOR_EVENT, showDocument);
@@ -56,7 +59,7 @@ export function WorkspaceFilesPanel({ children, label, selectedProject, document
       window.removeEventListener(OPEN_IN_EDITOR_EVENT, showDocument);
       window.removeEventListener('piecemaker:artifacts-show', showArtifacts);
     };
-  }, [tabs, documentOpen]);
+  }, [tabs, showDocument]);
   const treeToggleLabel = showTree ? 'Masquer l’arborescence de fichiers' : 'Afficher l’arborescence de fichiers';
 
   useLayoutEffect(() => {
@@ -77,10 +80,10 @@ export function WorkspaceFilesPanel({ children, label, selectedProject, document
     return () => observer.disconnect();
   }, [hideDotFolders]);
 
-  useEffect(() => {
-    onSlots(viewer && tabs ? { viewer, tabs } : null);
+  useLayoutEffect(() => {
+    onSlots(viewer && tabs ? { viewer, tabs, documentVisible, showDocument } : null);
     return () => onSlots(null);
-  }, [viewer, tabs, onSlots]);
+  }, [viewer, tabs, onSlots, documentVisible, showDocument]);
 
   useEffect(() => {
     if (hidden || !hasContent) return undefined;
@@ -98,28 +101,44 @@ export function WorkspaceFilesPanel({ children, label, selectedProject, document
     requestAnimationFrame(() => treeRef.current?.querySelector<HTMLInputElement>('input[type="text"]')?.focus());
   };
 
+  const fileTools = (
+    <>
+      <button type="button" aria-label="Filtrer les fichiers" onClick={focusFilter}><Search /></button>
+      <Tooltip position="bottom" content={HIDE_DOT_FOLDERS_LABEL}>
+        <button type="button" aria-label={HIDE_DOT_FOLDERS_LABEL} aria-pressed={hideDotFolders} onClick={() => setHideDotFolders(!hideDotFolders)}><EyeOff /></button>
+      </Tooltip>
+      <button type="button" aria-label="Actions sur les fichiers" aria-pressed={toolsVisible} onClick={() => setToolsVisible(!toolsVisible)}><EllipsisVertical /></button>
+    </>
+  );
+
   return (
-    <Card className="piecemaker-workspace-panel piecemaker-files-panel" hidden={hidden} style={style}>
+    <Card className="piecemaker-workspace-panel piecemaker-files-panel" hidden={hidden} style={style} data-ide-files={ide} data-tree-visible={showTree}>
+      {ide && showTree && <header className="piecemaker-workspace-panel-header piecemaker-explorer-header">
+        <span className="truncate text-xs font-medium">Fichiers</span>
+        {fileTools}
+      </header>}
       <header className="piecemaker-workspace-panel-header">
         <Tooltip position="bottom" content={<span className="flex items-center gap-3">{treeToggleLabel}<kbd className="opacity-60">⇧⌘Y</kbd></span>}>
           <button type="button" aria-label={treeToggleLabel} aria-keyshortcuts="Shift+Meta+Y" aria-pressed={showTree} disabled={!hasContent} onClick={() => setTreeVisible(!showTree)}><List /></button>
         </Tooltip>
-        {ide && <button type="button" aria-label="Artefacts du dossier" title="Artefacts du dossier" aria-pressed={showGallery} onClick={() => setGallerySelected(documentOpen)}><LayoutGrid /></button>}
+        {ide && <button type="button" className="piecemaker-gallery-toggle" aria-label="Artefacts du dossier" title="Artefacts du dossier" aria-pressed={showGallery} onClick={() => setView('gallery')}><LayoutGrid />Artefacts</button>}
+        {showDossier && <strong className="text-xs font-medium">{view === 'index' ? 'Index' : 'Chronologie'}</strong>}
         <div ref={setTabs} className="piecemaker-files-tabs-slot" />
-        {!documentOpen && <span className="truncate text-sm font-medium">{label}</span>}
-        <button type="button" aria-label="Filtrer les fichiers" onClick={focusFilter}><Search /></button>
-        <Tooltip position="bottom" content={HIDE_DOT_FOLDERS_LABEL}>
-          <button type="button" aria-label={HIDE_DOT_FOLDERS_LABEL} aria-pressed={hideDotFolders} onClick={() => setHideDotFolders(!hideDotFolders)}><EyeOff /></button>
-        </Tooltip>
-        <button type="button" aria-label="Actions sur les fichiers" aria-pressed={toolsVisible} onClick={() => setToolsVisible(!toolsVisible)}><EllipsisVertical /></button>
-        <button type="button" aria-label={`${expanded ? 'Réduire' : 'Agrandir'} ${label}`} onClick={onToggleExpand}>{expanded ? <Minimize2 /> : <Maximize2 />}</button>
+        {!ide && !documentOpen && <span className="truncate text-sm font-medium">{label}</span>}
+        {!ide && fileTools}
+        {!ide && <button type="button" aria-label={`${expanded ? 'Réduire' : 'Agrandir'} ${label}`} onClick={onToggleExpand}>{expanded ? <Minimize2 /> : <Maximize2 />}</button>}
         <button type="button" aria-label={`Fermer ${label}`} onClick={onClose}><X /></button>
       </header>
       <div className="piecemaker-files-body" data-document-open={hasContent}>
         <div ref={treeRef} className="piecemaker-files-tree" data-tools-visible={toolsVisible} hidden={!showTree}>
+          {ide && dossier && <nav aria-label="Vues du dossier" className="piecemaker-ide-views">
+            <button type="button" aria-pressed={view === 'index'} onClick={() => setView('index')}><FolderTree />Index</button>
+            <button type="button" aria-pressed={view === 'chronology'} onClick={() => setView('chronology')}><CalendarDays />Chronologie</button>
+          </nav>}
           <FileTree selectedProject={selectedProject} onFileOpen={openInEditor} />
         </div>
-        <div ref={setViewer} className="piecemaker-files-viewer" hidden={!documentOpen || showGallery} />
+        <div ref={setViewer} className="piecemaker-files-viewer" hidden={!documentVisible} />
+        {showDossier && <div key={view} className="piecemaker-files-viewer" data-ide-dossier={view}>{dossier}</div>}
         {ide && <div className="piecemaker-files-viewer" hidden={!showGallery}>{children}</div>}
       </div>
     </Card>

@@ -29,6 +29,8 @@ import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
 import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import { BODY_PART, trackedChangeCards, type TrackedChangeCard } from '@/piecemaker/docx/trackedChanges';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
+import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
+import { IdeContext } from '@/piecemaker/editor-tabs/IdeContext';
 import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
 import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
@@ -287,9 +289,30 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [trackedChanges, setTrackedChanges] = useState<TrackedChangeCard[]>([]);
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [panelTab, setPanelTab] = useState<DocxPanelTab>('comments');
+  const ide = useContext(IdeContext);
+  const [localOpen, setPanelOpen] = useState(true);
+  const panelOpen = ide ? ide.visible : localOpen;
+  const [localTab, setLocalTab] = useState<DocxPanelTab>('comments');
+  const [ideTab, setIdeTab] = useState<DocxPanelTab>('chat');
+  const [panelTab, setPanelTab] = ide ? [ideTab, setIdeTab] as const : [localTab, setLocalTab] as const;
+  useLayoutEffect(() => {
+    if (!ide?.visible) setIdeTab('chat');
+  }, [ide?.visible]);
   const [demandeChat, setDemandeChat] = useState<string | null>(null);
+  const [workflow, setWorkflow] = useState<{ prompt: string; sessionId: string | null } | null>(null);
+  useEffect(() => {
+    if (!workflow) return;
+    if (!projectId || !ide?.visible || ide.sessionId !== workflow.sessionId) {
+      setWorkflow(null);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (!askOpenChat(projectId, workflow.sessionId, workflow.prompt)) return;
+      window.clearInterval(timer);
+      setWorkflow(null);
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [workflow, projectId, ide?.visible, ide?.sessionId]);
   const outlineShown = panelOpen && panelTab === 'outline';
   const outlineHostRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -558,7 +581,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const openPanel = (tab: DocxPanelTab) => {
     setPanelTab(tab);
-    setPanelOpen(true);
+    if (!ide) setPanelOpen(true);
   };
 
   const commentQuestions = useCommentQuestions({
@@ -712,7 +735,8 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const closeSidePanel = () => {
     setIdentityLookup({ projectId, filePath: file.path, target: null });
-    setPanelOpen(false);
+    if (ide) setIdeTab('chat');
+    else setPanelOpen(false);
     editorRef.current?.getEditorRef()?.getView()?.focus();
   };
 
@@ -899,7 +923,11 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       ? <IdentityTab mode="open" text={currentIdentityTarget.text} consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }} onClose={closeSidePanel} />
       : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un nom surligné dans le document pour afficher sa fiche.</p>;
     if (panelTab === 'workflows') return projectId
-      ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={showPassage} onDemanderIa={(prompt) => { setDemandeChat(prompt); openPanel('chat'); }} />
+      ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={showPassage} onDemanderIa={(prompt) => {
+        if (ide) setWorkflow({ prompt: prompt + '\n\nDocument ouvert dans l’IDE : ' + JSON.stringify(loaded.filePath), sessionId: ide.sessionId });
+        else setDemandeChat(prompt);
+        openPanel('chat');
+      }} />
       : null;
     const note = currentIdentityTarget?.kind === 'note' ? currentIdentityTarget : undefined;
     return projectId && <DocxSourcesPanel key={`${loaded.filePath}:${note?.type}:${note?.id}`} projectId={projectId} path={loaded.filePath} note={note} refreshKey={sourcesVersion} onSelectNote={showNote} onClose={closeSidePanel} />;
@@ -970,7 +998,18 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const panelButtonClass = (active: boolean) => `relative rounded-md p-1.5 hover:bg-muted ${active ? 'bg-muted text-foreground' : 'text-muted-foreground'}`;
   const revisionShortcut = commentOpenShortcutLabel();
 
+  const renderPanel = () => (
+    <DocxSidePanel tab={panelTab} onTab={(tab) => {
+      if (tab === 'sources') setIdentityLookup({ projectId, filePath: file.path, target: null });
+      setPanelTab(tab);
+    }} counts={{ comments: commentCount }}>
+      {(!ide || panelTab !== 'chat') && panelContent()}
+    </DocxSidePanel>
+  );
+
   return (
+    <>
+    {loaded && ide?.visible && ide.target && createPortal(renderPanel(), ide.target)}
     <div
       ref={containerRef}
       className={`piecemaker-docx-viewer relative flex flex-col bg-background ${isSidebar ? 'h-full w-full' : 'fixed inset-0 z-[9999]'}`}
@@ -1022,19 +1061,12 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           comments={comments}
           onCommentsChange={changeComments}
           onCommentDelete={commentQuestions.forgetComment}
-          agentPanel={{
+          agentPanel={ide ? undefined : {
             open: panelOpen,
             onOpenChange: setPanelOpen,
             title: 'Document',
             icon: <PanelRight className="h-4 w-4" />,
-            render: () => (
-              <DocxSidePanel tab={panelTab} onTab={(tab) => {
-                if (tab === 'sources') setIdentityLookup({ projectId, filePath: file.path, target: null });
-                setPanelTab(tab);
-              }} counts={{ comments: commentCount }}>
-                {panelContent()}
-              </DocxSidePanel>
-            ),
+            render: renderPanel,
           }}
           style={{ flex: 1, minHeight: 0 }}
         />
@@ -1044,7 +1076,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       )}
       {toolbarHost && createPortal(
         <>
-          <button type="button" onClick={() => setPanelOpen((open) => !open)} className={panelButtonClass(panelOpen)} aria-pressed={panelOpen} aria-label="Volet" title="Ouvrir ou fermer le volet"><PanelRight className="h-4 w-4" /></button>
+          {!ide && <button type="button" onClick={() => setPanelOpen((open) => !open)} className={panelButtonClass(panelOpen)} aria-pressed={panelOpen} aria-label="Volet" title="Ouvrir ou fermer le volet"><PanelRight className="h-4 w-4" /></button>}
           {!registerSave && <button type="button" onClick={() => { void close(); }} className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted" aria-label="Fermer" title="Fermer le document">✕</button>}
         </>,
         toolbarHost,
@@ -1060,5 +1092,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         </div>
       )}
     </div>
+    </>
   );
 }

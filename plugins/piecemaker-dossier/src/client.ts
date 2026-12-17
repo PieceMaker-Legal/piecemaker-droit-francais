@@ -65,14 +65,15 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   root.style.position = 'relative';
   container.replaceChildren(style, root);
   let context = api.context;
-  const requestedView = takeRequestedView();
+  const ideView = container.closest<HTMLElement>('[data-ide-dossier]')?.dataset.ideDossier;
+  const requestedView = ideView ? 'chronology' : takeRequestedView();
   let active: Tab = requestedView === 'index-analysis' ? 'chronology' : requestedView ?? 'general';
   let data: ViewData | null = null;
   // Le Case index : la revue tabulaire du Case index, montée une fois par dossier et rattachée à l'onglet à chaque affichage.
   let indexHost: HTMLElement | null = null;
   let indexProject = '';
   let disposeIndex: (() => void) | null = null;
-  let indexChronology = (() => { try { return localStorage.getItem('pmd-index-chronologie') === '1'; } catch { return false; } })();
+  let indexChronology = ideView ? ideView === 'chronology' : (() => { try { return localStorage.getItem('pmd-index-chronologie') === '1'; } catch { return false; } })();
   const chronologyListeners = new Set<() => void>();
   const notifyChronology = () => chronologyListeners.forEach((listener) => listener());
   const chronology: IndexChronology = {
@@ -93,7 +94,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   let loadSequence = 0;
   let scanJob: ScanJob | null = null;
   let mappingValidated: string | null = null;
-  let mappingRequested = takeRequestedMapping();
+  let mappingRequested = ideView ? null : takeRequestedMapping();
   const bodaccStates = new Map<string, BodaccScanState>();
   let draggedNodeId = '';
   const compactWorkspace = window.matchMedia('(max-width: 1024px)');
@@ -779,12 +780,12 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     active = view === 'index-analysis' ? 'chronology' : view;
     render();
   };
-  window.addEventListener(VIEW_EVENT, showRequestedView);
+  if (!ideView) window.addEventListener(VIEW_EVENT, showRequestedView);
   const showRequestedMapping = () => {
     mappingRequested = takeRequestedMapping();
     openRequestedMapping();
   };
-  window.addEventListener(MAPPING_EVENT, showRequestedMapping);
+  if (!ideView) window.addEventListener(MAPPING_EVENT, showRequestedMapping);
 
   render();
   void load();

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+import { IdeContext } from '@/piecemaker/editor-tabs/IdeContext';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 import { schema } from '@eigenpal/docx-editor-core/prosemirror';
@@ -924,4 +925,25 @@ test('requires an explicit choice before saving an original exhibit', async () =
   const writes = vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT');
   assert.equal(writes.length, 1);
   assert.equal(new Headers(writes[0][1]?.headers).get('X-PieceMaker-Edit-Original'), 'true');
+});
+
+test('affiche les outils Word dans la colonne IDE sans créer un autre chat', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  const target = document.createElement('div');
+  const viewer = (visible: boolean) => (
+    <IdeContext.Provider value={{ visible, target, projectId: 'project-1', sessionId: 'session-1', setPath: vi.fn() }}>
+      <DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={vi.fn()} />
+    </IdeContext.Provider>
+  );
+  const view = render(viewer(true));
+  const tools = within(target);
+  assert.equal((await tools.findByRole('tab', { name: 'Chat' })).getAttribute('aria-selected'), 'true');
+  assert.equal(tools.queryByText('nouveau chat'), null);
+  assert.equal(screen.queryByRole('button', { name: 'Volet' }), null);
+  fireEvent.click(tools.getByRole('tab', { name: /Révision/ }));
+  assert.equal(tools.getByRole('tab', { name: /Révision/ }).getAttribute('aria-selected'), 'true');
+  view.rerender(viewer(false));
+  assert.equal(target.childElementCount, 0);
+  view.rerender(viewer(true));
+  assert.equal(tools.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
 });
