@@ -42,11 +42,20 @@ const Workspace = withWorkspacePanels((props) => <div>
   {(['chat', 'shell', 'files', 'plugin:example', 'plugin:other'] as AppTab[]).map((tab) => <button key={tab} onClick={() => props.setActiveTab(tab)}>{tab}</button>)}
 </div>);
 
-function Harness() {
+const newSession = vi.hoisted(() => vi.fn());
+vi.mock('@/piecemaker/projectState', async (original) => ({
+  ...await original<object>(),
+  useOptionalProjectCommandState: () => ({ handleNewSession: newSession }),
+}));
+vi.mock('@/modules/piecemaker-workspace-tabs/SecondChat', () => ({
+  default: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Fermer le second chat</button>,
+}));
+
+function Harness({ session = false }: { session?: boolean }) {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
   const project = { projectId: 'example', path: '/tmp/example' } as Project;
   const props: ComponentProps<typeof Workspace> = {
-    activeTab, setActiveTab, selectedProject: project, selectedSession: null, isMobile: false,
+    activeTab, setActiveTab, selectedProject: project, selectedSession: session ? { id: 'existing' } as ComponentProps<typeof Workspace>['selectedSession'] : null, isMobile: false,
     isLoading: false, onShowSettings: vi.fn(), onProjectSelect: vi.fn(), onProjectsRefresh: vi.fn(),
   };
   return <Workspace {...props} />;
@@ -202,4 +211,15 @@ it('ouvre les fichiers et les artefacts à côté de la session puis rétablit l
   expect(screen.getByTestId('main')).toBe(main);
   expect(screen.getByLabelText('Contenu example').closest('[hidden]')).toBeNull();
   expect(screen.queryByText('Fichiers du dossier')).toBeNull();
+});
+
+it('conserve le chat principal quand on ouvre et ferme une conversation parallèle', async () => {
+  render(<Harness session />);
+  const main = screen.getByTestId('main');
+  fireEvent.click(screen.getByLabelText('Démarrer une autre conversation'));
+  fireEvent.click(await screen.findByText('Fermer le second chat'));
+  expect(screen.getByTestId('main')).toBe(main);
+  expect(newSession).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Nouvelle conversation'));
+  expect(newSession).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'example' }));
 });

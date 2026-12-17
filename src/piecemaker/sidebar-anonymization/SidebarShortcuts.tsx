@@ -1,8 +1,7 @@
-import { Columns3 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { agentApi, requestWorkspacePanel, useCentralAgent } from '@/modules/piecemaker-workspace-tabs';
+import { agentApi, useCentralAgent } from '@/modules/piecemaker-workspace-tabs';
 
 export function SidebarShortcuts() {
   const { t } = useTranslation('sidebar');
@@ -27,15 +26,6 @@ export function SidebarShortcuts() {
 
   return (
     <div className="mt-2.5">
-      <button
-        type="button"
-        className="mb-2 flex h-8 w-full items-center gap-2 rounded-md bg-black px-3 text-xs font-medium text-white transition-colors hover:bg-black/90"
-        title="Integrated Draft Environment"
-        onClick={() => requestWorkspacePanel('ide')}
-      >
-        <Columns3 aria-hidden="true" className="h-3 w-3" />
-        IDE
-      </button>
       <button
         type="button"
         className="flex h-8 w-full items-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"

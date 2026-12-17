@@ -365,9 +365,8 @@ test('only the panel button, then close, sit at the end of the formatting bar', 
   assert.equal(screen.queryByRole('button', { name: 'Commentaires' }), null);
 });
 
-test('a plain click on a tracked change does not open comments; modifier click does', async () => {
+test('a plain click on a tracked change opens comments', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
 
@@ -377,32 +376,23 @@ test('a plain click on a tracked change does not open comments; modifier click d
   fireEvent.pointerDown(revision);
   fireEvent.mouseDown(revision);
   fireEvent.click(revision);
-  assert.equal(screen.queryByRole('complementary', { name: 'Commentaires Word' }), null);
-
-  const modifier = isMac ? { metaKey: true } : { ctrlKey: true };
-  fireEvent.pointerDown(revision, modifier);
-  fireEvent.mouseDown(revision, modifier);
-  fireEvent.click(revision);
   assert.ok(screen.getByRole('complementary', { name: 'Commentaires Word' }));
 });
 
-test('hovering a tracked change shows the comment-open shortcut', async () => {
+test('un clic simple sur un commentaire ouvre Révision, un clic ordinaire garde le Plan', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
-
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
-
-  const revision = await screen.findByText('ajout');
-  fireEvent.pointerOver(revision, { clientX: 40, clientY: 80 });
-
-  const hint = screen.getByRole('tooltip');
-  assert.match(hint.textContent ?? '', isMac ? /⌘-clic pour ouvrir le commentaire/ : /Ctrl-clic pour ouvrir le commentaire/);
-
-  fireEvent.pointerOut(revision, { relatedTarget: document.body });
-  assert.equal(screen.queryByRole('tooltip'), null);
+  const plan = await screen.findByRole('tab', { name: 'Plan' });
+  fireEvent.click(plan);
+  const mark = screen.getByTestId('eigenpal-body-view');
+  fireEvent.click(mark);
+  assert.equal(plan.getAttribute('aria-selected'), 'true');
+  mark.dataset.commentId = '0';
+  fireEvent.click(mark);
+  assert.equal(screen.getByRole('tab', { name: /Révision/ }).getAttribute('aria-selected'), 'true');
 });
 
-test('accepting a tracked change applies the revision and saves', async () => {
+test.each(['Valider', 'Tout valider'])('%s applique les révisions et enregistre', async (action) => {
   vi.mocked(authenticatedFetch).mockImplementation(async (_url, options) => (
     options?.method === 'PUT'
       ? new Response(JSON.stringify({ version: 2 }), { status: 200 })
@@ -414,7 +404,7 @@ test('accepting a tracked change applies the revision and saves', async () => {
   fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
 
   vi.useFakeTimers();
-  fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
+  fireEvent.click(screen.getByRole('button', { name: action }));
 
   const acceptedIds = vi.mocked(acceptChangeById).mock.calls.map(([id]) => id);
   assert.ok(acceptedIds.includes(7));
@@ -946,4 +936,31 @@ test('affiche les outils Word dans la colonne IDE sans créer un autre chat', as
   assert.equal(target.childElementCount, 0);
   view.rerender(viewer(true));
   assert.equal(tools.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
+});
+
+test('propose d’anonymiser la sélection Word depuis le volet Parties', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  const add = vi.fn();
+  window.addEventListener('piecemaker:identity-add', add);
+  try {
+    render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={vi.fn()} />);
+    const body = await screen.findByTestId('eigenpal-body-view');
+    selectedText.value = 'Exemple';
+    fireEvent.mouseUp(body, { clientX: 45, clientY: 72 });
+    assert.ok(screen.getByRole('button', { name: 'Anonymiser' }));
+    fireEvent.scroll(body);
+    assert.equal(screen.queryByRole('button', { name: 'Anonymiser' }), null);
+    const overlay = document.createElement('div');
+    overlay.dataset.testid = 'selection-overlay';
+    const rect = overlay.appendChild(document.createElement('div'));
+    rect.getBoundingClientRect = () => new DOMRect(30, 70, 50, 12);
+    body.appendChild(overlay);
+    fireEvent.mouseUp(body);
+    fireEvent.click(screen.getByRole('button', { name: 'Anonymiser' }));
+    assert.equal(add.mock.calls[0][0].detail.text, 'Exemple');
+    assert.equal(screen.getByRole('tab', { name: 'Parties' }).getAttribute('aria-selected'), 'true');
+  } finally {
+    selectedText.value = '';
+    window.removeEventListener('piecemaker:identity-add', add);
+  }
 });

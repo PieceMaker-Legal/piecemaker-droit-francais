@@ -66,7 +66,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   container.replaceChildren(style, root);
   let context = api.context;
   const ideView = container.closest<HTMLElement>('[data-ide-dossier]')?.dataset.ideDossier;
-  const requestedView = ideView ? 'chronology' : takeRequestedView();
+  const requestedView = ideView === 'parties' ? 'general' : ideView ? 'chronology' : takeRequestedView();
   let active: Tab = requestedView === 'index-analysis' ? 'chronology' : requestedView ?? 'general';
   let data: ViewData | null = null;
   // Le Case index : la revue tabulaire du Case index, montée une fois par dossier et rattachée à l'onglet à chaque affichage.
@@ -652,6 +652,12 @@ export function mount(container: HTMLElement, api: PluginApi): void {
         const relation = unlink.dataset.unlinkRelation || '';
         if (!fromNodeId || !toNodeId || !relation) return;
         void save([{ op: 'unlink', link: { fromNodeId, toNodeId, relation } }]).catch(showError);
+        return;
+      }
+      const profile = ideView === 'parties' && !target.closest('button, a, input, select, textarea') && target.closest<HTMLElement>('[data-profile-id]');
+      if (profile) {
+        const node = data?.graph.nodes.find((entry) => entry.id === profile.dataset.profileId);
+        if (node) api.openFileInEditor(`piecemaker://identity/open/${encodeURIComponent(node.label)}`);
         return;
       }
       const editNode = target.closest<HTMLElement>('[data-edit-node]');

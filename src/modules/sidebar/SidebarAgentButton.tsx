@@ -1,7 +1,9 @@
+import { Columns3 } from 'lucide-react';
 import { useState } from 'react';
 import type { TFunction } from 'i18next';
 
-import { agentApi } from '@/modules/piecemaker-workspace-tabs';
+import { useOptionalProjectMainState } from '@/piecemaker/projectState';
+import { agentApi, requestWorkspacePanel } from '@/modules/piecemaker-workspace-tabs';
 import type { Project, SessionWithProvider } from '@/shared/types';
 
 type SidebarAgentButtonProps = {
@@ -12,6 +14,7 @@ type SidebarAgentButtonProps = {
 };
 
 export default function SidebarAgentButton({ project, sessions, onSessionSelect, t }: SidebarAgentButtonProps) {
+  const main = useOptionalProjectMainState();
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
 
@@ -44,6 +47,18 @@ export default function SidebarAgentButton({ project, sessions, onSessionSelect,
       >
         <span aria-hidden="true" className="h-3 w-3 shrink-0 bg-current" style={{ mask: "url(/logo-32.png) center / contain no-repeat" }} />
         {t('sessions.piecemakerAgent')}
+      </button>
+      <button
+        type="button"
+        className="mt-1 flex h-8 w-full items-center gap-2 rounded-md bg-black px-3 text-xs font-medium text-white transition-colors hover:bg-black/90"
+        title="Integrated Draft Environment"
+        onClick={() => {
+          if (main?.selectedProject?.projectId !== project.projectId) main?.handleProjectSelect(project);
+          requestAnimationFrame(() => requestWorkspacePanel('ide'));
+        }}
+      >
+        <Columns3 aria-hidden="true" className="h-3 w-3" />
+        IDE
       </button>
       {error && <p className="px-1 pt-1 text-xs text-destructive">{error}</p>}
     </>

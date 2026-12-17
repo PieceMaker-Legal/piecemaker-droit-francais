@@ -30,7 +30,7 @@ function storeSession(projectId: string, path: string, id: string | null) {
 const ESSAI_DEMANDE_MS = 300;
 
 /** A brand-new chat in the pane, for a dossier whose main chat has no conversation yet. */
-function NewDocxChat({ onEstablished }: { onEstablished: (id: string) => void }) {
+export function NewPanelChat({ onEstablished }: { onEstablished: (id: string) => void }) {
   const { selectedProject, openSettings } = useProjectMainState();
   const { ws, sendMessage } = useWebSocket();
   const { showRawParameters, showThinking, sendByCtrlEnter } = useUiPreferences();
@@ -140,7 +140,7 @@ function DocxChatContent({ projectId, path, demande = null, onDemandeEnvoyee }: 
       <div ref={container} className="h-full min-h-0" data-chat-picks-target data-docx-path={needsCitation ? path : undefined}
         onKeyDownCapture={handleNewConversation} onSubmitCapture={handleNewConversation}>
         {status === 'failed' && <p role="alert" className="text-destructive">La conversation n’a pas pu démarrer.</p>}
-        {sessionId ? <SessionTab key={sessionId} id={sessionId} onNavigateToSession={follow} /> : <NewDocxChat onEstablished={follow} />}
+        {sessionId ? <SessionTab key={sessionId} id={sessionId} onNavigateToSession={follow} /> : <NewPanelChat onEstablished={follow} />}
       </div>
     );
   }

@@ -92,7 +92,6 @@ export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSel
           {overviewValue.notes.map((entry) => <li key={`${entry.type}:${entry.id}`}>
             <button type="button" className="block w-full p-3 text-left hover:bg-muted/50" onClick={() => {
               onSelectNote?.(entry.type, entry.id, entry.excerpt);
-              setSelectedNote({ type: entry.type, id: entry.id });
             }}>
               <span className="flex items-center justify-between gap-3 text-sm font-medium"><span>{entry.type === 'footnote' ? 'Note' : 'Note de fin'} {entry.number}</span><span>{STATUS[entry.status]}</span></span>
               <span className="mt-1 block text-xs text-muted-foreground">{entry.excerpt || 'Aucun extrait avant l’appel de note.'}</span>

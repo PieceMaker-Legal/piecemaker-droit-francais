@@ -4,7 +4,9 @@ import { expect, it, vi } from 'vitest';
 import { WorkspaceFilesPanel } from '@/modules/piecemaker-workspace-tabs/WorkspaceFilesPanel';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const link = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 vi.mock('@/shared/api', () => ({
+  authenticatedFetch: link,
   api: {
     getFiles: async () => ({ ok: true, json: async () => [
       { type: 'directory', name: '.claude', path: '/test/.claude' },
@@ -42,4 +44,17 @@ it.each(['simple', 'compact', 'detailed'])('masque uniquement les dossiers comme
   expect(hidden('exemple.md')).toBe(false);
   fireEvent.click(toggle);
   expect(hidden('exemple.md')).toBe(true);
+});
+
+it('ajoute le fichier imbriqué aux artefacts depuis son menu', async () => {
+  render(<WorkspaceFilesPanel label="Fichiers" selectedProject={{ projectId: 'test', displayName: 'Test', path: '/test', fullPath: '/test' }}
+    documentOpen={false} expanded={false} hidden={false} style={{}} onSlots={vi.fn()} onToggleExpand={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByText('notes.v1'));
+  fireEvent.click(screen.getByRole('button', { name: 'Masquer les dossiers commençant par un point' }));
+  fireEvent.click(screen.getByText('.grok'));
+  const icon = screen.getByText('exemple.md').closest('.group')!.querySelector('svg')!;
+  fireEvent.click(icon);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Ajouter aux artefacts' }));
+  await screen.findByText('Ajouté aux artefacts');
+  expect(link).toHaveBeenCalledWith('/api/piecemaker/artifacts/link?projectId=test', expect.objectContaining({ body: JSON.stringify({ path: 'notes.v1/.grok/exemple.md' }) }));
 });

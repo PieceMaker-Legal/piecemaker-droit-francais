@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties, ReactNode } from 'react';
 
 import { FileTree } from '@/modules/file-tree';
+import { FileArtifactMenu } from '@/modules/piecemaker-workspace-tabs/FileArtifactMenu';
 import { OPEN_PANEL_EVENT } from '@/modules/piecemaker-workspace-tabs/requestWorkspacePanel';
 import { OPEN_IN_EDITOR_EVENT, openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import type { Project } from '@/shared/types';
@@ -135,7 +136,14 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
         <button type="button" aria-label={`Fermer ${label}`} onClick={onClose}><X /></button>
       </header>
       <div className="piecemaker-files-body" data-document-open={hasContent}>
-        <div ref={treeRef} className="piecemaker-files-tree" data-tools-visible={toolsVisible} hidden={!showTree}>
+        <div ref={treeRef} className="piecemaker-files-tree" data-tools-visible={toolsVisible} hidden={!showTree} onClickCapture={(event) => {
+          if (!(event.target instanceof Element) || !event.target.closest('svg') || event.target.closest('button')) return;
+          const row = event.target.closest('.select-none > .contents > .group');
+          if (!row || row.querySelector('.lucide-chevron-right')) return;
+          event.stopPropagation();
+          row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY }));
+        }}>
+          {selectedProject && <FileArtifactMenu tree={treeRef} projectId={selectedProject.projectId} />}
           {ide && dossier && <nav aria-label="Vues du dossier" className="piecemaker-ide-views">
             <button type="button" aria-pressed={view === 'index'} onClick={() => setView('index')}><FolderTree />Index</button>
           </nav>}

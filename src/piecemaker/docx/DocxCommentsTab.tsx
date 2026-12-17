@@ -28,6 +28,7 @@ type DocxCommentsTabProps = {
   nativeRevisions: ReactNode;
   reviewPanel?: ReactNode;
   hasProposals?: boolean;
+  onAcceptAll?: () => void;
   readOnly?: boolean;
   resolvedHistory?: ReactNode;
   resolvedHistoryCount?: number;
@@ -87,7 +88,7 @@ function Reply({ parent, onReply, readOnly }: { parent: Comment; onReply: (paren
   );
 }
 
-export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, choices, busy, onChoose, onReopen, nativeRevisions, reviewPanel, hasProposals, readOnly = false, resolvedHistory, resolvedHistoryCount = 0 }: DocxCommentsTabProps) {
+export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, choices, busy, onChoose, onReopen, nativeRevisions, reviewPanel, hasProposals, onAcceptAll, readOnly = false, resolvedHistory, resolvedHistoryCount = 0 }: DocxCommentsTabProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const resolvedRef = useRef<HTMLDetailsElement>(null);
   const threads = comments.filter((comment) => comment.parentId === undefined || comment.parentId === null);
@@ -127,6 +128,7 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
       )}
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {draftQuote !== null && <NewComment key={draftQuote} quote={draftQuote} onCreate={onCreate} onCancel={onCancelDraft} readOnly={readOnly} />}
+        {onAcceptAll && <button type="button" disabled={readOnly || busy} onClick={onAcceptAll} className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50">Tout valider</button>}
         {reviewPanel}
         {comments.length === 0 && draftQuote === null && !nativeRevisions && !hasProposals && <p className="text-center text-sm text-muted-foreground">Aucun commentaire. Sélectionnez du texte dans le document puis cliquez sur la bulle pour commenter.</p>}
         {threads.filter((thread) => !thread.done).map(renderThread)}
@@ -163,10 +165,12 @@ function CommentThreadCard({ thread, replies, pending, partialAnswers, focusedId
 }) {
   return (
     <article data-docx-comment={thread.id} className={`rounded-lg border p-2.5 text-sm ${thread.id === focusedId ? 'border-primary' : 'border-border'}`}>
-      <button type="button" onClick={() => onSelect(thread.id)} className="block w-full text-left" title="Voir dans le document">
-        <CommentAuthor author={thread.author || 'Inconnu'} />
+      <div className="relative [&_a]:relative [&_a]:z-10 [&_a]:inline">
+        <button type="button" onClick={() => onSelect(thread.id)} className="block w-full text-left after:absolute after:inset-0" title="Voir dans le document">
+          <CommentAuthor author={thread.author || 'Inconnu'} />
+        </button>
         <CommentMarkdown>{displayCommentText(getCommentText(thread.content), choice)}</CommentMarkdown>
-      </button>
+      </div>
       {choice && <CommentChoices choice={choice} busy={busy} readOnly={readOnly || resolved} onChoose={(optionId) => onChoose(thread.id, optionId)} />}
       {replies.map((reply) => (
         <div key={reply.id} className="mt-2 border-l-2 border-border pl-2">

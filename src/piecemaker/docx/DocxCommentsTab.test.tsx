@@ -123,3 +123,15 @@ const renderCommentsDefaults = {
   onReopen: vi.fn(),
   nativeRevisions: null,
 };
+
+test('le lien du commentaire est indépendant du bouton de navigation', () => {
+  const onSelect = vi.fn();
+  const linked = { ...comment(1), content: [{ type: 'paragraph', content: [{ type: 'run', content: [{ type: 'text', text: 'Voir [source](#source)' }] }] }] } as unknown as Comment;
+  renderComments([linked], { onSelect });
+  const link = screen.getByRole('link', { name: 'source' });
+  assert.equal(link.closest('button'), null);
+  fireEvent.click(link);
+  assert.equal(onSelect.mock.calls.length, 0);
+  fireEvent.click(screen.getByTitle('Voir dans le document'));
+  assert.deepEqual(onSelect.mock.calls, [[1]]);
+});

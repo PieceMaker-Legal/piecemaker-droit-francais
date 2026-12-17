@@ -9,7 +9,7 @@ type Summary = {
   pinned: boolean; version: number; versions: number; created_at: string; updated_at: string; capabilities: Record<string, unknown>;
 };
 type Version = { version: number; label: string | null; published_at: string; files: number };
-type Detail = Summary & { versions: Version[]; data_stamp: number; format?: 'docx'; document_path?: string | null };
+type Detail = Summary & { versions: Version[]; data_stamp: number; format?: 'docx' | 'file'; document_path?: string | null };
 type Thread = { id: string; anchor: Record<string, unknown> | null; resolved: boolean; messages: Array<{ author: string; text: string; at: string }> };
 type Bridge = { channel?: string; id?: string; op?: string; args?: Record<string, unknown> };
 type TemplateItem = { type_url: string; name: string; title: string; description: string; intent: string; icon: string | null; source: string };
@@ -97,8 +97,8 @@ export function mount(container: HTMLElement, api: Host) {
     const path = project();
     const detail = await call<Detail>(`artifacts/${id}?${query()}`);
     if (stopped || project() !== path) return;
-    if (detail.format === 'docx') {
-      if (!detail.document_path) throw new Error('Le fichier Word est introuvable dans ce dossier.');
+    if (detail.format === 'docx' || detail.format === 'file') {
+      if (!detail.document_path) throw new Error('Le fichier est introuvable dans ce dossier.');
       api.openFileInEditor(detail.document_path);
       return;
     }

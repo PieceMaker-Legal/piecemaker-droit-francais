@@ -39,7 +39,13 @@ export function highlightIdentities(root: HTMLElement, terms: readonly string[])
     own.forEach((range) => highlight.add(range));
     registry.set(HIGHLIGHT_NAME, highlight);
   };
-  const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(apply); });
+  const observer = new MutationObserver((changes) => {
+    if (frame) return;
+    const changed = changes.some(({ target, addedNodes, removedNodes }) =>
+      (target instanceof Element ? target : target.parentElement)?.closest('.layout-paragraph')
+      || [...addedNodes, ...removedNodes].some((node) => node instanceof Element && (node.matches('.layout-paragraph') || node.querySelector('.layout-paragraph'))));
+    if (changed) frame = requestAnimationFrame(apply);
+  });
   observer.observe(root, { childList: true, subtree: true, characterData: true });
   apply();
   return () => {

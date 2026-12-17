@@ -198,6 +198,19 @@ export function createArtifactsRouter(projects: Projects, sessions: ArtifactSess
     if (root) send(response, artifactsCreatedInSession(root, String(request.params.sessionId), sessions));
   });
 
+  router.post('/artifacts/link', express.json(), (request, response) => {
+    const root = rootOf(request, response);
+    if (!root) return;
+    const filePath = request.body?.path;
+    if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0')) {
+      response.status(400).json({ error: 'Chemin de document invalide.' });
+      return;
+    }
+    send(response, (async () => openArtifacts(root).publishDocument({
+      filePath, linkOnly: true, title: undefined, description: undefined, icon: undefined, pin: undefined,
+    }))());
+  });
+
   router.get('/artifacts/:id', (request, response) => {
     const root = rootOf(request, response);
     if (!root) return;
@@ -205,7 +218,7 @@ export function createArtifactsRouter(projects: Projects, sessions: ArtifactSess
       const artifacts = openArtifacts(root);
       const meta = artifacts.load(artifactId(request));
       let document_path: string | null = null;
-      if (typeof meta.document === 'string' && /\.docx$/i.test(meta.document)) {
+      if (typeof meta.document === 'string') {
         try { document_path = artifactProjectFile(root, meta.document); } catch { document_path = null; }
       }
       return { ...artifacts.summary(meta), document_path, versions: artifacts.list({ scope: 'versions', url: meta.id }), assets: meta.assets ?? [], data_stamp: latestChange(path.join(root, '.piecemaker', 'artifacts', 'data', meta.id)) };

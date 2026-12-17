@@ -6,7 +6,7 @@ const TABS: { id: DocxPanelTab; label: string }[] = [
   { id: 'comments', label: 'Révision' },
   { id: 'outline', label: 'Plan' },
   { id: 'chat', label: 'Chat' },
-  { id: 'fiche', label: 'Fiche' },
+  { id: 'fiche', label: 'Parties' },
   { id: 'sources', label: 'Sources' },
   { id: 'workflows', label: 'Workflows' },
 ];

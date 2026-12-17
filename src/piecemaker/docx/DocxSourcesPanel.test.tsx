@@ -56,20 +56,17 @@ test('keeps an ordinary note without opening a source reader', async () => {
   assert.equal(vi.mocked(authenticatedFetch).mock.calls.length, 1);
 });
 
-test('opens a note from the document overview and returns to the list', async () => {
+test('moves to a note without leaving the list', async () => {
   const source = { id: 'source-fictive-1', kind: 'text' as const, reference: 'piece-fictive.txt', title: 'Pièce fictive', fingerprint: 'a'.repeat(64), provenance: 'Pièce conservée', completeness: 'complete' as const, documentPath: 'piece-fictive.txt', quotes: [{ quote: 'passage fictif', start: 5, end: 19 }] };
   const onSelectNote = vi.fn();
   vi.mocked(authenticatedFetch)
-    .mockResolvedValueOnce(new Response(JSON.stringify({ notes: [{ type: 'footnote', id: 7, number: 1, excerpt: 'Phrase fictive.', status: 'vert', sources: [source] }] }), { status: 200 }))
-    .mockResolvedValueOnce(new Response(JSON.stringify(citation([source])), { status: 200 }))
-    .mockResolvedValueOnce(new Response(JSON.stringify({ kind: 'piece', result: { status: 'verified', source, excerpt: 'Un passage fictif.', locations: [{ start: 5, end: 19, paragraph: 1 }] } }), { status: 200 }))
     .mockResolvedValueOnce(new Response(JSON.stringify({ notes: [{ type: 'footnote', id: 7, number: 1, excerpt: 'Phrase fictive.', status: 'vert', sources: [source] }] }), { status: 200 }));
 
   render(<DocxSourcesPanel projectId="project-fictif" path="document-fictif.docx" onSelectNote={onSelectNote} onClose={vi.fn()} />);
 
   fireEvent.click(await screen.findByRole('button', { name: /Note 1/ }));
-  await screen.findByLabelText('Passage vérifié');
+  assert.equal(vi.mocked(authenticatedFetch).mock.calls.length, 1);
   assert.deepEqual(onSelectNote.mock.calls[0], ['footnote', 7, 'Phrase fictive.']);
-  fireEvent.click(screen.getByRole('button', { name: 'Retour à la liste' }));
+  assert.equal(screen.queryByRole('button', { name: 'Retour à la liste' }), null);
   await screen.findByRole('heading', { name: 'Sources des notes' });
 });

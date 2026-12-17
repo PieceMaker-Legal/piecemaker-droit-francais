@@ -272,3 +272,22 @@ describe('Dossier edit action', () => {
     expect(container.querySelector('.pmd-mapping-dialog')).not.toBeNull();
   });
 });
+
+it('empile les parties dans le volet étroit et permet le clic et le dépôt', async () => {
+  container.style.width = '310px';
+  container.dataset.ideDossier = 'parties';
+  const openFileInEditor = vi.fn();
+  const update = vi.spyOn(knowledgeApi, 'update').mockResolvedValue(graph);
+  mount(container, { context: { theme: 'light', project: { name: graph.projectId, path: '/dossier-exemple' }, session: null }, onContextChange: () => () => undefined, openFileInEditor });
+  const card = () => container.querySelector<HTMLElement>('.pmd-profile-card[draggable=true]')!;
+  await vi.waitFor(() => expect(card()).toBeTruthy());
+  expect(dom.window.getComputedStyle(container.querySelector('.pmd-party-columns')!).flexDirection).toBe('column');
+  card().querySelector<HTMLElement>('.pmd-card-title')!.click();
+  expect(openFileInEditor).toHaveBeenCalledWith('piecemaker://identity/open/' + encodeURIComponent(graph.nodes[0].label));
+  card().dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
+  const target = container.querySelector<HTMLElement>('[data-party-drop="adversaire"]')!;
+  target.dispatchEvent(new dom.window.Event('dragover', { bubbles: true }));
+  expect(target.dataset.dropActive).toBe('true');
+  target.dispatchEvent(new dom.window.Event('drop', { bubbles: true }));
+  await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+});

@@ -546,7 +546,7 @@
   background: hsl(var(--muted));
 }
 
-.piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > div > .pwa-header-safe,
+.piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe,
 [data-ide-dossier] .pmd-header,
 .piecemaker-ide-tools:not(:empty) + .piecemaker-ide-chat-header,
 .piecemaker-ide-tools [data-tab='chat'] > [role='tabpanel'],
@@ -561,6 +561,7 @@
 }
 
 .piecemaker-session {
+  display: flex;
   height: 100%;
   flex: 1;
   min-height: 0;
@@ -586,4 +587,47 @@
   font-size: 12px;
   font-weight: 500;
   border-bottom: 1px solid hsl(var(--border));
+}
+
+.piecemaker-workspace-primary { position: relative; }
+.pm-main-chat { min-width: 0; flex: 1; }
+.pm-chat-buttons {
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: hsl(var(--muted));
+  padding: 2px;
+}
+.pm-main-chat-buttons {
+  position: absolute;
+  z-index: 8;
+  top: 7px;
+  right: 8px;
+}
+[data-ide='false'] > [data-parallel='true'] > .pm-main-chat-buttons { right: calc(50% + 8px); }
+.pm-chat-buttons:empty,
+.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) ~ .pm-main-chat-buttons {
+  display: none;
+}
+.pm-chat-buttons button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.pm-chat-buttons button:hover { background: hsl(var(--background)); }
+.pm-chat-buttons svg { width: 15px; height: 15px; }
+[data-ide='false'] > .piecemaker-workspace-primary:has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
+  padding-right: 76px;
+}
+.piecemaker-ide-tools:has([data-tab='chat']) [role='tablist'] { margin-right: 68px; }
+[data-ide-files='true'] .piecemaker-workspace-panel-header :is(span, strong, button),
+[data-ide-files='true'] .piecemaker-workspace-panel-header .piecemaker-files-tab button[role='tab'],
+.piecemaker-ide-chat-header,
+.piecemaker-ide-tools [data-docx-side-panel] > [role='tablist'] > button {
+  font-family: var(--piecemaker-font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
 }

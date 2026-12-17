@@ -39,3 +39,12 @@ it('montre Analyse Tabulaire pour un dossier protégé et ouvre son onglet sur u
   expect((window as unknown as Record<string, unknown>).__piecemakerTabularReviewTarget).toBe('/dossiers/Dupont');
   expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('plugin:piecemaker-tabular-review');
 });
+
+it('ouvre l’IDE depuis le bouton situé après l’agent du dossier', async () => {
+  render(<SidebarAgentButton project={project} sessions={[]} onSessionSelect={vi.fn()} t={t} />);
+  const ide = screen.getByRole('button', { name: 'IDE' });
+  expect(screen.getByRole('button', { name: 'sessions.piecemakerAgent' }).nextElementSibling).toBe(ide);
+  fireEvent.click(ide);
+  await act(async () => { await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null))); });
+  expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('ide');
+});

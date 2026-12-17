@@ -21,7 +21,7 @@ import { chooseCommentText, commentChoices } from '@/piecemaker/docx/commentChoi
 import { useCommentQuestions } from '@/piecemaker/docx/useCommentQuestions';
 import { useCitationPassage } from '@/piecemaker/citations/citationPassage';
 import { citationRangeInDoc, clearDocxCitationHighlight, highlightCitationInDocx } from '@/piecemaker/citations/docxPassage';
-import { api, authenticatedFetch, identityTerms } from '@/shared/api';
+import { api, authenticatedFetch, docxReviewRequest, identityTerms } from '@/shared/api';
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
@@ -34,6 +34,7 @@ import { IdeContext } from '@/piecemaker/editor-tabs/IdeContext';
 import { DocxSidePanel, type DocxPanelTab } from '@/piecemaker/docx/DocxSidePanel';
 import { DocxChatTab } from '@/piecemaker/docx/DocxChatTab';
 import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
+import { DocxParties } from '@/piecemaker/docx/DocxParties';
 import { DocxProposalsTab } from '@/piecemaker/docx/DocxProposalsTab';
 import { DocxWorkflowsTab } from '@/piecemaker/docx/DocxWorkflowsTab';
 import type { CodeEditorFile } from '@/shared/types';
@@ -50,24 +51,11 @@ const MAX_FIT_ZOOM = 1;
 const REVISION_MARK_SELECTOR = '.docx-insertion, .docx-deletion, [data-revision-id]';
 const NARROW_VIEWER_WIDTH = 800;
 const COMMENT_MARK_SELECTOR = '[data-comment-id]';
-const MARKUP_MARK_SELECTOR = `${REVISION_MARK_SELECTOR}, ${COMMENT_MARK_SELECTOR}`;
 const ADD_COMMENT_BUTTON_SELECTOR = 'button[style*="translate(-50%, -50%)"]';
 const FOOTNOTE_AREA_SELECTOR = '.layout-footnote-area';
 const SELECTION_RECT_SELECTOR = '[data-testid="selection-overlay"] > div';
 const ADD_COMMENT_BUTTON_GAP_PX = 18;
 const ADD_COMMENT_BUTTON_HALF_PX = 14;
-
-function isMacPlatform() {
-  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-}
-
-function commentOpenShortcutLabel() {
-  return isMacPlatform() ? '⌘-clic pour ouvrir le commentaire' : 'Ctrl-clic pour ouvrir le commentaire';
-}
-
-function isCommentOpenModifier(event: { metaKey: boolean; ctrlKey: boolean }) {
-  return isMacPlatform() ? event.metaKey : event.ctrlKey;
-}
 
 function isSelectorTarget(target: EventTarget | null, selector: string) {
   return target instanceof Element && Boolean(target.closest(selector));
@@ -76,7 +64,7 @@ function isSelectorTarget(target: EventTarget | null, selector: string) {
 type PagedEditorHandle = NonNullable<ReturnType<DocxEditorRef['getEditorRef']>>;
 type IdentityTarget = Extract<DocumentTarget, { kind: 'identity' }>;
 type NoteTarget = Extract<DocumentTarget, { kind: 'note' }> & { documentPath: string };
-type ViewerTarget = IdentityTarget | NoteTarget;
+type ViewerTarget = IdentityTarget | NoteTarget | { kind: 'add'; text: string };
 type IdentityLookupState = { projectId?: string; filePath: string; target: ViewerTarget | null };
 
 function pagedEditorParts(editor: PagedEditorHandle | null): [string, EditorView][] {
@@ -118,13 +106,15 @@ function fitPageWidth(container: HTMLElement, editor: DocxEditorRef | null, last
   if (!editor || !scroller || !page) return;
   const availableWidth = scroller.clientWidth;
   const layout = `${availableWidth}:${page.offsetWidth}`;
-  if (availableWidth <= 0 || layout === lastLayout.current) return;
+  if (availableWidth <= 0 || page.offsetWidth <= 0 || layout === lastLayout.current) return;
   lastLayout.current = layout;
   const previousZoom = editor.getZoom();
   const nextZoom = Math.min(MAX_FIT_ZOOM, Math.max(MIN_FIT_ZOOM, availableWidth / page.offsetWidth));
   const previousScrollTop = scroller.scrollTop;
   editor.setZoom(nextZoom);
-  window.setTimeout(() => { scroller.scrollTop = previousScrollTop * nextZoom / previousZoom; }, 300);
+  requestAnimationFrame(() => {
+    if (scroller.scrollTop === previousScrollTop) scroller.scrollTop = previousScrollTop * nextZoom / previousZoom;
+  });
 }
 
 function placeAddCommentButtonAboveSelection(container: HTMLElement) {
@@ -332,10 +322,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     window.addEventListener('resize', place);
     return () => { observer.disconnect(); window.removeEventListener('resize', place); };
   }, [outlineShown]);
+  const [selectionMenu, setSelectionMenu] = useState<{ text: string; left: number; top: number } | null>(null);
   const lastPickedRef = useRef('');
   const passage = useCitationPassage(file.path);
   const commentsOpenFromClickRef = useRef(false);
-  const [revisionHint, setRevisionHint] = useState<{ x: number; y: number } | null>(null);
   const [identityLookup, setIdentityLookup] = useState<IdentityLookupState>(() => ({ projectId, filePath: file.path, target: null }));
   if (identityLookup.projectId !== projectId || identityLookup.filePath !== file.path) setIdentityLookup({ projectId, filePath: file.path, target: null });
   const currentIdentityTarget = identityLookup.projectId === projectId && identityLookup.filePath === file.path ? identityLookup.target : null;
@@ -624,9 +614,14 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     lastLayoutRef.current = '';
     const fit = () => fitPageWidth(container, editorRef.current, lastLayoutRef);
     const resizeObserver = new ResizeObserver(fit);
+    let frame = 0;
     const mutationObserver = new MutationObserver(() => {
-      fit();
-      placeAddCommentButtonAboveSelection(container);
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!lastLayoutRef.current) fit();
+        placeAddCommentButtonAboveSelection(container);
+      });
     });
     resizeObserver.observe(container);
     mutationObserver.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
@@ -634,6 +629,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     return () => {
       resizeObserver.disconnect();
       mutationObserver.disconnect();
+      cancelAnimationFrame(frame);
     };
   }, [loaded]);
 
@@ -662,32 +658,50 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     setTrackedChanges(pagedEditorParts(editorRef.current?.getEditorRef() ?? null).flatMap(([part, view]) => trackedChangeCards(view.state, part)));
   };
 
-  const resolveTrackedChange = (entry: TrackedChangeCard, action: 'accept' | 'reject') => {
+  const resolveTrackedChanges = (entries: TrackedChangeCard[], action: 'accept' | 'reject') => {
     const editor = editorRef.current?.getEditorRef() ?? null;
-    const view = pagedEditorParts(editor).find(([part]) => part === entry.part)?.[1];
-    if (!editor || !view) return;
-    const ids = [entry.revisionId, ...(entry.coalescedRevisionIds ?? [])];
-    if (!applyTrackedChangeCommand(view, action, ids)) return;
+    if (!editor || readOnly) return;
+    let applied = false;
+    for (const [part, view] of pagedEditorParts(editor)) {
+      const ids = entries.filter((entry) => entry.part === part).flatMap((entry) => [entry.revisionId, ...(entry.coalescedRevisionIds ?? [])]);
+      if (applyTrackedChangeCommand(view, action, [...new Set(ids)])) applied = true;
+    }
+    if (!applied) return;
     userEditingRef.current = true;
     editor.relayout();
     scheduleSave();
     refreshTrackedChanges();
   };
 
-  const markUserEditing = () => { userEditingRef.current = true; };
-
-  const markCommentOpenGesture = (event: { target: EventTarget | null; metaKey: boolean; ctrlKey: boolean }) => {
-    commentsOpenFromClickRef.current = isSelectorTarget(event.target, REVISION_MARK_SELECTOR) && isCommentOpenModifier(event);
+  const [acceptingAll, setAcceptingAll] = useState(false);
+  const acceptAll = async (native: TrackedChangeCard[]) => {
+    if (acceptingAll || readOnly || !loaded) return;
+    const pending = review?.annotations.filter((edit) => edit.status === 'pending') ?? [];
+    const epoch = documentEpochRef.current;
+    setAcceptingAll(true);
+    let changed = false;
+    try {
+      resolveTrackedChanges(native, 'accept');
+      if (!await flush() || !pending.length || !projectId || loaded.external || epoch !== documentEpochRef.current) return;
+      let current = await docxReviewRequest(projectId, loaded.filePath);
+      for (const edit of pending) {
+        if (epoch !== documentEpochRef.current) return;
+        if (!current.annotations.some((item) => item.edit_id === edit.edit_id && item.status === 'pending')) continue;
+        current = await docxReviewRequest(projectId, loaded.filePath, { action: 'accept', edit_id: edit.edit_id, expected_sha256: current.sha256, editOriginal: unlocked });
+        changed = true;
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Validation interrompue.');
+    } finally {
+      if (changed && epoch === documentEpochRef.current) await load();
+      setAcceptingAll(false);
+    }
   };
 
-  const revisionHintPosition = (event: { clientX: number; clientY: number }) => {
-    const container = containerRef.current;
-    if (!container) return null;
-    const rect = container.getBoundingClientRect();
-    const x = (Number.isFinite(event.clientX) ? event.clientX : 0) - rect.left + 12;
-    const y = (Number.isFinite(event.clientY) ? event.clientY : 0) - rect.top + 18;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return { x: 12, y: 18 };
-    return { x, y };
+  const markUserEditing = () => { userEditingRef.current = true; };
+
+  const markCommentOpenGesture = (event: { target: EventTarget | null }) => {
+    commentsOpenFromClickRef.current = isSelectorTarget(event.target, REVISION_MARK_SELECTOR);
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -715,8 +729,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   };
 
   const openCommentFromClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!isCommentOpenModifier(event) || !(event.target instanceof Element)) return false;
-    const id = Number(event.target.closest(COMMENT_MARK_SELECTOR)?.getAttribute('data-comment-id'));
+    if (!(event.target instanceof Element)) return false;
+    const value = event.target.closest(COMMENT_MARK_SELECTOR)?.getAttribute('data-comment-id');
+    if (!value?.trim()) return false;
+    const id = Number(value);
     if (!Number.isFinite(id) || id === PENDING_COMMENT_ID) return false;
     setFocusedCommentId(id);
     openPanel('comments');
@@ -724,7 +740,12 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   };
 
   const handleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isSelectorTarget(event.target, 'a, button, [data-docx-side-panel]')) return;
     if (openCommentFromClick(event)) return;
+    if (isSelectorTarget(event.target, REVISION_MARK_SELECTOR)) {
+      openPanel('comments');
+      return;
+    }
     openSourceFromEvent(event.nativeEvent);
   };
 
@@ -733,20 +754,32 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (event.key === 'Enter' || event.key === ' ') openSourceFromEvent(event.nativeEvent);
   };
 
-  const closeSidePanel = () => {
+  const backToParties = () => {
     setIdentityLookup({ projectId, filePath: file.path, target: null });
-    if (ide) setIdeTab('chat');
-    else setPanelOpen(false);
     editorRef.current?.getEditorRef()?.getView()?.focus();
   };
 
-  const pickSelection = (event: { target: EventTarget | null }) => {
-    if (!panelOpen || panelTab !== 'chat' || !loaded || isSelectorTarget(event.target, '[data-docx-side-panel]')) return;
+  const closeSidePanel = () => {
+    backToParties();
+    if (ide) setIdeTab('chat');
+    else setPanelOpen(false);
+  };
+
+  const pickSelection = (event: { target: EventTarget | null; clientX?: number; clientY?: number }) => {
+    if (!loaded || isSelectorTarget(event.target, '[data-docx-side-panel], button, input, textarea, select')) return;
     const view = editorRef.current?.getEditorRef()?.getView();
     if (!view) return;
     const { from, to } = view.state.selection;
-    const text = view.state.doc.textBetween(from, to, '\n').trim();
-    if (!text || text === lastPickedRef.current) return;
+    const text = from === to ? '' : view.state.doc.textBetween(from, to, '\n').trim();
+    const root = containerRef.current;
+    const rect = text && root?.querySelector(SELECTION_RECT_SELECTOR)?.getBoundingClientRect();
+    const anchor = rect && rect.width ? rect : { left: event.clientX, top: event.clientY };
+    if (text && root && anchor.left !== undefined && anchor.top !== undefined) {
+      const bounds = root.getBoundingClientRect();
+      setSelectionMenu({ text, left: Math.max(0, Math.min(bounds.width - 110, anchor.left - bounds.left + 34)), top: Math.max(0, anchor.top - bounds.top - 34) });
+    } else setSelectionMenu(null);
+    if (!text) lastPickedRef.current = '';
+    if (!panelOpen || panelTab !== 'chat' || !text || text === lastPickedRef.current) return;
     lastPickedRef.current = text;
     const titre = text.length > PASSAGE_TITLE_LENGTH ? `${text.slice(0, PASSAGE_TITLE_LENGTH)}…` : text;
     window.dispatchEvent(new CustomEvent('piecemaker:chat-pick', { detail: { titre, nature: 'Passage', fichier: loaded.filePath, note: text } }));
@@ -901,16 +934,17 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         choices={choices}
         busy={choosing}
         onChoose={choose}
-        readOnly={readOnly}
+        readOnly={readOnly || acceptingAll}
+        onAcceptAll={(native.length || pending.length) ? () => void acceptAll(native) : undefined}
         hasProposals={pending.length > 0}
         reviewPanel={projectId && !loaded.external && <DocxReviewPanel key={loaded.filePath} projectId={projectId} path={loaded.filePath}
-          refreshKey={sourcesVersion} readOnly={readOnly} editOriginal={unlocked} beforeChange={flush} onChanged={() => load()} onReviewChange={setReview}
+          refreshKey={sourcesVersion} readOnly={readOnly || acceptingAll} editOriginal={unlocked} beforeChange={flush} onChanged={() => load()} onReviewChange={setReview}
           onView={(edit) => {
             const id = edit.ins_w_id ?? edit.del_w_id;
             if (id && editorRef.current?.getEditorRef()?.scrollToChangeId(Number(id))) return;
             showPassage(edit.inserted_text || edit.deleted_text);
           }} />}
-        nativeRevisions={native.length > 0 && <DocxProposalsTab readOnly={readOnly} trackedChanges={native} editorRef={editorRef} onResolve={resolveTrackedChange} />}
+        nativeRevisions={native.length > 0 && <DocxProposalsTab readOnly={readOnly || acceptingAll} trackedChanges={native} editorRef={editorRef} onResolve={(entry, action) => resolveTrackedChanges([entry], action)} />}
         resolvedHistory={review && <DocxReviewHistory annotations={review.annotations} versions={review.versions} />}
         resolvedHistoryCount={review?.annotations.filter((entry) => entry.status !== 'pending').length}
         draftQuote={commentDraft}
@@ -919,9 +953,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         focusedId={focusedCommentId}
       />
     );
+    if (panelTab === 'fiche' && currentIdentityTarget?.kind === 'add') return <IdentityTab mode="add" text={currentIdentityTarget.text} onClose={backToParties} />;
     if (panelTab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
-      ? <IdentityTab mode="open" text={currentIdentityTarget.text} consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }} onClose={closeSidePanel} />
-      : <p className="p-4 text-center text-sm text-muted-foreground">Cliquez sur un nom surligné dans le document pour afficher sa fiche.</p>;
+      ? <IdentityTab mode="open" text={currentIdentityTarget.text} consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }} onClose={backToParties} />
+      : <DocxParties projectId={projectId} />;
     if (panelTab === 'workflows') return projectId
       ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={showPassage} onDemanderIa={(prompt) => {
         if (ide) setWorkflow({ prompt: prompt + '\n\nDocument ouvert dans l’IDE : ' + JSON.stringify(loaded.filePath), sessionId: ide.sessionId });
@@ -934,6 +969,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!isSelectorTarget(event.target, '[data-anonymize-selection]')) setSelectionMenu(null);
     noteDragStartRef.current = null;
     if (isSelectorTarget(event.target, FOOTNOTE_AREA_SELECTOR)) {
       event.stopPropagation();
@@ -947,23 +983,6 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       return;
     }
     markCommentOpenGesture(event);
-  };
-
-  const handlePointerOver = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!isSelectorTarget(event.target, MARKUP_MARK_SELECTOR)) return;
-    const nextHint = revisionHintPosition(event);
-    if (nextHint) setRevisionHint(nextHint);
-  };
-
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!revisionHint || !isSelectorTarget(event.target, MARKUP_MARK_SELECTOR)) return;
-    const nextHint = revisionHintPosition(event);
-    if (nextHint) setRevisionHint(nextHint);
-  };
-
-  const handlePointerOut = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (isSelectorTarget(event.relatedTarget, MARKUP_MARK_SELECTOR)) return;
-    if (isSelectorTarget(event.target, MARKUP_MARK_SELECTOR)) setRevisionHint(null);
   };
 
   const handleCommentsSidebarOpenChange = (open: boolean) => {
@@ -996,11 +1015,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   }, [loadedPath]);
 
   const panelButtonClass = (active: boolean) => `relative rounded-md p-1.5 hover:bg-muted ${active ? 'bg-muted text-foreground' : 'text-muted-foreground'}`;
-  const revisionShortcut = commentOpenShortcutLabel();
 
   const renderPanel = () => (
     <DocxSidePanel tab={panelTab} onTab={(tab) => {
-      if (tab === 'sources') setIdentityLookup({ projectId, filePath: file.path, target: null });
+      if (tab === 'sources' || tab === 'fiche') setIdentityLookup({ projectId, filePath: file.path, target: null });
       setPanelTab(tab);
     }} counts={{ comments: commentCount }}>
       {(!ide || panelTab !== 'chat') && panelContent()}
@@ -1017,15 +1035,13 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       onPointerDownCapture={handlePointerDown}
       onMouseDownCapture={handleMouseDown}
       onClickCapture={handleClick}
-      onPointerOverCapture={handlePointerOver}
-      onPointerMoveCapture={handlePointerMove}
-      onPointerOutCapture={handlePointerOut}
       onMouseUp={(event) => {
         if (noteDragStartRef.current) selectFootnoteText(noteDragStartRef.current, { x: event.clientX, y: event.clientY });
         pickSelection(event);
         showNoteCommentButton();
       }}
       onKeyUp={pickSelection}
+      onScrollCapture={() => { if (selectionMenu) setSelectionMenu(null); }}
     >
       {readOnly && <div className="border-b border-border px-3 py-2 text-sm">
         Pièce originale en lecture seule. <button type="button" className="underline" onClick={() => setUnlocked(true)}>Modifier cette pièce originale</button>
@@ -1047,7 +1063,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
           documentName={loaded.filePath.split(/[\\/]/).pop() || file.name}
           documentNameEditable={false}
           showFileOpen={false}
-          mode={readOnly ? 'viewing' : 'editing'}
+          mode={readOnly || acceptingAll ? 'viewing' : 'editing'}
           colorMode={isDarkMode ? 'dark' : 'light'}
           i18n={fr}
           author={user?.username}
@@ -1081,15 +1097,16 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         </>,
         toolbarHost,
       )}
+      {selectionMenu && <button type="button" data-anonymize-selection className="absolute z-[90] rounded-md border bg-popover px-2 py-1 text-xs shadow-sm"
+        style={{ left: selectionMenu.left, top: selectionMenu.top }} onMouseDown={(event) => event.preventDefault()} onClick={() => {
+          setIdentityLookup({ projectId, filePath: file.path, target: { kind: 'add', text: selectionMenu.text } });
+          setSelectionMenu(null);
+          openPanel('fiche');
+        }}>Anonymiser</button>}
       {!readOnly && noteCommentAt && (
         <button type="button" onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); startNoteCommentDraft(); }} className="absolute z-[90] rounded-md border border-border bg-background px-2 py-1 text-xs shadow-sm hover:bg-muted" style={{ left: noteCommentAt.x, top: noteCommentAt.y }}>
           Commenter
         </button>
-      )}
-      {revisionHint && (
-        <div className="docx-revision-shortcut-hint" style={{ left: revisionHint.x, top: revisionHint.y }} role="tooltip">
-          {revisionShortcut}
-        </div>
       )}
     </div>
     </>
