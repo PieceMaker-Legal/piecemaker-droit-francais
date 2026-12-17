@@ -98,14 +98,13 @@ class CacheDecisions(unittest.TestCase):
             self.assertEqual(self.client.get_article(ARTICLE_ID), ARTICLE_CLOS)
         requete.assert_not_called()
 
-    def test_une_version_en_vigueur_est_relue_le_lendemain(self):
+    def test_une_version_en_vigueur_reste_en_cache_sans_expiration(self):
         articles = self.decisions.parent / "articles"
         articles.mkdir(parents=True)
         (articles / f"{ARTICLE_ID}.json").write_text(json.dumps({"at": "2020-01-01", "reponse": ARTICLE_EN_VIGUEUR}), encoding="utf-8")
-        with mock.patch.object(LegifranceClient, "_request", return_value=ARTICLE_EN_VIGUEUR) as requete:
-            self.client.get_article(ARTICLE_ID)
-            self.client.get_article(ARTICLE_ID)
-        self.assertEqual(requete.call_count, 1)
+        with mock.patch.object(LegifranceClient, "_request") as requete:
+            self.assertEqual(self.client.get_article(ARTICLE_ID), ARTICLE_EN_VIGUEUR)
+        requete.assert_not_called()
 
     def test_un_article_sans_texte_n_est_pas_garde(self):
         with mock.patch.object(LegifranceClient, "_request", return_value={"article": {"texte": ""}}) as requete:

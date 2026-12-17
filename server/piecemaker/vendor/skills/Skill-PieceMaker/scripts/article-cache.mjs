@@ -6,9 +6,9 @@ import path from 'node:path';
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const today = () => new Date().toLocaleDateString('sv-SE');
 const file = (env, homeDir, id, folder = 'articles') => path.join(env.PIECEMAKER_HOME || path.join(homeDir || os.homedir(), '.piecemaker'), folder, `${id}.json`);
-const closed = (response) => typeof response?.article?.dateFin === 'number' && response.article.dateFin < Date.now();
 
-function readEntry(env, homeDir, id, folder) {
+export function cachedLegifranceText(env, homeDir, id) {
+  const folder = /^(LEGIARTI|JORFARTI)/.test(id) ? 'articles' : 'decisions';
   if (!ID.test(id)) return null;
   try {
     const target = file(env, homeDir, id, folder);
@@ -22,13 +22,13 @@ function readEntry(env, homeDir, id, folder) {
 }
 
 export function cachedArticle(env, homeDir, id) {
-  const entry = readEntry(env, homeDir, id, 'articles');
-  const response = entry?.reponse;
-  return response && typeof response === 'object' && (closed(response) || String(entry.at ?? '').startsWith(today())) ? response : null;
+  const response = cachedLegifranceText(env, homeDir, id)?.reponse;
+  const article = response?.article;
+  return (article?.texte || article?.texteHtml) && (!article.id || article.id === id) ? response : null;
 }
 
 export function cachedDecision(env, homeDir, id) {
-  const entry = readEntry(env, homeDir, id, 'decisions');
+  const entry = cachedLegifranceText(env, homeDir, id);
   return typeof entry?.texte === 'string' && entry.texte.trim() ? entry : null;
 }
 

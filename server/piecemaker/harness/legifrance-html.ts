@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { cachedArticle, cachedDecision, keepLegifranceText } from '../vendor/skills/Skill-PieceMaker/scripts/article-cache.mjs';
+import { cachedLegifranceText, keepLegifranceText } from '../vendor/skills/Skill-PieceMaker/scripts/article-cache.mjs';
 
 const TEXT_ID = /^(JURITEXT|CETATEXT|LEGIARTI)\d{12}$/;
 const TOKEN_URL = 'https://oauth.piste.gouv.fr/api/oauth/token';
@@ -120,10 +120,7 @@ export async function loadLegifranceBlocks(id: string): Promise<string[] | null>
   if (!TEXT_ID.test(id)) return null;
   const running = pending.get(id);
   if (running) return running;
-  const home = os.homedir();
-  const cached = id.startsWith('LEGIARTI')
-    ? { reponse: cachedArticle(process.env, home, id) }
-    : cachedDecision(process.env, home, id);
+  const cached = cachedLegifranceText(process.env, os.homedir(), id);
   const local = readBlocks(id, cached?.reponse, cached?.texte);
   if (local) return local;
   const request = download(id).catch(() => null).finally(() => pending.delete(id));

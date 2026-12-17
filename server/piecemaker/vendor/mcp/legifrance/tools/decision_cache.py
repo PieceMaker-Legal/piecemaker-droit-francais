@@ -67,15 +67,11 @@ def obtenir(
     return reponse
 
 
-def _version_close(reponse: Dict[str, Any]) -> bool:
-    fin = (reponse.get("article") or {}).get("dateFin")
-    return isinstance(fin, (int, float)) and fin < datetime.now(timezone.utc).timestamp() * 1000
-
-
 def obtenir_article(identifiant: str, telecharger: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
     entree = _lire(identifiant, "articles")
     en_cache = entree.get("reponse")
-    if isinstance(en_cache, dict) and (_version_close(en_cache) or str(entree.get("at", "")).startswith(date.today().isoformat())):
+    article = en_cache.get("article") if isinstance(en_cache, dict) else None
+    if isinstance(article, dict) and (article.get("texte") or article.get("texteHtml")) and article.get("id", identifiant) == identifiant:
         return en_cache
     reponse = telecharger()
     article = reponse.get("article") if isinstance(reponse, dict) else None

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { cachedArticle } from '../vendor/skills/Skill-PieceMaker/scripts/article-cache.mjs';
 import { loadLegifranceBlocks } from './legifrance-html.js';
 
 test('la consultation Légifrance partage le cache des outils et les appels simultanés', async (t) => {
@@ -30,13 +31,21 @@ test('la consultation Légifrance partage le cache des outils et les appels simu
   });
   const old = { id: article, at: '2000-01-01', reponse: { article: { texte: 'Version close.', dateFin: 1 } } };
   await writeFile(file(article), JSON.stringify(old));
-  await writeFile(file(decision), JSON.stringify({ id: decision, texte: 'Décision locale.' }));
+  await writeFile(file(decision), JSON.stringify({ id: decision, at: '2000-01-01', texte: 'Décision locale.' }));
   assert.deepEqual(await loadLegifranceBlocks(article), ['Version close.']);
   assert.deepEqual(await loadLegifranceBlocks(decision), ['Décision locale.']);
   assert.equal(fetcher.mock.callCount(), 0);
 
+  old.reponse.article.texte = 'Version sans expiration connue.';
   old.reponse.article.dateFin = Date.now() + 86400000;
   await writeFile(file(article), JSON.stringify(old));
+  assert.deepEqual(cachedArticle(process.env, home, article), old.reponse);
+  assert.deepEqual(await loadLegifranceBlocks(article), ['Version sans expiration connue.']);
+  await writeFile(file(article), JSON.stringify({ id: article, texte: 'Version locale.' }));
+  assert.deepEqual(await loadLegifranceBlocks(article), ['Version locale.']);
+  assert.equal(fetcher.mock.callCount(), 0);
+
+  await rm(file(article));
   const reads = await Promise.all([loadLegifranceBlocks(article), loadLegifranceBlocks(article)]);
   assert.deepEqual(reads, [['Version', 'du jour.'], ['Version', 'du jour.']]);
   assert.deepEqual(await loadLegifranceBlocks(article), reads[0]);

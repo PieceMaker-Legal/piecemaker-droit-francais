@@ -27,18 +27,18 @@ Deux points de branchement distincts :
   le MCP Légifrance (Claude, Codex, Mistral) et `decision-cache.ts` dans
   l'analyse tabulaire. Il garde la réponse brute de `/consult/juri` ou de
   Judilibre `/decision`, sans expiration, jamais les erreurs ni les textes vides.
-  Une entrée sans réponse brute est retéléchargée puis remplacée. Le contrôle
-  d'historique de `consulter_decision` y est gardé pour la journée. Les
+  L’IDE peut aussi afficher une ancienne copie en texte seul. Le MCP recharge
+  les entrées sans réponse brute. Le contrôle d'historique de `consulter_decision` y est gardé pour la journée. Les
   recherches restent en direct : leur résultat peut changer.
 - **Cache des articles** `~/.piecemaker/articles/<id>.json` — même format et
   mêmes règles : réponse brute de `/consult/getArticle`, écriture atomique,
   jamais les erreurs ni les textes vides. Écrit par `decision_cache.py`
   (`consulter_article`) et par `article-cache.mjs` (`pm catala catleg`, appel
   `catleg lf article`). Un identifiant `LEGIARTI`/`JORFARTI` désigne une
-  version : son texte ne change pas, mais sa date de fin, si. Une version close
-  (`dateFin` passée) est gardée sans expiration ; une version sans fin publiée
-  ou à fin future n'est réutilisée que le jour du téléchargement. Aucune
-  réponse « en vigueur à la date X » n'est mise en cache. Les vérificateurs
+  version. Le cache conserve son texte sans expiration, même si la version
+  est en vigueur. Une date de fin publiée après le téléchargement peut donc
+  manquer dans la copie locale. Le cache ne contient aucune réponse
+  « en vigueur à la date X ». Les vérificateurs
   (citations du suivi et de `pm catala verifier`)
   passent par `consulter_article` et `consulter_decision` du MCP : ils lisent
   donc ces caches avant tout appel PISTE. `catleg check-expiry` et `catleg
