@@ -5478,6 +5478,16 @@
       "ancre": "Use the session_key in each wake for the piecebridge tools"
     },
     {
+      "id": "mcp-piecebridge--volets-ouverts",
+      "titre": "Description de l'outil volets_ouverts",
+      "quand": "Dans les profils dossier et fil, en mode natif ou compact.",
+      "de": "mcp:piecebridge",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/server.ts",
+      "guillemet": "'",
+      "ancre": "Liste les onglets et volets ouverts à côté du chat"
+    },
+    {
       "id": "mcp-piecebridge--description-de-pm-search",
       "titre": "Description de l'outil pm_search",
       "quand": "Chargée avec la liste des outils du serveur unifié, avant toute recherche d'opération.",

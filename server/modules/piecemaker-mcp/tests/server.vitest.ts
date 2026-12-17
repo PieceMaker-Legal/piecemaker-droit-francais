@@ -101,7 +101,7 @@ describe('façade MCP unifiée', () => {
       expect(names).toContain('legal.consulter_article');
       expect(names.some((name) => name.startsWith('thread.'))).toBe(false);
       expect(names.some((name) => name.startsWith('project.'))).toBe(false);
-      expect(new Set(names)).toEqual(new Set(getProfileOperations('dossier').map((operation) => operation.id)));
+      expect(new Set(names)).toEqual(new Set([...getProfileOperations('dossier').map((operation) => operation.id), 'volets_ouverts']));
 
       const byName = new Map(tools.map((tool) => [tool.name, tool]));
       expect(byName.get('features.Feature.list')?.annotations?.readOnlyHint).toBe(true);
@@ -143,12 +143,31 @@ describe('façade MCP unifiée', () => {
     }
   });
 
-  it('expose en mode compact exactement les quatre méta-outils et les deux lecteurs directs, dans les trois profils', async () => {
+  it('lit les volets du seul dossier de la session sans accepter de cible', async () => {
+    const home = newCaseRoot();
+    const caseRoot = newCaseRoot();
+    const other = newCaseRoot();
+    vi.stubEnv('PIECEMAKER_HOME', home);
+    const facade = await openFacade({ profile: 'dossier', mode: 'compact', caseRoot });
+    try {
+      fs.writeFileSync(path.join(home, 'volets-ouverts.json'), JSON.stringify({
+        [caseRoot]: { panels: ['plugin:piecemaker-tabular-review'] },
+        [other]: { panels: ['git'] },
+      }));
+      expect(await facade.call('volets_ouverts', {})).toMatchObject({ isError: false, text: expect.stringContaining('Analyse tabulaire') });
+      expect((await facade.call('volets_ouverts', { root: other })).isError).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      await facade.close();
+    }
+  });
+
+  it('expose les lecteurs directs autorisés pour chaque profil en mode compact', async () => {
     for (const profile of ['dossier', 'fil', 'coordinateur'] as const) {
       const facade = await openFacade({ profile, mode: 'compact', caseRoot: newCaseRoot() });
       try {
         const names = (await facade.tools()).map((tool) => tool.name);
-        expect(new Set(names)).toEqual(new Set(['pm_search', 'pm_describe', 'pm_read', 'pm_act', 'consulter_article', 'consulter_decision']));
+        expect(new Set(names)).toEqual(new Set(['pm_search', 'pm_describe', 'pm_read', 'pm_act', 'consulter_article', 'consulter_decision', ...(profile === 'coordinateur' ? [] : ['volets_ouverts'])]));
       } finally {
         await facade.close();
       }
@@ -156,6 +175,7 @@ describe('façade MCP unifiée', () => {
     const dossier = await openFacade({ profile: 'dossier', mode: 'compact', caseRoot: newCaseRoot() });
     try {
       const byName = new Map((await dossier.tools()).map((tool) => [tool.name, tool]));
+      expect(byName.get('volets_ouverts')?.annotations?.readOnlyHint).toBe(true);
       expect(byName.get('pm_search')?.annotations?.readOnlyHint).toBe(true);
       expect(byName.get('pm_describe')?.annotations?.readOnlyHint).toBe(true);
       expect(byName.get('pm_read')?.annotations?.readOnlyHint).toBe(true);

@@ -5,6 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 
+import { describeOpenPanels } from '../../piecemaker/vendor/mcp/piecemaker/volets-ouverts.mjs';
 import { findOperation } from './catalogue.js';
 import { describeOperations, operationAnnotations, operationDescription, operationInputSchema, searchOperations } from './discovery.js';
 import { createDispatchSession } from './dispatch.js';
@@ -166,6 +167,19 @@ export function createUnifiedServer(options: { mode?: UnifiedServerMode; context
       });
       handlers.set(reader, (args) => dispatchCall('read', operation.id, args, null));
     }
+  }
+
+  if (options.context.profile !== 'coordinateur') {
+    tools.push({
+      name: 'volets_ouverts',
+      description: 'Liste les onglets et volets ouverts à côté du chat, le document affiché et le dernier volet ou document signalé par PieceMaker.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      annotations: READ_ONLY_ANNOTATIONS,
+    });
+    handlers.set('volets_ouverts', async (args) => {
+      if (Object.keys(args).length) return refusalResult('volets_ouverts ne prend aucun paramètre.');
+      return { content: [{ type: 'text', text: describeOpenPanels(options.context.caseRoot) }] };
+    });
   }
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));

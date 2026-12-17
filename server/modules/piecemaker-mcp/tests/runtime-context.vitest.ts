@@ -277,7 +277,7 @@ describe('contexte d’exécution du runtime unifié', () => {
     const connected = await connectFacade(facade.facade);
     try {
       const byName = new Map((await connected.tools()).map(tool => [tool.name, tool]));
-      expect([...byName.keys()].sort()).toEqual(['consulter_article', 'consulter_decision', 'pm_act', 'pm_describe', 'pm_read', 'pm_search']);
+      expect([...byName.keys()].sort()).toEqual(['consulter_article', 'consulter_decision', 'pm_act', 'pm_describe', 'pm_read', 'pm_search', 'volets_ouverts']);
       expect(byName.get('pm_act')?.annotations?.readOnlyHint).not.toBe(true);
       expect(byName.get('pm_read')?.annotations?.readOnlyHint).toBe(true);
       expect(byName.get('pm_search')?.annotations?.readOnlyHint).toBe(true);

@@ -138,7 +138,7 @@ describe('lanceur piecebridge', () => {
   it('lance le serveur depuis les sources : mode compact, profil dossier par défaut, stdout réservé à MCP', { timeout: 120_000 }, async () => {
     const session = startStdioServer(launcher, [], { PIECEBRIDGE_MODE: 'compact' }, 90_000);
     await initialize(session);
-    expect((await listToolNames(session)).sort()).toEqual(['consulter_article', 'consulter_decision', 'pm_act', 'pm_describe', 'pm_read', 'pm_search']);
+    expect((await listToolNames(session)).sort()).toEqual(['consulter_article', 'consulter_decision', 'pm_act', 'pm_describe', 'pm_read', 'pm_search', 'volets_ouverts']);
     const described = JSON.parse(await callTool(session, 'pm_describe', { operations: ['legal.consulter_article'] })) as { operations: Record<string, unknown>[] };
     expect(described.operations[0]).toMatchObject({ operation: 'legal.consulter_article', disponible: true });
     expect(session.stderr()).toContain('mode compact');
@@ -195,7 +195,7 @@ describe('lanceur piecebridge', () => {
 
     const session = startStdioServer(compiledLauncher, [], { PIECEBRIDGE_MODE: 'compact' }, 60_000);
     await initialize(session);
-    expect((await listToolNames(session)).sort()).toEqual(['consulter_article', 'consulter_decision', 'pm_act', 'pm_describe', 'pm_read', 'pm_search']);
+    expect((await listToolNames(session)).sort()).toEqual(['consulter_article', 'consulter_decision', 'pm_act', 'pm_describe', 'pm_read', 'pm_search', 'volets_ouverts']);
     const search = JSON.parse(await callTool(session, 'pm_search', { query: 'article' })) as { results: { id: string }[] };
     expect(search.results.some((result) => result.id === 'legal.consulter_article')).toBe(true);
     expect(session.stderr()).toContain('mode compact');

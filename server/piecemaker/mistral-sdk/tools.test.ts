@@ -230,6 +230,7 @@ await server.connect(new StdioServerTransport());
   assert.deepEqual(names.filter(name => name.startsWith('mcp__piecebridge__')), [
     'mcp__piecebridge__consulter_article', 'mcp__piecebridge__consulter_decision',
     'mcp__piecebridge__pm_act', 'mcp__piecebridge__pm_describe', 'mcp__piecebridge__pm_read', 'mcp__piecebridge__pm_search',
+    'mcp__piecebridge__volets_ouverts',
   ]);
   assert.ok(!names.some(name => name.startsWith('mcp__legifrance__')));
   assert.equal(toolbox.tools.get('mcp__piecebridge__pm_read')?.coordination, undefined);

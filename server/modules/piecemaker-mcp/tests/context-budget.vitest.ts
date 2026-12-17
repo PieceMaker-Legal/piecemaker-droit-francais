@@ -35,6 +35,7 @@ type CapturedRequest = { tools?: MistralDefinition[]; messages: Array<{ role: st
 
 const COMPACT_SURFACE = new Set([
   'mcp__piecebridge__pm_search',
+  'mcp__piecebridge__volets_ouverts',
   'mcp__piecebridge__pm_describe',
   'mcp__piecebridge__pm_read',
   'mcp__piecebridge__pm_act',
@@ -112,7 +113,7 @@ describe('budget de contexte à la frontière du SDK Mistral', () => {
     const names = definitions.map(definition => definition.function.name);
     const piecebridge = definitions.filter(definition => definition.function.name.startsWith('mcp__piecebridge__'));
     expect(new Set(piecebridge.map(definition => definition.function.name))).toEqual(COMPACT_SURFACE);
-    expect(piecebridge).toHaveLength(6);
+    expect(piecebridge).toHaveLength(COMPACT_SURFACE.size);
     expect(names.some(name => /^mcp__(legifrance|features|artifacts|fil|orchestrateur)__/.test(name))).toBe(false);
     expect(names).toContain('Read');
 

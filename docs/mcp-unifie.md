@@ -29,7 +29,8 @@ Les profils `fil` et `coordinateur` sont vérifiés contre le service orchestrat
 `createUnifiedServer` (`server.ts`) expose deux modes, réglés au lancement (`--profile`, `--mode`, ou `PIECEBRIDGE_PROFILE` / `PIECEBRIDGE_MODE` ; défauts `dossier` / `native`).
 
 - Mode natif : chaque opération du profil devient un outil MCP, sous son identifiant du registre.
-- Mode compact : quatre méta-outils seulement, plus les deux lecteurs directs. `pm_search` recherche les opérations du profil (cinq par page, huit au maximum, curseur versionné), `pm_describe` restitue le contrat exact d'une à trois opérations, `pm_read` appelle en lecture seule, `pm_act` appelle en action. Le schéma d'entrée compact est fixé : `{ operation, args }`.
+- Dans les deux modes, les profils dossier et fil disposent de `volets_ouverts`. Cet outil sans paramètre lit les volets du dossier de la session comme `pm tab lister`.
+- Mode compact : quatre méta-outils et les deux lecteurs juridiques directs. `pm_search` recherche les opérations du profil (cinq par page, huit au maximum, curseur versionné), `pm_describe` restitue le contrat exact d'une à trois opérations, `pm_read` appelle en lecture seule, `pm_act` appelle en action. Le schéma d'entrée compact est fixé : `{ operation, args }`.
 
 `pm_read` refuse toute opération classifiée `act` ; `pm_act` refuse toute opération interdite au profil. Les paramètres de session (`dossier`, `root`, et `session_key` hors contrat du fil) ne passent jamais par les arguments du modèle.
 
