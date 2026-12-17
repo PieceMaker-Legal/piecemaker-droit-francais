@@ -139,7 +139,7 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
     await tab.findByRole('heading', { name: title });
     expect(tab.getByRole('tab', { name: 'Artefacts' }).getAttribute('aria-selected')).toBe('true');
     render(<SessionArtifacts project={project} sessionId="fil-fictif" subscribe={() => () => undefined} />);
-    const threadArtifacts = within(await screen.findByRole('group', { name: 'Artifacts de la session' }));
+    const threadArtifacts = within(await screen.findByRole('group', { name: 'Artefacts de la session' }));
     fireEvent.click(threadArtifacts.getByRole('button', { name: title }));
     const frame = await waitFor(() => {
       const preview = tab.getAllByTitle(title).find((node) => node instanceof HTMLIFrameElement);

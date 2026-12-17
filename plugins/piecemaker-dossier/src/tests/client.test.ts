@@ -274,6 +274,8 @@ describe('Dossier edit action', () => {
 });
 
 it('empile les parties dans le volet étroit et permet le clic et le dépôt', async () => {
+  const thirdParty = { ...graph.nodes[0], id: 'entity:TIERS_01', label: 'Société Gamma', data: { code: 'TIERS_01' } };
+  vi.mocked(knowledgeApi.graph).mockResolvedValue({ ...graph, nodes: [...graph.nodes, thirdParty] });
   container.style.width = '310px';
   container.dataset.ideDossier = 'parties';
   const openFileInEditor = vi.fn();
@@ -282,6 +284,11 @@ it('empile les parties dans le volet étroit et permet le clic et le dépôt', a
   const card = () => container.querySelector<HTMLElement>('.pmd-profile-card[draggable=true]')!;
   await vi.waitFor(() => expect(card()).toBeTruthy());
   expect(dom.window.getComputedStyle(container.querySelector('.pmd-party-columns')!).flexDirection).toBe('column');
+  const toggle = container.querySelector<HTMLButtonElement>('.pmd-tiers-toggle')!;
+  toggle.click();
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(dom.window.getComputedStyle(toggle).flexDirection).toBe('row');
+  expect(dom.window.getComputedStyle(toggle.querySelector('.pmd-tiers-label')!).display).toBe('block');
   card().querySelector<HTMLElement>('.pmd-card-title')!.click();
   expect(openFileInEditor).toHaveBeenCalledWith('piecemaker://identity/open/' + encodeURIComponent(graph.nodes[0].label));
   card().dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));

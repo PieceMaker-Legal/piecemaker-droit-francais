@@ -335,7 +335,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                           <PluginTabContent pluginName="piecemaker-dossier" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />}>
                         {ide && (plugins.some((item) => item.name === 'piecemaker-artifacts' && item.enabled)
                           ? <PluginTabContent pluginName="piecemaker-artifacts" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />
-                          : <p className="p-3 text-sm text-muted-foreground">Activez le module Artifacts pour afficher les artefacts du dossier.</p>)}
+                          : <p className="p-3 text-sm text-muted-foreground">Activez le module Artefacts pour afficher les artefacts du dossier.</p>)}
                       </WorkspaceFilesPanel>
                       : <Card className="piecemaker-workspace-panel" hidden={hidden} style={style}>
                         {tab === 'agent' ? <AgentPanel key={props.selectedProject!.fullPath} projectId={props.selectedProject!.projectId} projectPath={props.selectedProject!.fullPath} panelActions={panelActions} onShowSettings={props.onShowSettings} /> : <>

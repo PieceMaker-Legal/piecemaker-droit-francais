@@ -25,7 +25,7 @@ vi.mock('@/modules/plugins', () => ({
   usePlugins: () => ({ plugins: [
     { name: 'example', displayName: 'Exemple', enabled: true },
     { name: 'other', displayName: 'Autre', enabled: true },
-    { name: 'piecemaker-artifacts', displayName: 'Artifacts', enabled: true },
+    { name: 'piecemaker-artifacts', displayName: 'Artefacts', enabled: true },
     { name: 'piecemaker-dossier', displayName: 'Dossier', enabled: true },
   ] }),
   PluginTabContent: ({ pluginName }: { pluginName: string }) => {

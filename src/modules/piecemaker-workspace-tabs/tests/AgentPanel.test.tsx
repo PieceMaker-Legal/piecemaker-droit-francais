@@ -536,7 +536,7 @@ it('ouvre le document Word à gauche et la session de publication à droite depu
   const workspace = screen.getByRole('dialog', { name: 'Rapport fictif' });
   await within(workspace).findByText('Éditeur Word de Artifacts/rapport-fictif.docx');
   await within(within(workspace).getByRole('complementary', { name: 'Session de création' })).findByText('Session fil-createur');
-  fireEvent.click(within(workspace).getByRole('button', { name: 'Fermer l’artifact' }));
+  fireEvent.click(within(workspace).getByRole('button', { name: 'Fermer l’artefact' }));
   expect(screen.queryByRole('dialog', { name: 'Rapport fictif' })).toBeNull();
 });
 

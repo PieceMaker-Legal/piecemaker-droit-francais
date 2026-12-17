@@ -217,6 +217,7 @@
 }
 
 .piecemaker-workspace-panel-header .piecemaker-files-tab button[role='tab'] {
+  display: block;
   min-width: 0;
   padding: 0 4px 0 10px;
   overflow: hidden;
@@ -465,7 +466,7 @@
   padding: 0;
 }
 
-.piecemaker-files-panel[data-ide-files='true'] {
+.piecemaker-files-panel[data-ide-files='true']:not([hidden]) {
   display: grid;
   grid-template-columns: min(42%, clamp(190px, 26%, 270px)) minmax(0, 1fr);
   grid-template-rows: 42px minmax(0, 1fr);
@@ -554,7 +555,7 @@
   display: none;
 }
 
-.piecemaker-workspace-primary:has(> .piecemaker-ide-tools) {
+.piecemaker-workspace-primary:not([hidden]):has(> .piecemaker-ide-tools) {
   display: flex;
   flex-direction: column;
   border-left: 1px solid hsl(var(--border));
@@ -577,15 +578,13 @@
   display: flex;
   align-items: center;
   min-height: 42px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 
 .piecemaker-ide-chat-header {
   padding: 0 14px;
-  font-size: 12px;
-  font-weight: 500;
   border-bottom: 1px solid hsl(var(--border));
 }
 
@@ -621,7 +620,26 @@
 [data-ide='false'] > .piecemaker-workspace-primary:has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
   padding-right: 76px;
 }
-.piecemaker-ide-tools:has([data-tab='chat']) [role='tablist'] { margin-right: 68px; }
+[data-ide='mobile'] .piecemaker-ide-tools:empty + .piecemaker-ide-chat-header {
+  display: none;
+}
+
+[data-ide='mobile'] > .piecemaker-workspace-primary:has(> .piecemaker-ide-tools:empty):has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
+  padding-right: 46px;
+}
+
+.piecemaker-ide-tools:has(~ .pm-main-chat-buttons:not(:empty)) [data-docx-side-panel] > [role='tablist'] {
+  padding-right: 68px;
+}
+
+.piecemaker-ide-tools:has(~ .pm-main-chat-buttons > :only-child) [data-docx-side-panel] > [role='tablist'] {
+  padding-right: 40px;
+}
+
+.piecemaker-ide-tools [data-docx-side-panel] > [role='tablist'] > button {
+  padding-inline: 3px;
+}
+
 [data-ide-files='true'] .piecemaker-workspace-panel-header :is(span, strong, button),
 [data-ide-files='true'] .piecemaker-workspace-panel-header .piecemaker-files-tab button[role='tab'],
 .piecemaker-ide-chat-header,

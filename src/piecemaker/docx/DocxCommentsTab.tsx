@@ -81,7 +81,7 @@ function Reply({ parent, onReply, readOnly }: { parent: Comment; onReply: (paren
         placeholder="Répondre…"
         aria-label="Répondre au commentaire"
         disabled={readOnly}
-        className="min-h-[32px] flex-1 resize-y rounded-md border border-border bg-background px-2 py-1 text-sm"
+        className="min-h-[32px] min-w-0 flex-1 resize-y rounded-md border border-border bg-background px-2 py-1 text-sm"
       />
       <button type="button" onClick={send} disabled={readOnly || !text.trim()} className="rounded-md bg-primary px-2 text-xs text-primary-foreground disabled:opacity-50">Envoyer</button>
     </div>

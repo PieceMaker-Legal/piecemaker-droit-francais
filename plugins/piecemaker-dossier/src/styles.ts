@@ -503,6 +503,6 @@ button.pmd-fact-pill:hover{filter:brightness(.95)}
 [data-ide-dossier="parties"] .pmd-general{height:auto;min-height:100%}
 [data-ide-dossier="parties"] .pmd-party-layout,[data-ide-dossier="parties"] .pmd-party-columns{display:flex;flex-direction:column;gap:12px;overflow:visible}
 [data-ide-dossier="parties"] .pmd-tiers-column{position:static;width:100%;max-height:none;box-shadow:none}
-[data-ide-dossier="parties"] .pmd-tiers-toggle{height:auto;flex-direction:row}
-[data-ide-dossier="parties"] .pmd-tiers-label{display:block}
+[data-ide-dossier="parties"] .pmd-tiers-column .pmd-tiers-toggle{height:auto;flex-direction:row}
+[data-ide-dossier="parties"] .pmd-tiers-column .pmd-tiers-label{display:block}
 `;

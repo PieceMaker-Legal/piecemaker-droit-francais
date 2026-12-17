@@ -1,6 +1,6 @@
 {
   "name": "piecemaker-artifacts",
-  "displayName": "Artifacts",
+  "displayName": "Artefacts",
   "version": "0.3.0",
   "description": "Pages publiées par l'assistant pour le dossier : galerie, versions, affichage isolé, base partagée et commentaires.",
   "icon": "icon.svg",

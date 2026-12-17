@@ -70,12 +70,13 @@
 :is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown code {
   padding: 0 3px;
   border-radius: 3px;
-  background-color: var(--doc-bg-hover);
+  background-color: var(--doc-bg-hover, hsl(var(--muted)));
   font-size: 12px;
 }
 
 :is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown a {
-  color: var(--doc-primary);
+  color: var(--doc-primary, hsl(var(--primary)));
+  overflow-wrap: anywhere;
   text-decoration: underline;
 }
 

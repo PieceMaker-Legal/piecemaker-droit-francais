@@ -48,7 +48,7 @@ export function mount(container: HTMLElement, api: Host) {
   style.textContent = STYLES;
   const root = document.createElement('section');
   root.className = 'pma piecemaker-ui';
-  root.setAttribute('aria-label', 'Artifacts du dossier');
+  root.setAttribute('aria-label', 'Artefacts du dossier');
   container.replaceChildren(style, root);
 
   let context = api.context;
@@ -187,10 +187,10 @@ export function mount(container: HTMLElement, api: Host) {
       ? templatesHtml()
       : !project() ? '<p class="pma-empty">Ouvrez un dossier.</p>'
       : shown.length ? `<div class="pma-grid">${cards}</div>`
-      : `<p class="pma-empty">${filter === 'pinned' ? 'Aucun artifact épinglé.' : 'Aucun artifact. Demandez à l’assistant une page, un tableau de bord, un suivi ou une présentation : il la publie ici.'}</p>`;
+      : `<p class="pma-empty">${filter === 'pinned' ? 'Aucun artefact épinglé.' : 'Aucun artefact. Demandez à l’assistant une page, un tableau de bord, un suivi ou une présentation : il la publie ici.'}</p>`;
     return `
       <header class="pma-bar">
-        <h2>Artifacts</h2>
+        <h2>Artefacts</h2>
         <div class="pma-tabs" role="tablist">
           <button role="tab" aria-selected="${filter === 'all'}" data-filter="all">Artefacts</button>
           <button role="tab" aria-selected="${filter === 'pinned'}" data-filter="pinned">Épinglés</button>

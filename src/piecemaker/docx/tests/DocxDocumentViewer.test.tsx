@@ -745,7 +745,7 @@ test('opens the complete Word viewer beside the source session and flushes an ed
 
   fireEvent.pointerDown(editor);
   fireEvent.click(editor);
-  await act(async () => { fireEvent.click(viewer.getByRole('button', { name: 'Fermer l’artifact' })); });
+  await act(async () => { fireEvent.click(viewer.getByRole('button', { name: 'Fermer l’artefact' })); });
   const writes = vi.mocked(authenticatedFetch).mock.calls.filter(([, options]) => options?.method === 'PUT');
   assert.equal(writes.length, 1);
   assert.equal(new URL(writes[0][0], 'http://localhost').searchParams.get('path'), path);
