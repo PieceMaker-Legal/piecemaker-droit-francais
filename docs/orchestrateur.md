@@ -21,7 +21,7 @@ L'interface est intégrée directement aux composants CloudCLI (choix explicite 
 | `server/piecemaker/vendor/mcp/orchestrateur/client.mjs` | Client commun : appelle `POST /api/piecemaker/local/orchestrateur/call` sur la boucle locale (découverte du port comme `vendor/installer/lib/conversion-client.mjs`). |
 | `server/piecemaker/mcp-declaration.ts` | Déclare `fil` dans le projet et retire les anciennes déclarations partagées d’`orchestrateur`. |
 | `server/piecemaker/orchestrator-runtime.ts` | Enregistre les messages du compositeur et sert les pages d’historique du chat depuis l’état du dossier. |
-| `src/modules/sidebar/SidebarCentralAgentButton.tsx` | Bouton « PieceMaker Agent central » en tête de la liste des dossiers (`SidebarProjectList`, qui retire de la liste le dossier propre de l'agent central) : `POST /central/session` puis sélection de la session. |
+| `src/piecemaker/sidebar-anonymization/SidebarShortcuts.tsx` | Les boutons IDE et PieceMaker Agent central restent au-dessus des onglets. Le second ouvre la session renvoyée par `POST /central/session`. `SidebarProjectList` exclut le dossier de cet agent. |
 | `src/modules/piecemaker-workspace-tabs/agent/useCentralAgent.ts` | `GET /central` une fois par page : chemin, projet et session de l'agent central. |
 | `src/modules/sidebar/SidebarAgentButton.tsx` | Bouton natif « PieceMaker Agent » au-dessus de « Nouvelle session » : `POST /session` puis sélection de la session comme un clic du panneau. |
 | `src/modules/sidebar/SidebarTabularReviewButton.tsx` | Bouton natif « Analyse Tabulaire » sous « Nouvelle session » (dossiers protégés, remplace l'injection DOM du plugin). |

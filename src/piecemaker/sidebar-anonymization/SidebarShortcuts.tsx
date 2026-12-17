@@ -1,26 +1,23 @@
 import { Columns3 } from 'lucide-react';
 import { useState } from 'react';
-import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 
-import { agentApi, requestWorkspacePanel } from '@/modules/piecemaker-workspace-tabs';
-import type { SessionWithProvider } from '@/shared/types';
+import { agentApi, requestWorkspacePanel, useCentralAgent } from '@/modules/piecemaker-workspace-tabs';
 
-type SidebarCentralAgentButtonProps = {
-  onSessionSelect: (session: SessionWithProvider, projectId: string) => void;
-  t: TFunction;
-};
-
-/** Rendered by SidebarProjectList above every folder: opens the central agent, which coordinates threads across the folders the user chose. */
-export default function SidebarCentralAgentButton({ onSessionSelect, t }: SidebarCentralAgentButtonProps) {
+export function SidebarShortcuts() {
+  const { t } = useTranslation('sidebar');
+  const central = useCentralAgent();
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+
+  if (!central) return null;
 
   const open = async () => {
     setOpening(true);
     setError(null);
     try {
-      const { sessionId, provider, projectId } = await agentApi.openCentral();
-      onSessionSelect({ id: sessionId, summary: t('sessions.centralAgent'), __projectId: projectId ?? undefined, __provider: provider ?? 'claude' }, projectId ?? '');
+      const { sessionId } = await agentApi.openCentral();
+      window.dispatchEvent(new CustomEvent('piecemaker:central-session', { detail: sessionId }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -29,10 +26,10 @@ export default function SidebarCentralAgentButton({ onSessionSelect, t }: Sideba
   };
 
   return (
-    <div className="px-3 pb-2 pt-1 md:px-0">
+    <div className="mt-2.5">
       <button
         type="button"
-        className="mb-2 flex h-8 w-full items-center gap-2 rounded-md bg-muted px-3 text-xs font-medium transition-colors hover:bg-accent"
+        className="mb-2 flex h-8 w-full items-center gap-2 rounded-md bg-black px-3 text-xs font-medium text-white transition-colors hover:bg-black/90"
         title="Integrated Draft Environment"
         onClick={() => requestWorkspacePanel('ide')}
       >

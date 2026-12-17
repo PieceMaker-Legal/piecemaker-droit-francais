@@ -8,6 +8,12 @@ let handled = false;
 /** PieceMaker s'ouvre sur l'agent central : une fois par chargement, quand l'adresse ne vise ni session ni dossier. */
 export function useOpenCentralAtStartup(navigate: NavigateFunction, ready: boolean, idle: boolean) {
   useEffect(() => {
+    const open = (event: Event) => navigate(`/session/${encodeURIComponent((event as CustomEvent<string>).detail)}`);
+    window.addEventListener('piecemaker:central-session', open);
+    return () => window.removeEventListener('piecemaker:central-session', open);
+  }, [navigate]);
+
+  useEffect(() => {
     if (handled || !ready) return;
     handled = true;
     if (!idle) return;

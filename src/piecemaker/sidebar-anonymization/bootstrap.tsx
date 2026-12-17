@@ -1,6 +1,8 @@
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
 import type { Project } from '@/shared/types';
+import { SidebarShortcuts } from '@/piecemaker/sidebar-anonymization/SidebarShortcuts';
 import { AnonymizationLauncher } from '@/piecemaker/sidebar-anonymization/AnonymizationLauncher';
 import { PseudonymizationSystem } from '@/modules/pseudonymization';
 
@@ -32,6 +34,7 @@ function projectContent(project: Project): HTMLElement | null {
 function renderIntoSidebar(): void {
   const buttonSlots: HTMLElement[] = [];
   const systemSlots: HTMLElement[] = [];
+  const shortcuts: HTMLElement[] = [];
   document.querySelectorAll<HTMLElement>(SIDEBAR_SELECTOR).forEach((sidebar) => {
     sidebar.querySelectorAll<HTMLElement>('button').forEach((button) => {
       if (!button.querySelector('.lucide-refresh-cw')) return;
@@ -54,6 +57,15 @@ function renderIntoSidebar(): void {
         row.prepend(systemSlot);
       }
       systemSlots.push(systemSlot);
+      const header = row.parentElement;
+      if (!header || header.parentElement !== sidebar.firstElementChild) return;
+      let shortcutSlot = header.querySelector<HTMLElement>(':scope > [data-piecemaker-shortcuts]');
+      if (!shortcutSlot) {
+        shortcutSlot = document.createElement('div');
+        shortcutSlot.dataset.piecemakerShortcuts = '';
+        row.after(shortcutSlot);
+      }
+      shortcuts.push(shortcutSlot);
     });
   });
 
@@ -71,7 +83,11 @@ function renderIntoSidebar(): void {
     progressSlots.set(project.fullPath, slot);
   }
 
-  root.render(<><PseudonymizationSystem buttonSlots={systemSlots} /><AnonymizationLauncher buttonSlots={buttonSlots} progressSlots={progressSlots} onProjectsChange={updateProjects} /></>);
+  root.render(<>
+    {shortcuts.map((slot, index) => createPortal(<SidebarShortcuts />, slot, String(index)))}
+    <PseudonymizationSystem buttonSlots={systemSlots} />
+    <AnonymizationLauncher buttonSlots={buttonSlots} progressSlots={progressSlots} onProjectsChange={updateProjects} />
+  </>);
 }
 
 function scheduleRender(): void {
@@ -84,13 +100,13 @@ observer.observe(document.body, { childList: true, subtree: true });
 
 scheduleRender();
 
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {
-    observer.disconnect();
-    window.cancelAnimationFrame(frame);
-    root.unmount();
-    host.remove();
-    document.querySelectorAll('[data-piecemaker-anonymization-slot], [data-piecemaker-project-progress], [data-piecemaker-pseudonymization-slot]').forEach((element) => element.remove());
-    document.querySelectorAll('[data-piecemaker-project-path]').forEach((element) => element.removeAttribute('data-piecemaker-project-path'));
-  });
+export function stopSidebar() {
+  observer.disconnect();
+  window.cancelAnimationFrame(frame);
+  root.unmount();
+  host.remove();
+  document.querySelectorAll('[data-piecemaker-shortcuts], [data-piecemaker-anonymization-slot], [data-piecemaker-project-progress], [data-piecemaker-pseudonymization-slot]').forEach((element) => element.remove());
+  document.querySelectorAll('[data-piecemaker-project-path]').forEach((element) => element.removeAttribute('data-piecemaker-project-path'));
 }
+
+if (import.meta.hot) import.meta.hot.dispose(stopSidebar);

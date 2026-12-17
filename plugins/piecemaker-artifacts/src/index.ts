@@ -20,7 +20,21 @@ const TAB = 'plugin:piecemaker-artifacts';
 const SHOW_EVENT = 'piecemaker:artifacts-show';
 const SHOW_KEY = '__piecemakerArtifactsShow';
 const POLL_MS = 3000;
-const ICONS: Record<string, string> = { chart: '📊', dashboard: '📊', calendar: '📅', document: '📄', page: '🗒️', slides: '🖥️', checklist: '✅', tracker: '✅', map: '🗺️', table: '▦', code: '⌨️', timeline: '⏱️' };
+const ICONS: Record<string, string> = { chart: 'chart', dashboard: 'chart', calendar: 'calendar', document: 'file', page: 'file', slides: 'presentation', checklist: 'check', tracker: 'check', map: 'map', table: 'table', code: 'code', timeline: 'clock' };
+const ICON_PATHS: Record<string, string> = {
+  chart: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  presentation: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8M12 17l-4-4m4 4 4-4"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15m6-12v15"/>',
+  table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18m6-18v18"/>',
+  code: '<path d="m8 17-5-5 5-5m8 10 5-5-5-5m-2-3-4 16"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  pin: '<path d="m16 3 5 5-4 1-3 3-1 5-2 2-1-6-6-6 2-2 5 1 3-3z"/><path d="m2 22 7-7"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+};
+const icon = (name: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] ?? ICON_PATHS.file}</svg>`;
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const date = (value: string) => {
   const parsed = new Date(value);
@@ -136,7 +150,7 @@ export function mount(container: HTMLElement, api: Host) {
     const status = templateStatus;
     const cards = templates.map((template) => `
       <article class="pma-card" data-template="${escape(template.name)}" tabindex="0" title="Copier le lien du template pour le donner à l’assistant">
-        <div class="pma-card-icon" aria-hidden="true">${ICONS[template.icon ?? ''] ?? '◫'}</div>
+        <div class="pma-card-icon">${icon(ICONS[template.icon ?? ''] ?? 'file')}</div>
         <div class="pma-card-body">
           <h3>${escape(template.title)}</h3>
           ${template.description ? `<p>${escape(template.description)}</p>` : ''}
@@ -161,13 +175,13 @@ export function mount(container: HTMLElement, api: Host) {
     const shown = filter === 'pinned' ? items.filter((item) => item.pinned) : items;
     const cards = shown.map((item) => `
       <article class="pma-card" data-open="${escape(item.id)}" tabindex="0">
-        <div class="pma-card-icon" aria-hidden="true">${ICONS[item.icon ?? ''] ?? '◫'}</div>
+        <div class="pma-card-icon">${icon(ICONS[item.icon ?? ''] ?? 'file')}</div>
         <div class="pma-card-body">
           <h3>${escape(item.title)}</h3>
           ${item.description ? `<p>${escape(item.description)}</p>` : ''}
           <span class="pma-muted">v${item.version} · ${escape(date(item.updated_at))}${item.type ? ` · ${escape(item.type.replace('piecemaker://template/', ''))}` : ''}</span>
         </div>
-        <button class="pma-pin${item.pinned ? ' on' : ''}" data-pin="${escape(item.id)}" title="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-pressed="${item.pinned}">📌</button>
+        <button class="pma-pin" data-pin="${escape(item.id)}" title="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-label="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-pressed="${item.pinned}">${icon('pin')}</button>
       </article>`).join('');
     const body = filter === 'templates'
       ? templatesHtml()
@@ -211,10 +225,10 @@ export function mount(container: HTMLElement, api: Host) {
     const open = threads.filter((thread) => !thread.resolved).length;
     return `
       <header class="pma-bar">
-        <button class="pma-back" data-back aria-label="Retour à la galerie">←</button>
+        <button class="pma-back" data-back aria-label="Retour à la galerie">${icon('back')}</button>
         <h2 title="${escape(detail.url)}">${escape(detail.title)}</h2>
         <select data-version aria-label="Version">${options}</select>
-        <button class="pma-pin${detail.pinned ? ' on' : ''}" data-pin="${escape(detail.id)}" aria-pressed="${detail.pinned}" title="${detail.pinned ? 'Désépingler' : 'Épingler'}">📌</button>
+        <button class="pma-pin" data-pin="${escape(detail.id)}" aria-pressed="${detail.pinned}" aria-label="${detail.pinned ? 'Désépingler' : 'Épingler'}" title="${detail.pinned ? 'Désépingler' : 'Épingler'}">${icon('pin')}</button>
         <button data-comments aria-pressed="${commentsOpen}">Commentaires${open ? ` (${open})` : ''}</button>
         <button data-copy title="Copier le lien">Lien</button>
         <button class="pma-danger" data-delete>${confirmDelete ? 'Confirmer la suppression' : 'Supprimer'}</button>
