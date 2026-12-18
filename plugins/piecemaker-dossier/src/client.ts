@@ -503,7 +503,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       }
       closeOpenMenus();
       const tab = target.closest<HTMLElement>('[data-tab]');
-      if (tab?.dataset.tab) {
+      if (tab?.dataset.tab && root.contains(tab)) {
         active = tab.dataset.tab as Tab;
         paintTabs();
         paintContent();
@@ -663,7 +663,8 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       const editNode = target.closest<HTMLElement>('[data-edit-node]');
       if (editNode) {
         const node = data?.graph.nodes.find((entry) => entry.id === editNode.dataset.editNode);
-        if (node) api.openFileInEditor(`piecemaker://identity/open/${encodeURIComponent(node.label)}`);
+        if (node && data && ideView === 'parties') nodeEditor(root, data, node, save);
+        else if (node) api.openFileInEditor(`piecemaker://identity/open/${encodeURIComponent(node.label)}`);
         return;
       }
       const deleteTrigger = target.closest<HTMLElement>('[data-delete-node]');

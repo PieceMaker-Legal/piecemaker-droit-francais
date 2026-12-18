@@ -551,7 +551,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       const relation = relations[index];
       operations.push({ op: 'unlink', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation } });
     }
-    for (const [index, relation] of relations.entries()) if (relation.relation !== 'mentions' && !removals.has(index)) operations.push({ op: 'link', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation, data: relation.data } });
+    for (const { index, relation } of profileLinks) if (!removals.has(index)) operations.push({ op: 'link', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation, data: relation.data } });
     const target = textValue(form.get('target'));
     const selectedRelation = textValue(form.get('relation')).trim();
     const customRelation = textValue(form.get('customRelation')).trim();
@@ -575,8 +575,14 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       }
     }
     if (syncCode) operations.push({ op: 'syncPartyCode', nodeId, customCode });
-    await save(operations);
-    layer.remove();
+    try {
+      await save(operations);
+      layer.remove();
+    } catch (error) {
+      const errorSlot = layer.querySelector<HTMLElement>('[data-delete-error]')!;
+      errorSlot.textContent = error instanceof Error ? error.message : 'Enregistrement impossible.';
+      errorSlot.hidden = false;
+    }
   });
 }
 

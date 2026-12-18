@@ -499,6 +499,10 @@ button.pmd-fact-pill:hover{filter:brightness(.95)}
 .pmd-tree-row{grid-template-columns:minmax(120px,1fr) minmax(120px,2fr) minmax(100px,1fr) 24px 24px 24px}
 @media(max-width:600px){.pmd-tree-labels{display:none}.pmd-tree-row{grid-template-columns:minmax(90px,1fr) minmax(80px,1fr) 24px 24px 24px}.pmd-tree-row [data-tree-type]{grid-column:1/3;grid-row:2}}
 [data-ide-dossier="parties"] .pmd-content{padding:10px}
+[data-ide-dossier="parties"] .pmd-modal{padding:6px}
+[data-ide-dossier="parties"] .pmd-dialog{padding:10px;max-height:100%}
+[data-ide-dossier="parties"] .pmd-party-picker-options{grid-template-columns:1fr}
+[data-ide-dossier="parties"] :is(.pmd-profile-section-heading,.pmd-form-actions){flex-wrap:wrap}
 [data-ide-dossier="parties"] .pmd-profile-card{cursor:grab;overflow-wrap:anywhere}
 [data-ide-dossier="parties"] .pmd-general{height:auto;min-height:100%}
 [data-ide-dossier="parties"] .pmd-party-layout,[data-ide-dossier="parties"] .pmd-party-columns{display:flex;flex-direction:column;gap:12px;overflow:visible}

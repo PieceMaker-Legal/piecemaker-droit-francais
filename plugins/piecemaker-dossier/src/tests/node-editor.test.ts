@@ -28,6 +28,17 @@ beforeEach(() => {
 afterEach(() => { dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('entity editor', () => {
+  it('keeps the form open after a failed save and allows retrying', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('Base indisponible')).mockResolvedValue(undefined);
+    nodeEditor(root, { graph: graph() }, company, save);
+    fill('label', 'Société Gamma');
+    submit();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')!.textContent).toBe('Base indisponible'));
+    expect(input('label').value).toBe('Société Gamma');
+    submit();
+    await vi.waitFor(() => expect(root.querySelector('[data-node-form]')).toBeNull());
+  });
+
   it.each(['person', 'company'] as const)('excludes an existing %s and all its variants only in this case', async (kind) => {
     const save = vi.fn().mockResolvedValue(undefined);
     const terms = vi.spyOn(knowledgeApi, 'institutionalTerms');
