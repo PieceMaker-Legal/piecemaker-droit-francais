@@ -29,6 +29,7 @@ import '@/modules/piecemaker-workspace-tabs/workspacePanels.css';
 const SecondChat = lazy(() => import('@/modules/piecemaker-workspace-tabs/SecondChat'));
 
 type WorkspaceProps = {
+  newSessionTrigger?: number;
   activeTab: AppTab;
   setActiveTab: Dispatch<SetStateAction<AppTab>>;
   selectedProject: Project | null;
@@ -195,7 +196,20 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       if (props.activeTab === tab) props.setActiveTab(mainTab);
     }, [mainTab, props, filesHost, viewerOpen]);
 
-    useAutoPanel(props.selectedSession?.id ?? null, props.selectedProject?.fullPath ?? null, open, close, ide);
+    const exitIde = useCallback(() => {
+      if (!ide) return;
+      if (viewerOpen) setExpanded(null);
+      else close('files');
+    }, [ide, viewerOpen, close]);
+
+    const previousTrigger = useRef(props.newSessionTrigger);
+    useEffect(() => {
+      if (previousTrigger.current !== props.newSessionTrigger) exitIde();
+      previousTrigger.current = props.newSessionTrigger;
+    }, [props.newSessionTrigger, exitIde]);
+
+    useAutoPanel(props.selectedSession?.id ?? null, props.selectedProject?.fullPath ?? null,
+      (tab) => ide && tab === 'chat' ? exitIde() : open(tab), close, ide);
 
     const { onPanelsChange } = props;
     const panelsOpen = enabledPanels.length > 0 || viewerOpen;
@@ -283,7 +297,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       <WorkspaceViewerContext.Provider value={filesHost ? { ide: ideViewer, showDocument: filesHost.showDocument, target: filesHost.viewer, tabsTarget: filesHost.tabs, register: registerViewer, closeRef: closeViewerRef, expanded: expandedTab === 'files', toggleExpand: toggleFilesExpand }
         : { target: viewerTarget, tabsTarget: null, register: registerViewer, closeRef: closeViewerRef, expanded: expandedTab === 'viewer', toggleExpand: toggleViewerExpand }}>
       <WorkspacePanelsContext.Provider value={enabledPanels}>
-      <CloseWorkspacePanelContext.Provider value={close}>
+      <CloseWorkspacePanelContext.Provider value={ide ? null : close}>
       <AgentSessionContext.Provider value={isAgentSession}>
       <SubagentContext.Provider value={ide ? null : subagent.api}>
         <div ref={containerRef} onClickCapture={capture} className="piecemaker-workspace-panels" data-ide={ide && props.isMobile ? 'mobile' : ide}>

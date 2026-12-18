@@ -134,7 +134,7 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
         {!ide && !documentOpen && <span className="truncate text-sm font-medium">{label}</span>}
         {!ide && fileTools}
         {!ide && <button type="button" aria-label={`${expanded ? 'Réduire' : 'Agrandir'} ${label}`} onClick={onToggleExpand}>{expanded ? <Minimize2 /> : <Maximize2 />}</button>}
-        <button type="button" aria-label={`Fermer ${label}`} onClick={onClose}><X /></button>
+        {!ide && <button type="button" aria-label={`Fermer ${label}`} onClick={onClose}><X /></button>}
       </header>
       <div className="piecemaker-files-body" data-document-open={hasContent}>
         <div ref={treeRef} className="piecemaker-files-tree" data-tools-visible={toolsVisible} hidden={!showTree} onClickCapture={(event) => {

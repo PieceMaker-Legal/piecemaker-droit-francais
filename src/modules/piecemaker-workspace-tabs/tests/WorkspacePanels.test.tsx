@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 
 import { requestWorkspacePanel, withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
+import { useCloseWorkspacePanel } from '@/modules/piecemaker-workspace-tabs/context/WorkspacePanelsContext';
 import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspaceViewerContext';
 import type { AppTab, Project, ServerEvent } from '@/shared/types';
 
@@ -48,7 +49,17 @@ vi.mock('@/modules/file-tree', () => ({ FileTree: () => <div>Fichiers du dossier
 vi.mock('@/modules/git-panel', () => ({ GitPanel: () => <div>Git</div> }));
 vi.mock('@/modules/browser-use', () => ({ useBrowserUseEnabled: () => true, BrowserUsePanel: () => <div>Navigateur</div> }));
 
+function FileControls() {
+  const close = useCloseWorkspacePanel();
+  const viewer = useContext(WorkspaceViewerContext);
+  return <>
+    <button onClick={() => close?.('files')}>Fermer les fichiers</button>
+    <button onClick={() => viewer?.register(false)}>Fermer le document</button>
+  </>;
+}
+
 const Workspace = withWorkspacePanels((props) => <div>
+  <FileControls />
   <div data-testid="main">{props.activeTab}</div>
   <a href="https://example.org/page">Lien externe</a>
   <a href="https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000000000001/">Lien officiel</a>
@@ -64,11 +75,11 @@ vi.mock('@/modules/piecemaker-workspace-tabs/SecondChat', () => ({
   default: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Fermer le second chat</button>,
 }));
 
-function Harness({ session = false }: { session?: boolean }) {
+function Harness({ session = false, newSessionTrigger = 0 }: { session?: boolean; newSessionTrigger?: number }) {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
   const project = { projectId: 'example', path: '/tmp/example', fullPath: '/tmp/example' } as Project;
   const props: ComponentProps<typeof Workspace> = {
-    activeTab, setActiveTab, selectedProject: project, selectedSession: session ? { id: 'existing' } as ComponentProps<typeof Workspace>['selectedSession'] : null, isMobile: false,
+    newSessionTrigger, activeTab, setActiveTab, selectedProject: project, selectedSession: session ? { id: 'existing' } as ComponentProps<typeof Workspace>['selectedSession'] : null, isMobile: false,
     isLoading: false, onShowSettings: vi.fn(), onProjectSelect: vi.fn(), onProjectsRefresh: vi.fn(),
   };
   return <Workspace {...props} />;
@@ -184,7 +195,7 @@ it('permet de redimensionner le dock au clavier', () => {
 });
 
 it('ouvre les fichiers et les artefacts à côté de la session puis rétablit les volets précédents', () => {
-  render(<Harness />);
+  const { rerender } = render(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'shell' }));
   fireEvent.click(screen.getByRole('button', { name: 'plugin:example' }));
   const main = screen.getByTestId('main');
@@ -221,7 +232,14 @@ it('ouvre les fichiers et les artefacts à côté de la session puis rétablit l
   expect(gallery.closest('[hidden]')).toBeNull();
   act(() => openInEditor('/tmp/example/notes.md'));
   expect(gallery.closest('[hidden]')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Fermer IDE' }));
+  expect(screen.queryByLabelText('Fermer IDE')).toBeNull();
+  fireEvent.click(screen.getByText('Fermer les fichiers'));
+  expect(main.closest('[data-ide="true"]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Fermer le document' }));
+  expect(gallery.closest('[hidden]')).toBeNull();
+  expect(main.closest('[data-ide="true"]')).toBeTruthy();
+  rerender(<Harness newSessionTrigger={1} />);
+  expect(main.closest('[data-ide="true"]')).toBeNull();
   expect(screen.getByTestId('main')).toBe(main);
   expect(screen.getByLabelText('Contenu example').closest('[hidden]')).toBeNull();
   expect(screen.queryByText('Fichiers du dossier')).toBeNull();
@@ -256,7 +274,7 @@ it('bloque les ouvertures automatiques de l’agent uniquement dans l’IDE', ()
     expect(screen.queryByLabelText('Contenu other')).toBeNull();
     expect(screen.queryByLabelText('Contenu piecemaker-dossier')).toBeNull();
     expect(opened).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByLabelText('Fermer IDE'));
+    act(() => requestWorkspacePanel('chat'));
     act(() => requestWorkspacePanel('plugin:other'));
     expect(screen.getByLabelText('Contenu other')).toBeTruthy();
   } finally {

@@ -25,6 +25,7 @@ it.each([
     fireEvent.click(screen.getByRole('button', { name: 'sessions.piecemakerAgent' }));
     await act(async () => undefined);
     expect(mocks.openSession).toHaveBeenCalledWith('/dossiers/Dupont');
+    expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('chat');
     expect(onSessionSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-1', __provider: 'codex', __projectId: 'dupont' }), 'dupont');
   },
 );

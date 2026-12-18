@@ -29,6 +29,7 @@ export default function SidebarAgentButton({ project, sessions, onSessionSelect,
         __projectId: project.projectId,
         __provider: provider ?? existing?.__provider ?? 'claude',
       }, project.projectId);
+      requestWorkspacePanel('chat');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
