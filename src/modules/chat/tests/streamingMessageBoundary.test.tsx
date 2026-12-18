@@ -4,10 +4,9 @@ import { act, renderHook } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, it, vi } from 'vitest';
 
-import type { RunReplayPosition, WatchedRunSource } from '@/shared/types';
 import { useChatRealtimeHandlers } from '@/modules/chat/hooks/useChatRealtimeHandlers';
 import { useSessionStore } from '@/modules/chat/hooks/useSessionStore';
-import type { NormalizedMessage, ProjectSession, ServerEvent } from '@/shared/types';
+import type { NormalizedMessage, ProjectSession, RunReplayPosition, ServerEvent, WatchedRunSource } from '@/shared/types';
 
 /**
  * A provider whose live stream mixes `stream_delta` with ordinary rows and

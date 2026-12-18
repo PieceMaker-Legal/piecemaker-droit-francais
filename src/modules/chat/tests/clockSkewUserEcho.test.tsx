@@ -9,7 +9,7 @@ import { useChatSessionState } from '@/modules/chat/hooks/useChatSessionState';
 import { useSessionStore } from '@/modules/chat/hooks/useSessionStore';
 import { removeOptimisticUserEchoes } from '@/modules/chat/utils/sessionMessageReconciliation';
 import { resetServerClock } from '@/shared/serverClock';
-import type { ChatMessage, NormalizedMessage, Project, ProjectSession, ServerEvent } from '@/shared/types';
+import type { ChatMessage, NormalizedMessage, Project, ProjectSession, RunReplayPosition, ServerEvent, WatchedRunSource } from '@/shared/types';
 
 /**
  * Issue #1195: a message the user sent showed twice, the second copy below the
@@ -73,9 +73,10 @@ function renderChat() {
 
   const view = renderHook(() => {
     const sessionStore = useSessionStore();
-    const streamTimerRef = useRef<number | null>(null);
-    const accumulatedStreamRef = useRef('');
-    const lastSeqRef = useRef(new Map<string, number>());
+    const streamTimersRef = useRef(new Map<string, number>());
+    const accumulatedStreamsRef = useRef(new Map<string, string>());
+    const lastSeqRef = useRef(new Map<string, RunReplayPosition>());
+    const watchedRunSessionsRef = useRef(new Map<string, WatchedRunSource>());
     const statusCheckSentAtRef = useRef(new Map<string, number>());
 
     useChatRealtimeHandlers({
@@ -90,9 +91,10 @@ function renderChat() {
       setTokenBudget,
       pendingPermissionRequests: NO_PERMISSION_REQUESTS,
       setPendingPermissionRequests,
-      streamTimerRef,
-      accumulatedStreamRef,
+      streamTimersRef,
+      accumulatedStreamsRef,
       lastSeqRef,
+      watchedRunSessionsRef,
       statusCheckSentAtRef,
       requestLatestMessages,
       sessionStore,
@@ -107,6 +109,7 @@ function renderChat() {
       resetStreamingState,
       statusCheckSentAtRef,
       lastSeqRef,
+      watchedRunSessionsRef,
       sessionStore,
     });
 
