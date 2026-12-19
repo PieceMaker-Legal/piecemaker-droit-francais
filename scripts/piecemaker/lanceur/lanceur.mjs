@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { runCapture, runStreaming, waitUntil } from '../cli/lib/exec.mjs';
 import { npmPath, resolveNodeRuntime, runtimeEnv } from '../cli/lib/node-runtime.mjs';
 import { findListeningPids, isPortFree } from '../cli/lib/ports.mjs';
-import { ensureDependencies } from '../cli/lib/repos.mjs';
+import { ensureDependencies, rebuildNativeModules } from '../cli/lib/repos.mjs';
 import { banner, c, detail, fail, ok, step, warn } from '../cli/lib/ui.mjs';
 import { REFS_FORMAT, assembleBranches, parseWorktrees } from './branches.mjs';
 
@@ -195,7 +195,9 @@ async function main() {
 
   const key = `lanceur-${crypto.createHash('sha1').update(directory).digest('hex').slice(0, 10)}`;
   const report = { step, ok, warn, detail };
-  await ensureDependencies({ key, label: branch.nom, directory }, runtime, report);
+  const repo = { key, label: branch.nom, directory };
+  await ensureDependencies(repo, runtime, report);
+  rebuildNativeModules(repo, runtime, report, ['better-sqlite3', 'node-pty']);
   ok('Dépendances à jour');
 
   step('Plugins');
