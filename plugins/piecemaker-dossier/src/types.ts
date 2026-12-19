@@ -154,7 +154,7 @@ export type GlinerScanResult = {
   documents: GlinerDocument[];
 };
 
-export type CompanyDirector = { name: string; role: string };
+export type CompanyDirector = { name: string; role: string; startDate?: string };
 export type CompanySearchFields = {
   legalName: string;
   legalForm: string;

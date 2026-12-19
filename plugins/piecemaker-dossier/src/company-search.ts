@@ -111,13 +111,30 @@ export function buildCompanyValidationOperations(result: CompanySearchResult, in
   for (const director of fields.directors) {
     const nodeId = addValueEntity({ value: director.name, kind: 'person', prefix: 'PERSONNE_PHYSIQUE', relation: 'dirigeant' });
     if (!nodeId) continue;
-    operations.push({ op: 'link', link: { fromNodeId: companyId, toNodeId: nodeId, relation: 'dirigeant', data: { role: director.role, source: 'registre-public' } } });
+    const previous = graph.links.find((link) => link.fromNodeId === companyId && link.toNodeId === nodeId && link.relation.toLowerCase() === 'dirigeant');
+    const data = { ...previous?.data, role: director.role, source: 'registre-public', ...(director.startDate && { startDate: director.startDate }) };
+    operations.push({ op: 'link', link: { fromNodeId: companyId, toNodeId: nodeId, relation: previous?.relation || 'dirigeant', data } });
     operations.push({ op: 'cite', citation: { fromNodeId: companyId, toNodeId: nodeId, relation: 'dirigeant', texte: director.name, source: PUBLIC_REGISTER_SOURCE } });
   }
   if (history === null) companyData.historique = { consulteLe: new Date().toISOString(), bodaccDisponible: false, avertissements: ['Recherche judiciaire indisponible. Relancez la recherche.'] };
+  mapDirectorDates(graph, operations);
   const mapped = new Set(operations.flatMap((operation) => operation.op === 'upsertMapping' ? [operation.mapping.real] : []));
   const archive = partyHistoryOperations(graph, { id: companyId, kind: 'company', label: legalName, aliases, data: companyData }, history || null, result);
   operations.push(...archive.filter((operation) => operation.op !== 'upsertMapping' || !mapped.has(operation.mapping.real)));
   operations.push({ op: 'syncPartyCode', nodeId: companyId, customCode: input.maskedCode });
   return operations;
+}
+
+export function mapDirectorDates(graph: KnowledgeSnapshot, operations: KnowledgeUpdateOperation[]): void {
+  const dates = new Set(operations.flatMap((op) => op.op === 'link' && op.link.relation.toLowerCase() === 'dirigeant' ? [clean(op.link.data?.startDate)] : []).filter(Boolean));
+  if (!dates.size) return;
+  const codes = codeRegistry([...graph.nodes.map(nodeCode), ...graph.mappings.map((entry) => entry.masked), ...(graph.reservedCodes || [])]);
+  for (const date of dates) {
+    const values = [date, date.split('-').reverse().join('/')].filter((value) => !graph.mappings.some((entry) => entry.real === value));
+    if (!values.length) continue;
+    const code = codes.next('DATE_MANDAT');
+    const nodeId = `entity:${code}`;
+    operations.push({ op: 'upsertNode', node: { id: nodeId, kind: 'other', label: values[0], aliases: values.slice(1), data: { code } } });
+    for (const real of values) operations.push({ op: 'upsertMapping', mapping: { nodeId, real, masked: code } });
+  }
 }

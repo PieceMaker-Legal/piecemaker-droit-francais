@@ -4,7 +4,7 @@ import { pieceStatements, partyEntities } from './okf.js';
 import { askChat } from './chat-pick.js';
 import type { CompanySearchResult } from './api.js';
 import { partyHistoryOperations } from './party-history.js';
-import { buildCompanyValidationOperations, matchingAddress } from './company-search.js';
+import { buildCompanyValidationOperations, mapDirectorDates, matchingAddress } from './company-search.js';
 import { citableEntities, citationSource, citationsOfEntity, citationsOfMention, pieceMentionOperations } from './citations.js';
 import type { PendingCitation } from './citations.js';
 import { deleteEntityOperations, removedAliasOperations } from './exclusions.js';
@@ -359,9 +359,13 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     const relatedNode = nodesById.get(relatedNodeId);
     return { relation, index, relatedNode, relatedNodeId };
   }).filter((entry) => entry.relation.relation !== 'mentions' && (entry.relatedNode?.kind === 'person' || entry.relatedNode?.kind === 'company'));
+  const directors = profileLinks.filter(({ relation }) => selectedKind === 'company' && relation.fromNodeId === id && relation.relation.toLowerCase() === 'dirigeant');
+  const otherLinks = profileLinks.filter((entry) => !directors.includes(entry));
+  const directorDate = (value: unknown) => `<label>Entrée en fonctions<input class="pmd-input" type="date" name="directorStart" value="${escapeHtml(textValue(value))}"></label>`;
   const mentionCount = relations.filter((relation) => relation.relation === 'mentions').length;
   const entityCitations = node ? citationsOfEntity(data.graph.citations, node.id) : [];
   const linkTargets = data.graph.nodes.filter((entry) => entry.id !== id && (entry.kind === 'person' || entry.kind === 'company'));
+  const directorTargets = linkTargets.filter((entry) => !directors.some(({ relatedNodeId }) => relatedNodeId === entry.id));
   const history = partyHistoryMarkup(node, data.graph);
   const involvedPremises = node ? partyEntities(data.okf ?? null, node.id.replace(/^entity:/, '')) : [];
   const layer = modal(root, `
@@ -369,7 +373,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     <form class="pmd-form" data-node-form>
       <header class="pmd-profile-identity">
         <span class="pmd-profile-avatar" data-profile-avatar>${selectedKind === 'company' ? profileCompanyIcon : profilePersonIcon}</span>
-        <div class="pmd-profile-identity-copy"><span class="pmd-profile-eyebrow" data-profile-role>${roleLabels[selectedSide]}</span>${node ? `<span class="pmd-profile-kind">${authorStatus(node.data)}</span>` : ''}<strong data-profile-name>${escapeHtml(node?.label || 'Nouvel élément')}</strong><span class="pmd-profile-kind" data-profile-kind>${escapeHtml(kindLabels[selectedKind])}</span></div>
+        <div class="pmd-profile-identity-copy"><span class="pmd-profile-eyebrow" data-profile-role>${roleLabels[selectedSide]}</span>${node && node.data.auteur !== 'human' ? `<span class="pmd-profile-kind">${authorStatus(node.data)}</span>` : ''}<strong data-profile-name>${escapeHtml(node?.label || 'Nouvel élément')}</strong><span class="pmd-profile-kind" data-profile-kind>${escapeHtml(kindLabels[selectedKind])}</span></div>
         <span class="pmd-profile-watermark">${profileCompanyIcon}</span>
         <button type="button" class="pmd-icon-button pmd-profile-close" data-close aria-label="Fermer">×</button>
       </header>
@@ -382,6 +386,11 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
         <label>Numéro SIREN<span class="pmd-profile-field">${profileSirenIcon}<input class="pmd-input" name="siren" inputmode="numeric" autocomplete="off" value="${escapeHtml(linkedSirenNode?.label || '')}" placeholder="9 chiffres"></span><div class="pmd-siren-suggestions" data-siren-suggestions hidden></div></label>
         <label class="pmd-profile-capital">Capital social<span class="pmd-profile-field"><input class="pmd-input" name="capital" value="${escapeHtml(textValue(node?.data.capital))}" placeholder="Montant et devise"></span></label>
         ${history?.registry || ''}
+        <div class="pmd-directors pmd-relation-list" data-directors>
+          ${directors.map(({ relation, index, relatedNode }) => `<div class="pmd-relation-row" data-director="${index}"><span class="pmd-relation-copy"><span class="pmd-relation-type">${escapeHtml(textValue(relation.data.role) || 'Dirigeant')}</span><strong class="pmd-relation-target">${escapeHtml(relatedNode?.label)}</strong></span>${directorDate(relation.data.startDate)}<button type="button" class="pmd-relation-remove" data-unlink="${index}" aria-label="Retirer ${escapeHtml(relatedNode?.label)}">×</button></div>`).join('')}
+          <button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-add-director>＋ Ajouter un dirigeant</button>
+          <template data-director-template><div class="pmd-relation-row" data-director=""><label>Dirigeant<select class="pmd-select" name="director" required><option value="">Choisir un profil…</option><option value="__new__">Nouvelle personne…</option>${directorTargets.map((entry) => `<option value="${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</option>`).join('')}</select></label><label hidden>Nom<input class="pmd-input" name="directorName" pattern=".*\\S.*" disabled required></label>${directorDate('')}<button type="button" class="pmd-relation-remove" aria-label="Retirer ce dirigeant">×</button></div></template>
+        </div>
       </div>
       </div>
       <div class="pmd-profile-role-fields">
@@ -398,7 +407,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       </div>
       </section>
       <section class="pmd-form-section pmd-profile-section"><h3>${profileTagIcon}Liens</h3>
-      ${profileLinks.length ? `<div class="pmd-current-relations"><div class="pmd-relation-list">${profileLinks.map(({ relation, index, relatedNode, relatedNodeId }) => {
+      ${otherLinks.length ? `<div class="pmd-current-relations"><div class="pmd-relation-list">${otherLinks.map(({ relation, index, relatedNode, relatedNodeId }) => {
         const relatedLabel = relatedNode?.label || relatedNodeId;
         const relatedKind = relatedNode?.kind === 'person' ? 'Personne physique' : 'Personne morale';
         return `<div class="pmd-relation-row"><span class="pmd-relation-copy"><span class="pmd-relation-type">${escapeHtml(relationLabel(relation.relation))}</span><strong class="pmd-relation-target">${escapeHtml(relatedLabel)}</strong><small class="pmd-relation-kind">${escapeHtml(relatedKind)} · ${authorStatus(relation.data)}</small></span><button type="button" class="pmd-relation-remove" data-unlink="${index}" aria-label="Supprimer le lien ${escapeHtml(relationLabel(relation.relation))} avec ${escapeHtml(relatedLabel)}">×</button></div>`;
@@ -428,6 +437,19 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     } finally {
       button.disabled = false;
     }
+  });
+  const addDirector = layer.querySelector<HTMLButtonElement>('[data-add-director]');
+  addDirector?.addEventListener('click', () => {
+    const row = layer.querySelector<HTMLTemplateElement>('[data-director-template]')!.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    row.querySelector('button')!.addEventListener('click', () => row.remove());
+    addDirector.before(row);
+    const select = row.querySelector('select')!;
+    const name = row.querySelector<HTMLInputElement>('[name="directorName"]')!;
+    select.onchange = () => {
+      select.setCustomValidity('');
+      name.disabled = name.parentElement!.hidden = select.value !== '__new__';
+    };
+    select.focus();
   });
   const removals = new Set<number>();
   bindAliasEditors(layer);
@@ -464,6 +486,10 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
   kindSelect?.addEventListener('change', () => {
     if (!companyFields || !kindSelect) return;
     companyFields.hidden = kindSelect.value !== 'company';
+    companyFields.querySelectorAll<HTMLSelectElement>('[name="director"]').forEach((select) => {
+      select.disabled = companyFields.hidden;
+      select.closest('[data-director]')!.querySelector<HTMLInputElement>('[name="directorName"]')!.disabled = companyFields.hidden || select.value !== '__new__';
+    });
     if (identitySearchButton) identitySearchButton.hidden = companyFields.hidden;
     if (kindSelect.value === 'company') renderSirenSuggestions();
   });
@@ -559,13 +585,39 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       const relation = relations[index];
       operations.push({ op: 'unlink', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation } });
     }
-    for (const { index, relation } of profileLinks) if (!removals.has(index)) operations.push({ op: 'link', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation, data: relation.data } });
+    for (const { index, relation } of otherLinks) if (!removals.has(index)) operations.push({ op: 'link', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation, data: relation.data } });
+    const selectedDirectors = new Set<string>();
+    const directorCodes = codeRegistry([...data.graph.nodes.map(nodeCode), ...data.graph.mappings.map((entry) => entry.masked), ...(data.graph.reservedCodes || [])]);
+    for (const row of Array.from(layer.querySelectorAll<HTMLElement>('[data-director]'))) {
+      const existing = row.dataset.director ? relations[Number(row.dataset.director)] : undefined;
+      const select = row.querySelector('select');
+      let toNodeId = existing?.toNodeId || select?.value;
+      if (!toNodeId || (!existing && kind !== 'company')) continue;
+      if (toNodeId === '__new__') {
+        const name = row.querySelector<HTMLInputElement>('[name="directorName"]')!.value.trim();
+        if (!name) return;
+        const code = directorCodes.next('PERSONNE_PHYSIQUE');
+        toNodeId = `entity:${code}`;
+        operations.push({ op: 'upsertNode', node: { id: toNodeId, kind: 'person', label: name, aliases: [], data: { code } } });
+        operations.push({ op: 'upsertMapping', mapping: { nodeId: toNodeId, real: name, masked: code } });
+      }
+      if (selectedDirectors.has(toNodeId) && select) {
+        select.setCustomValidity('Ce dirigeant est déjà sélectionné.');
+        select.reportValidity();
+        return;
+      }
+      selectedDirectors.add(toNodeId);
+      const startDate = row.querySelector<HTMLInputElement>('[name="directorStart"]')!.value;
+      const linkData = { ...existing?.data, startDate: startDate || null };
+      operations.push({ op: 'link', link: { fromNodeId: id, toNodeId, relation: existing?.relation || 'dirigeant', data: linkData } });
+    }
+    mapDirectorDates(data.graph, operations);
     const target = textValue(form.get('target'));
     const selectedRelation = textValue(form.get('relation')).trim();
     const customRelation = textValue(form.get('customRelation')).trim();
     const relation = selectedRelation === '__custom__' ? customRelation : selectedRelation;
     if (selectedRelation === '__custom__' && customRelation) customRelationOptions.add(customRelation);
-    if (target && relation) operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: target, relation } });
+    if (target && relation && !(relation.toLowerCase() === 'dirigeant' && selectedDirectors.has(target))) operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: target, relation } });
     if (sirenNode && !data.graph.links.some((link) => link.fromNodeId === id && link.toNodeId === sirenNode.id && link.relation.toLocaleLowerCase() === 'siren')) operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: sirenNode.id, relation: 'SIREN' } });
     const address = cleanSelection(textValue(form.get('address')));
     if (address !== cleanSelection(linkedAddressNode?.label || '')) {

@@ -28,6 +28,11 @@ beforeEach(() => {
 afterEach(() => { dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('entity editor', () => {
+  it.each([['human', null], ['agent', 'À vérifier'], ['', 'À trier']])('affiche seulement les statuts à traiter pour "%s"', (auteur, statut) => {
+    nodeEditor(root, { graph: graph() }, { ...company, data: { ...company.data, auteur } }, vi.fn());
+    expect(root.querySelector('.pmd-profile-identity-copy .pmd-profile-kind:not([data-profile-kind])')?.textContent ?? null).toBe(statut);
+  });
+
   it('intègre les sources au capital et reprend les sections de la fiche pour les jugements', () => {
     const node = { ...company, data: { ...company.data, capital: '750 EUR', capitalImporte: '750 EUR', capitalSource: 'https://data.inpi.fr/exemple', capitalOrigine: 'RNE', capitalDate: '2026-02-01', historique: { bodaccDisponible: true } } };
     nodeEditor(root, { graph: graph() }, node, vi.fn());
@@ -348,6 +353,27 @@ describe('entity editor', () => {
     submit();
     expect(save).not.toHaveBeenCalled();
     expect(input('masked').validationMessage).toContain('déjà utilisé');
+  });
+
+  it('enregistre plusieurs dirigeants et leurs dates dans les informations principales', () => {
+    const snapshot = graph();
+    snapshot.nodes.push({ ...company, kind: 'person', id: 'person', label: 'Jean Dupont', data: {} });
+    snapshot.links.push({ projectId: company.projectId, fromNodeId: company.id, toNodeId: 'person', relation: 'dirigeant', data: { role: 'Président', startDate: '2022-01-05' } });
+    const save = vi.fn().mockResolvedValue(undefined);
+    nodeEditor(root, { graph: snapshot }, company, save);
+    expect(root.querySelector('[data-company-fields] .pmd-relation-target')?.textContent).toBe('Jean Dupont');
+    expect(input('directorStart').value).toBe('2022-01-05');
+    root.querySelector<HTMLButtonElement>('[data-add-director]')!.click();
+    select('director', '__new__');
+    fill('directorName', 'Jeanne Exemple');
+    root.querySelector<HTMLInputElement>('[data-director=""] [name="directorStart"]')!.value = '2024-06-02';
+    submit();
+    expect(save.mock.calls[0][0]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ link: expect.objectContaining({ toNodeId: 'person', data: { role: 'Président', startDate: '2022-01-05' } }) }),
+      expect.objectContaining({ link: expect.objectContaining({ toNodeId: 'entity:PERSONNE_PHYSIQUE_01', data: { startDate: '2024-06-02' } }) }),
+      expect.objectContaining({ mapping: expect.objectContaining({ real: 'Jeanne Exemple', masked: 'PERSONNE_PHYSIQUE_01' }) }),
+      expect.objectContaining({ mapping: expect.objectContaining({ real: '02/06/2024' }) }),
+    ]));
   });
 
   it('shows saved links before the fields for adding a link', () => {

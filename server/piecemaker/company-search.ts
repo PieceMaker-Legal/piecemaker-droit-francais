@@ -14,7 +14,7 @@ type JsonRpcPayload = {
   error?: { message?: string };
 };
 
-export type CompanyDirector = { name: string; role: string };
+export type CompanyDirector = { name: string; role: string; startDate?: string };
 
 export type CompanySearchFields = {
   legalName: string;
@@ -111,7 +111,12 @@ export function parseSearchLine(line: string): { name: string; siren: string; su
 function parseDirectors(text: string): CompanyDirector[] {
   const block = text.split(/^Dirigeants\s*:/m)[1]?.trim().split(/\r?\n(?!-\s)/)[0];
   if (!block) return [];
-  return block.split('\n').map((line) => /^-\s+(.+?)\s+\(([^)]+)\)$/.exec(line.trim())).filter((match): match is RegExpExecArray => Boolean(match)).map((match) => ({ name: match[1].trim(), role: match[2].trim() }));
+  return block.split('\n').flatMap((line) => {
+    const match = /^-\s+(.+?)\s+\(([^)]+)\)(?:\s*[-–·,]?\s*depuis le (\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}))?$/i.exec(line.trim());
+    if (!match) return [];
+    const startDate = match[3]?.split('/').reverse().join('-');
+    return [{ name: match[1].trim(), role: match[2].trim(), ...(startDate && { startDate }) }];
+  });
 }
 
 function parseCompanyDetails(text: string, fallback: { name: string; siren: string; summary?: string }): CompanySearchFields {

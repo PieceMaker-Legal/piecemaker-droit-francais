@@ -171,7 +171,7 @@ button.pmd-column-empty small{color:var(--pmd-muted);font-size:11px}
 .pmd-company-result h4{margin:0;font-size:13px;font-weight:600;color:var(--pmd-ink)}
 .pmd-company-result>p{margin:0;color:var(--pmd-muted);font-size:11px;line-height:1.45}
 .pmd-company-fields{display:grid;gap:5px;margin:0}
-.pmd-company-fields div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:7px;font-size:11px}
+.pmd-company-fields div{display:grid;grid-template-columns:min(42%,110px) minmax(0,1fr);gap:7px;font-size:11px}
 .pmd-company-fields dt{overflow-wrap:anywhere;color:var(--pmd-muted);font-size:10px;letter-spacing:.04em;text-transform:uppercase}
 .pmd-company-fields dd{min-width:0;margin:0;overflow-wrap:anywhere}
 .pmd-company-result details{font-size:11px}
@@ -316,6 +316,8 @@ button.pmd-fact-pill:hover{filter:brightness(.95)}
 .pmd-relation-open{font:inherit;cursor:pointer}
 .pmd-relation-open:hover{border-color:var(--pmd-muted)}
 .pmd-relation-quote{font-family:var(--piecemaker-font-editorial,Inter,ui-sans-serif,system-ui,sans-serif);font-size:13px;line-height:1.4}
+.pmd-profile-card :is(.pmd-company-fields div,.pmd-company-fields dt,.pmd-related strong,.pmd-related small,.pmd-bodacc-accordion summary,.pmd-company-enrichment-row p,.pmd-party-history,.pmd-registry),
+.pmd-profile-editor :is(.pmd-form label,.pmd-profile-field .pmd-input,.pmd-form .pmd-select,.pmd-form .pmd-profile-code,.pmd-profile-info .pmd-alias-input,.pmd-profile-info .pmd-alias-pill,.pmd-profile-variants,.pmd-relation-type,.pmd-relation-target,.pmd-relation-kind,.pmd-profile-mentions,.pmd-party-history,.pmd-registry){font-size:13px}
 .pmd-profile-editor [hidden]{display:none!important}
 .pmd-profile-editor .pmd-form{gap:12px}
 .pmd-profile-identity{position:relative;display:flex;align-items:center;gap:14px;overflow:hidden;padding:14px 16px;border:1px solid color-mix(in srgb,var(--pmd-profile-tone) 65%,var(--pmd-border));border-radius:12px;background:linear-gradient(135deg,color-mix(in srgb,var(--pmd-profile-tone) 26%,var(--pmd-surface)),color-mix(in srgb,var(--pmd-profile-tone) 10%,var(--pmd-surface)))}
@@ -342,6 +344,12 @@ button.pmd-fact-pill:hover{filter:brightness(.95)}
 .pmd-profile-info label:nth-child(even){padding-left:12px}
 .pmd-profile-info>label:nth-child(n+3),.pmd-profile-company-fields>label{border-top:1px solid var(--pmd-border)}
 .pmd-profile-company-fields{display:contents}
+.pmd-directors{grid-column:1/-1;min-width:0}
+.pmd-directors .pmd-relation-row{flex-wrap:wrap;min-width:0}
+.pmd-directors :is(input,select){min-width:0;padding:6px 8px}
+.pmd-directors .pmd-relation-row>label:nth-child(n){flex:1 1 130px;padding:0;border:0}
+.pmd-directors .pmd-relation-copy{flex:1 1 130px}
+.pmd-directors>[data-add-director]{justify-self:start}
 .pmd-profile-company-fields>label.pmd-profile-capital{grid-column:1/-1;padding-right:0;border-right:0}
 .pmd-profile-field{display:flex;min-width:0;align-items:center;gap:9px}
 .pmd-profile-field>.pmd-input,.pmd-profile-field>.pmd-select{min-width:0;border-color:transparent;border-radius:6px;background:transparent;padding:4px 2px;font-size:14px}

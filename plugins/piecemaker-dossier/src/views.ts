@@ -101,6 +101,7 @@ function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccS
   const showRelations = side === 'client' || side === 'adversaire';
   const nodesById = new Map(graph.nodes.map((entry) => [entry.id, entry]));
   const relations = showRelations ? graph.links.filter((link) => {
+    if (link.fromNodeId === node.id && link.relation.toLowerCase() === 'dirigeant') return false;
     if (link.fromNodeId !== node.id && link.toNodeId !== node.id) return false;
     const other = nodesById.get(link.fromNodeId === node.id ? link.toNodeId : link.fromNodeId);
     return link.relation !== 'mentions' && (other?.kind === 'person' || other?.kind === 'company');
@@ -263,7 +264,10 @@ function profileFields(node: KnowledgeNode, graph: KnowledgeSnapshot, nodes: Map
     if (relation === 'adresse' && target.kind === 'address') fields.push(['Adresse', target.label]);
     if (relation === 'tva') fields.push(['TVA', target.label]);
     if (!designatedCompany(node) && (relation === 'siren' || relation === 'siret')) fields.push([relation.toUpperCase(), target.label]);
-    if (!designatedCompany(node) && relation === 'dirigeant') fields.push([textValue(link.data.role) || 'Dirigeant', target.label]);
+    if (relation === 'dirigeant') {
+      const start = historyDate(link.data.startDate);
+      fields.push([textValue(link.data.role) || 'Dirigeant', start ? `${target.label} · depuis le ${start}` : target.label]);
+    }
   }
   return sources || fields.some(([, value]) => value) ? `<div class="pmd-company-enrichment">${fieldList(fields)}${sources}</div>` : '';
 }
