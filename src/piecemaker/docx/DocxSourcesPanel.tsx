@@ -3,13 +3,14 @@ import { useEffect, useState } from 'react';
 import { LegalNoteSource } from '@/piecemaker/citations/LegalNoteSource';
 import { PieceNoteSource } from '@/piecemaker/citations/PieceNoteSource';
 import { SpreadsheetNoteSource } from '@/piecemaker/citations/SpreadsheetNoteSource';
+import type { SourceEntry } from '@/piecemaker/docx/documentTarget';
 import { authenticatedFetch } from '@/shared/api';
 
 import type { DocxNoteCitation, DocxNoteCitationOverview } from '../../../shared/piecemaker/docx-note-citations';
 import type { DocxNoteSourceResult } from '../../../shared/piecemaker/docx-note-source-result';
 
 type NoteTarget = { type: 'footnote' | 'endnote'; id: number };
-type Props = { projectId: string; path: string; note?: NoteTarget; refreshKey?: string; onSelectNote?: (type: NoteTarget['type'], id: number, excerpt: string) => void; onClose: () => void };
+type Props = { projectId: string; path: string; note?: NoteTarget; refreshKey?: string; onSelectNote?: (entry: SourceEntry) => void; onOverview?: (entries: SourceEntry[]) => void; onClose: () => void };
 type CitationState = { key: string; value?: DocxNoteCitation; error?: boolean };
 type SourceState = { key: string; value?: DocxNoteSourceResult; error?: boolean };
 type OverviewState = { key: string; value?: DocxNoteCitationOverview; error?: boolean };
@@ -25,7 +26,8 @@ function requestUrl(projectId: string, path: string, note?: NoteTarget, sourceId
   return `/api/piecemaker/docx-note-citations?${query}`;
 }
 
-export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSelectNote, onClose }: Props) {
+export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSelectNote, onOverview, onClose }: Props) {
+  const [active, setActive] = useState<SourceEntry>();
   const [selectedNote, setSelectedNote] = useState<NoteTarget | null>(note ?? null);
   useEffect(() => { setSelectedNote(note ?? null); }, [note]);
   const key = `${projectId}\0${path}\0${refreshKey}`;
@@ -50,11 +52,13 @@ export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSel
         if (!response.ok) throw new Error('La liste des sources est indisponible.');
         const value = await response.json() as DocxNoteCitationOverview;
         if (!Array.isArray(value.citations)) throw new Error('Liste des citations indisponible.');
+        if (controller.signal.aborted) return;
         setOverview({ key, value });
+        onOverview?.(value.citations);
       })
       .catch(() => { if (!controller.signal.aborted) setOverview({ key, error: true }); });
     return () => controller.abort();
-  }, [key, path, projectId, selectedNote]);
+  }, [key, path, projectId, selectedNote, onOverview]);
 
   useEffect(() => {
     if (!selectedNote) return undefined;
@@ -89,7 +93,7 @@ export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSel
         ? <p role="status" className="p-4 text-sm">Aucune source citée dans ce document.</p>
         : <ol className="divide-y divide-border">
           {overviewValue.citations.map((entry, index) => <li key={index}>
-            <button type="button" className="block w-full break-words p-3 text-left hover:bg-muted/50" onClick={() => onSelectNote?.(entry.type, entry.id, entry.excerpt)}>
+            <button type="button" aria-current={active === entry} className="block w-full cursor-pointer break-words p-3 text-left hover:bg-blue-100/60 aria-[current=true]:bg-blue-100 dark:hover:bg-blue-400/10 dark:aria-[current=true]:bg-blue-400/20" onClick={() => { setActive(entry); onSelectNote?.(entry); }}>
               <span className="flex items-center gap-2 text-sm font-medium">
                 <span role="img" aria-label={entry.status === 'vert' ? 'Extrait retrouvé' : 'Vérification requise'} className={`h-2.5 w-2.5 shrink-0 rounded-full ${entry.status === 'vert' ? 'bg-green-500' : 'bg-red-500'}`} />
                 {entry.title}

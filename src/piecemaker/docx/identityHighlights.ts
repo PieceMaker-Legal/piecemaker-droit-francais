@@ -1,4 +1,4 @@
-import { termPattern } from '@/piecemaker/docx/documentTarget';
+import { termPattern, type SourceEntry, type SourceRange } from '@/piecemaker/docx/documentTarget';
 
 const HIGHLIGHT_NAME = 'piecemaker-docx-identity';
 const EXCLUDED = 'a, [data-revision-id], [data-comment-id], .docx-insertion, .docx-deletion, .layout-revision-ins, .layout-revision-del';
@@ -25,19 +25,59 @@ function paragraphRanges(paragraph: Element, patterns: RegExp[]) {
   }));
 }
 
+export function footnotePassages(root: HTMLElement, entry: SourceEntry) {
+  if (entry.type !== 'footnote') return {};
+  const note = [...root.querySelectorAll('.layout-footnote-content')].find((item) => Number(item.textContent?.match(/^\s*(\d+)/)?.[1]) === entry.number);
+  if (!note) return {};
+  const find = (value?: string) => value ? paragraphRanges(note, [termPattern(value)])[0] : undefined;
+  return { quote: find(entry.quote), title: find(entry.title) };
+}
+
+export function renderedSourceRanges(root: HTMLElement, sources: SourceRange[]) {
+  const ranges: Range[] = [];
+  const spans = root.querySelectorAll<HTMLElement>('.layout-paragraph span[data-pm-start][data-pm-end]');
+  for (const { entry, quote, title } of sources) {
+    const note = footnotePassages(root, entry);
+    if (note.title) ranges.push(note.title);
+    if (note.quote) ranges.push(note.quote);
+    for (const passage of [quote, title]) {
+      if (!passage) continue;
+      for (const span of spans) {
+        const start = Number(span.dataset.pmStart);
+        if (start >= passage.to || Number(span.dataset.pmEnd) <= passage.from || span.closest('.layout-footnote-area')) continue;
+        const node = span.firstChild;
+        if (!(node instanceof Text)) continue;
+        const from = Math.max(0, passage.from - start);
+        const to = Math.min(node.length, passage.to - start);
+        if (from >= to) continue;
+        const range = document.createRange();
+        range.setStart(node, from);
+        range.setEnd(node, to);
+        ranges.push(range);
+      }
+    }
+  }
+  return ranges;
+}
+
 export function highlightIdentities(root: HTMLElement, terms: readonly string[]) {
-  if (!terms.length || typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight !== 'function') return () => undefined;
-  const registry = CSS.highlights;
+  if (!terms.length) return () => undefined;
   const patterns = terms.map(termPattern);
+  return highlightRanges(root, HIGHLIGHT_NAME, () => [...root.querySelectorAll('.layout-paragraph')].flatMap((paragraph) => paragraphRanges(paragraph, patterns)));
+}
+
+export function highlightRanges(root: HTMLElement, name: string, collect: () => Range[]) {
+  if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight !== 'function') return () => undefined;
+  const registry = CSS.highlights;
   let frame = 0;
   let own: Range[] = [];
   const apply = () => {
     frame = 0;
-    const highlight = registry.get(HIGHLIGHT_NAME) ?? new Highlight();
+    const highlight = registry.get(name) ?? new Highlight();
     own.forEach((range) => highlight.delete(range));
-    own = [...root.querySelectorAll('.layout-paragraph')].flatMap((paragraph) => paragraphRanges(paragraph, patterns));
+    own = collect();
     own.forEach((range) => highlight.add(range));
-    registry.set(HIGHLIGHT_NAME, highlight);
+    registry.set(name, highlight);
   };
   const observer = new MutationObserver((changes) => {
     if (frame) return;
@@ -51,9 +91,9 @@ export function highlightIdentities(root: HTMLElement, terms: readonly string[])
   return () => {
     observer.disconnect();
     cancelAnimationFrame(frame);
-    const highlight = registry.get(HIGHLIGHT_NAME);
+    const highlight = registry.get(name);
     own.forEach((range) => highlight?.delete(range));
     own = [];
-    if (highlight?.size === 0) registry.delete(HIGHLIGHT_NAME);
+    if (highlight?.size === 0) registry.delete(name);
   };
 }

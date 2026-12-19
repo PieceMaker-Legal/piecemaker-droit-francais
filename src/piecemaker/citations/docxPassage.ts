@@ -50,10 +50,11 @@ function docText(doc: Node) {
   return { text, posAt };
 }
 
-export function citationRangeInDoc(doc: Node, quote: string) {
+export function citationRangeInDoc(doc: Node, quote: string, unique = false) {
   const { text, posAt } = docText(doc);
   const hit = locateQuote(text, quote);
   if (!hit || hit.end <= hit.start) return null;
+  if (unique && locateQuote(text.slice(hit.end), quote)) return null;
   const from = posAt[hit.start] ?? 0;
   const last = posAt[hit.end - 1];
   return { from, to: last === undefined ? from : last + 1 };

@@ -71,6 +71,6 @@ test('affiche chaque citation avec une pastille et conserve la navigation dans l
   assert.ok(screen.getByRole('img', { name: 'Extrait retrouvé' }).classList.contains('bg-green-500'));
   assert.equal(screen.getAllByRole('img', { name: 'Vérification requise' }).filter((dot) => dot.classList.contains('bg-red-500')).length, 2);
   assert.equal(screen.queryByText(/Note 1|À vérifier|Sources vérifiées/), null);
-  assert.deepEqual(onSelectNote.mock.calls[0], ['footnote', 7, 'Phrase fictive.']);
+  assert.deepEqual(onSelectNote.mock.calls[0], [citations[0]]);
   assert.equal(screen.queryByRole('button', { name: 'Retour à la liste' }), null);
 });

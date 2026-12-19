@@ -136,6 +136,11 @@
   background-color: color-mix(in srgb, var(--docx-revision-ins) 5%, transparent) !important;
 }
 
+::highlight(piecemaker-docx-source) {
+  background-color: rgb(147 197 253 / 0.42);
+  text-decoration: underline dotted rgb(59 130 246 / 0.7);
+}
+
 ::highlight(piecemaker-docx-identity) {
   background-color: rgb(249 115 22 / 0.18);
   text-decoration: underline dotted rgb(249 115 22 / 0.6);

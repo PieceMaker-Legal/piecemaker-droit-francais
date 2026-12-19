@@ -25,8 +25,8 @@ import { api, authenticatedFetch, docxReviewRequest, identityTerms } from '@/sha
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
-import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
-import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
+import { footnotePassages, highlightIdentities, highlightRanges, renderedSourceRanges } from '@/piecemaker/docx/identityHighlights';
+import { documentTargetFromEvent, sourceRanges, type SourceEntry, type SourceRange, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import { BODY_PART, trackedChangeCards, type TrackedChangeCard } from '@/piecemaker/docx/trackedChanges';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
@@ -331,6 +331,20 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [identityLookup, setIdentityLookup] = useState<IdentityLookupState>(() => ({ projectId, filePath: file.path, target: null }));
   if (identityLookup.projectId !== projectId || identityLookup.filePath !== file.path) setIdentityLookup({ projectId, filePath: file.path, target: null });
   const currentIdentityTarget = identityLookup.projectId === projectId && identityLookup.filePath === file.path ? identityLookup.target : null;
+  const [sourceEntries, setSourceEntries] = useState<SourceEntry[]>([]);
+  const passages = useRef<SourceRange[]>([]);
+  useEffect(() => { setSourceEntries([]); }, [loaded?.filePath, projectId, sourcesVersion]);
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root || !sourceEntries.length) return;
+    const stop = highlightRanges(root, 'piecemaker-docx-source', () => {
+      const view = editorRef.current?.getEditorRef()?.getView();
+      if (!view) return [];
+      passages.current = sourceRanges(view.state.doc, sourceEntries);
+      return renderedSourceRanges(root, passages.current);
+    });
+    return () => { stop(); passages.current = []; };
+  }, [sourceEntries]);
   const [caseIdentityTerms, setCaseIdentityTerms] = useState<{ projectId?: string; terms: string[] }>({ terms: [] });
   useEffect(() => {
     if (!projectId) return;
@@ -728,7 +742,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const context = renderedDomContextRef.current;
     if (!editor || !view || !context) return;
     if (event instanceof KeyboardEvent && (!(event.target instanceof Node) || !view.dom.contains(event.target))) return;
-    const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() }, caseIdentityTerms.projectId === projectId ? caseIdentityTerms.terms : []);
+    const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() }, caseIdentityTerms.projectId === projectId ? caseIdentityTerms.terms : [], passages.current);
     if (target?.kind === 'identity') {
       setIdentityLookup({ projectId, filePath: file.path, target });
       openPanel('fiche');
@@ -902,18 +916,26 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     return true;
   };
 
-  const showNote = (type: 'footnote' | 'endnote', id: number, excerpt: string) => {
+  const showNote = (entry: SourceEntry) => {
     const editor = editorRef.current?.getEditorRef();
     const view = editor?.getView();
     if (!editor || !view) return;
-    let found = false;
-    view.state.doc.descendants((node, position) => {
-      if (found || !node.isText || !node.marks.some(mark => mark.type.name === 'footnoteRef' && Number(mark.attrs.id) === id && (mark.attrs.noteType ?? 'footnote') === type)) return;
-      found = true;
-      editor.highlightRange(position, position + node.nodeSize);
-      renderedDomContextRef.current?.findElementsForRange(position, position + node.nodeSize)[0]?.scrollIntoView({ block: 'center' });
-    });
-    if (!found && !showPassage(excerpt)) setError('Appel de note introuvable dans le document.');
+    const match = sourceRanges(view.state.doc, [entry])[0];
+    const note = containerRef.current && footnotePassages(containerRef.current, entry);
+    const selection = note?.quote ?? (!match?.title && note?.title);
+    if (!match?.quote && selection) {
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(selection);
+      selection.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const range = match && (match.quote ?? match.title ?? match.excerpt ?? match.reference);
+    if (!range) {
+      if (!showPassage(entry.quote || entry.excerpt)) setError('Citation introuvable dans le document.');
+      return;
+    }
+    editor.highlightRange(range.from, range.to);
+    renderedDomContextRef.current?.findElementsForRange(range.from, range.to)[0]?.scrollIntoView({ block: 'center' });
   };
 
   const resolveComment = (commentId: number, done = true) => {
@@ -981,7 +1003,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       }} />
       : null;
     const note = currentIdentityTarget?.kind === 'note' ? currentIdentityTarget : undefined;
-    return projectId && <DocxSourcesPanel key={`${loaded.filePath}:${note?.type}:${note?.id}`} projectId={projectId} path={loaded.filePath} note={note} refreshKey={sourcesVersion} onSelectNote={showNote} onClose={second ? () => setParallelTab('chat') : closeSidePanel} />;
+    return projectId && <DocxSourcesPanel key={`${loaded.filePath}:${note?.type}:${note?.id}`} projectId={projectId} path={loaded.filePath} note={note} refreshKey={sourcesVersion} onOverview={setSourceEntries} onSelectNote={showNote} onClose={second ? () => setParallelTab('chat') : closeSidePanel} />;
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
