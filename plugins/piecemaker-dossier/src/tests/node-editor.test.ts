@@ -28,6 +28,15 @@ beforeEach(() => {
 afterEach(() => { dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('entity editor', () => {
+  it('intègre les sources au capital et reprend les sections de la fiche pour les jugements', () => {
+    const node = { ...company, data: { ...company.data, capital: '750 EUR', capitalImporte: '750 EUR', capitalSource: 'https://data.inpi.fr/exemple', capitalOrigine: 'RNE', capitalDate: '2026-02-01', historique: { bodaccDisponible: true } } };
+    nodeEditor(root, { graph: graph() }, node, vi.fn());
+    expect(input('capital').value).toBe('750 EUR');
+    expect(root.querySelector('.pmd-profile-capital + .pmd-registry a')?.textContent).toContain('RNE du 01/02/2026');
+    expect(root.querySelector('.pmd-profile-section.pmd-party-history h3')?.textContent).toBe('Historique judiciaire');
+    expect(root.textContent).toContain('Aucun jugement trouvé au BODACC.');
+  });
+
   it('keeps the form open after a failed save and allows retrying', async () => {
     const save = vi.fn().mockRejectedValueOnce(new Error('Base indisponible')).mockResolvedValue(undefined);
     nodeEditor(root, { graph: graph() }, company, save);

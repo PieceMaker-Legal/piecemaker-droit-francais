@@ -362,6 +362,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
   const mentionCount = relations.filter((relation) => relation.relation === 'mentions').length;
   const entityCitations = node ? citationsOfEntity(data.graph.citations, node.id) : [];
   const linkTargets = data.graph.nodes.filter((entry) => entry.id !== id && (entry.kind === 'person' || entry.kind === 'company'));
+  const history = partyHistoryMarkup(node, data.graph);
   const involvedPremises = node ? partyEntities(data.okf ?? null, node.id.replace(/^entity:/, '')) : [];
   const layer = modal(root, `
     <div class="pmd-profile-editor" data-kind="${selectedKind}" data-side="${selectedSide}">
@@ -380,6 +381,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
         <label>Forme sociale<span class="pmd-profile-field">${profileFileIcon}<input class="pmd-input" name="legalForm" value="${escapeHtml(textValue(node?.data.legalForm))}" placeholder="—"></span></label>
         <label>Numéro SIREN<span class="pmd-profile-field">${profileSirenIcon}<input class="pmd-input" name="siren" inputmode="numeric" autocomplete="off" value="${escapeHtml(linkedSirenNode?.label || '')}" placeholder="9 chiffres"></span><div class="pmd-siren-suggestions" data-siren-suggestions hidden></div></label>
         <label class="pmd-profile-capital">Capital social<span class="pmd-profile-field"><input class="pmd-input" name="capital" value="${escapeHtml(textValue(node?.data.capital))}" placeholder="Montant et devise"></span></label>
+        ${history?.registry || ''}
       </div>
       </div>
       <div class="pmd-profile-role-fields">
@@ -387,7 +389,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       <label data-position-field>Position<select class="pmd-select" name="position">${positionOptions(selectedPosition)}</select></label>
       </div>
       </section>
-      ${node ? partyHistoryMarkup(node, data.graph) : ''}
+      ${history ? `<section class="pmd-form-section pmd-profile-section pmd-party-history"><h3>${profileFileIcon}Historique judiciaire</h3>${history.judicial}</section>` : ''}
       <section class="pmd-form-section pmd-profile-section"><h3>${profileTagIcon}Anonymisation</h3>
       <div class="pmd-profile-info">
       <label>Nom principal<span class="pmd-profile-field">${profileTagIcon}<input class="pmd-input" name="label" value="${escapeHtml(node?.label || '')}" required></span></label>

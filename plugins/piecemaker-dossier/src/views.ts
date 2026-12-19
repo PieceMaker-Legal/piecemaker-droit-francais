@@ -105,6 +105,7 @@ function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccS
     const other = nodesById.get(link.fromNodeId === node.id ? link.toNodeId : link.fromNodeId);
     return link.relation !== 'mentions' && (other?.kind === 'person' || other?.kind === 'company');
   }) : [];
+  const history = partyHistoryMarkup(node, graph);
   const kind = profileKind(node);
   const accent = side === 'client' ? 'client' : side === 'adversaire' ? 'adverse' : 'neutral';
   return `
@@ -127,9 +128,9 @@ function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccS
         }).join('<div class="pmd-related-separator"></div>') : '<div class="pmd-relation-empty">Glissez un profil ici<br>pour établir un lien</div>'}
         ${relations.length ? '<div class="pmd-drop-hint">Glissez un autre profil ici pour ajouter un lien</div>' : ''}
       </div>` : ''}
-      ${profileFields(node, graph, nodesById)}
+      ${profileFields(node, graph, nodesById, history?.registry)}
       ${companyEnrichment(node, graph, state)}
-      ${partyHistoryMarkup(node, graph)}
+      ${history ? `<details class="pmd-company-enrichment pmd-party-history"><summary>Historique judiciaire${history.summary}</summary>${history.judicial}</details>` : ''}
     </article>`;
 }
 
@@ -244,10 +245,10 @@ function companyEnrichment(node: KnowledgeNode, graph: KnowledgeSnapshot, state?
 }
 
 function fieldList(fields: (string | undefined)[][]): string {
-  return `<dl>${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
+  return `<dl class="pmd-company-fields">${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
 }
 
-function profileFields(node: KnowledgeNode, graph: KnowledgeSnapshot, nodes: Map<string, KnowledgeNode>): string {
+function profileFields(node: KnowledgeNode, graph: KnowledgeSnapshot, nodes: Map<string, KnowledgeNode>, sources = ''): string {
   const fields: string[][] = [];
   if (node.kind === 'company') {
     const registry = node.data.registrePublic as Record<string, unknown> | undefined;
@@ -264,7 +265,7 @@ function profileFields(node: KnowledgeNode, graph: KnowledgeSnapshot, nodes: Map
     if (!designatedCompany(node) && (relation === 'siren' || relation === 'siret')) fields.push([relation.toUpperCase(), target.label]);
     if (!designatedCompany(node) && relation === 'dirigeant') fields.push([textValue(link.data.role) || 'Dirigeant', target.label]);
   }
-  return fields.some(([, value]) => value) ? `<div class="pmd-company-enrichment pmd-company-result">${fieldList(fields)}</div>` : '';
+  return sources || fields.some(([, value]) => value) ? `<div class="pmd-company-enrichment">${fieldList(fields)}${sources}</div>` : '';
 }
 
 export function companySearchResultMarkup(result: CompanySearchResult, companyId: string, index: number): string {
@@ -369,13 +370,13 @@ function historySource(value: unknown, title: string): string {
   return `<a class="pmd-company-result-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)} ↗</a>`;
 }
 
-export function partyHistoryMarkup(node: KnowledgeNode, graph: KnowledgeSnapshot): string {
-  if (node.kind !== 'company') return '';
+export function partyHistoryMarkup(node: KnowledgeNode | null, graph: KnowledgeSnapshot) {
+  if (node?.kind !== 'company') return null;
   const status = node.data.historique as Record<string, unknown> | undefined;
   const ids = new Set(graph.links.filter((link) => link.fromNodeId === node.id).map((link) => link.toNodeId));
   const records = graph.nodes.filter((entry) => ids.has(entry.id) && entry.data.historyType)
     .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
-  if (!status && !records.some((entry) => entry.data.historyType !== 'capital')) return '';
+  if (!status && !records.some((entry) => entry.data.historyType !== 'capital')) return null;
   const judgments = records.filter((entry) => entry.data.historyType === 'jugement');
   const decisions = records.filter((entry) => entry.data.historyType === 'decision');
   const publications = records.filter((entry) => entry.data.historyType === 'bodacc');
@@ -393,17 +394,14 @@ export function partyHistoryMarkup(node: KnowledgeNode, graph: KnowledgeSnapshot
       ${Array.isArray(data.dispositif) && data.dispositif.length ? `<details><summary>Dispositif</summary>${data.dispositif.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</details>` : ''}
       ${historySource(data.source, source)} ${historySource(data.judilibre, 'Judilibre')}</li>`;
   };
-  return `<section class="pmd-party-history">
-    <h3>Identité et capital</h3>
-    <strong>${escapeHtml(node.data.capital || 'Capital non communiqué')}</strong>
+  const registry = `
     ${node.data.capital && node.data.capital === node.data.capitalImporte ? historySource(node.data.capitalSource, `Capital · ${textValue(node.data.capitalOrigine)} du ${historyDate(node.data.capitalDate)}`) : ''}
     ${status?.rneDisponible === false && /^\d{9}$/.test(textValue(status.siren)) ? `<p>Capital non vérifié au RNE lors de cette recherche. ${historySource(`https://data.inpi.fr/export/companies?format=pdf&ids=%5B${status.siren}%5D`, 'Consulter l’attestation INPI')}</p>` : ''}
     ${registers.map((entry) => `<details><summary>Registre Public · ${historyDate(entry.data.consulteLe)}</summary><p>${escapeHtml(entry.data.summary)}</p><pre>${escapeHtml(entry.data.details)}</pre>${historySource(entry.data.source, 'Fiche du registre')}</details>`).join('')}
     ${node.data.capitalSaisi && node.data.capitalSaisi !== node.data.capital ? `<p>Ancien montant saisi · ${escapeHtml(node.data.capitalSaisi)}</p>` : ''}
     ${certificates.length > 1 ? `<details><summary>Attestations RNE</summary>${certificates.map((entry) => `<p>${historyDate(entry.date)} · ${escapeHtml(entry.data.capital)}</p>`).join('')}</details>` : ''}
-  </section>
-  <section class="pmd-party-history">
-    <h3>Historique judiciaire</h3>
+  `.trim();
+  const judicial = `
     ${status?.consulteLe ? `<small>Dernière recherche le ${historyDate(status.consulteLe)}</small>` : ''}
     ${warnings.map((warning) => `<p role="status">${escapeHtml(warning)}</p>`).join('')}
     <h4>Procédures collectives · ${judgments.length}</h4>
@@ -413,5 +411,7 @@ export function partyHistoryMarkup(node: KnowledgeNode, graph: KnowledgeSnapshot
       <ol>${decisions.map(item).join('')}</ol>
     </details>
     <details><summary>Publications BODACC · ${publications.length}</summary><ol>${publications.map(item).join('')}</ol></details>
-  </section>`;
+  `;
+  const summary = judgments.length ? ` · ${judgments.length} jugement${judgments.length > 1 ? 's' : ''}` : '';
+  return { registry: registry ? `<div class="pmd-party-history pmd-registry">${registry}</div>` : '', judicial, summary };
 }

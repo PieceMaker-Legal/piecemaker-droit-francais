@@ -266,7 +266,9 @@ it('affiche les données enregistrées en distinguant décision, publication et 
     data: { historyType: 'jugement', publication: '2026-01-10', complement: '<script>Exemple</script>', source: 'javascript:alert(1)' } };
   const html = generalView({ graph: { ...snapshot, nodes: [company, entry], links: [{ projectId: company.projectId, fromNodeId: company.id, toNodeId: entry.id, relation: 'procedure_collective', data: {} }] } });
   const card = JSDOM.fragment(html);
-  expect(card.textContent).toContain('Capital · RNE du 01/02/2026');
+  expect(card.textContent?.match(/750 EUR/g)).toHaveLength(1);
+  expect(card.querySelector('.pmd-company-fields + .pmd-registry')?.textContent).toContain('Capital · RNE du 01/02/2026');
+  expect(card.querySelector('details.pmd-party-history > summary')?.textContent).toBe('Historique judiciaire · 1 jugement');
   expect(card.textContent).toContain('03/01/2026 · Redressement judiciaire');
   expect(card.textContent).toContain('Publié le 10/01/2026');
   expect(card.querySelector('script, a[href^="javascript:"]')).toBeNull();
