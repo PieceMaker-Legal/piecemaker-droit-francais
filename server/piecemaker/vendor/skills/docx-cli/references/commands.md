@@ -186,4 +186,4 @@ pm docx notes "Projet.docx" --liaisons '[{"note":1,"piece":"Accord.pdf","quotes"
 pm docx sources "Projet.docx" --compact
 ```
 
-For MCP, pass the same array as `links` alongside `document`. Use `pm docx sources "Projet.docx"` for all notes. A green result confirms the excerpt was found. Report unsupported claims and unknown dates explicitly.
+For MCP, pass the same array as `links` alongside `document`. Use `pm docx sources "Projet.docx"` for one result per cited passage. A green result confirms the excerpt was found. Report unsupported claims and unknown dates explicitly.

@@ -71,7 +71,7 @@ export async function loadArchive(file: string): Promise<JSZip> {
   try { return await JSZip.loadAsync(bytes); } catch { throw new DocxNoteCitationError('Document Word illisible.'); }
 }
 
-export async function noteFingerprints(archive: JSZip, types: NoteType[]) {
+export async function noteFingerprints(archive: JSZip, types: NoteType[], references?: Map<string, string>) {
   const fingerprints = new Map<string, string>();
   const documentPart = archive.file('word/document.xml');
   if (!documentPart) return fingerprints;
@@ -88,6 +88,7 @@ export async function noteFingerprints(archive: JSZip, types: NoteType[]) {
       const kind = note.getAttributeNS(WORD_NAMESPACE, 'type');
       const key = `${type}:${id}`;
       if (!referenced.has(id) || fingerprints.has(key) || (kind && kind !== 'normal')) continue;
+      references?.set(key, [...note.getElementsByTagNameNS(WORD_NAMESPACE, 't')].map((node) => node.textContent).join('').trim());
       fingerprints.set(key, hash([...note.childNodes].map((node) => new XMLSerializer().serializeToString(node)).join('')));
     }
   }

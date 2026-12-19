@@ -41,9 +41,9 @@ test('reads by dossier and document without a chat session token', async (t) => 
   assert.equal(citation.sources[0].id, 'source-fictive');
   const overviewResponse = await fetch(`http://127.0.0.1:${address.port}/docx-note-citations?projectId=project-fictif&path=acte.docx&overview=1`);
   assert.equal(overviewResponse.status, 200);
-  const overview = await overviewResponse.json() as { notes: Array<{ number: number; status: string; excerpt: string; sources: Array<{ id: string }> }> };
-  assert.deepEqual(overview.notes.map(({ number, status, excerpt, sources }) => ({ number, status, excerpt, source: sources[0]?.id })), [
-    { number: 1, status: 'vert', excerpt: 'Phrase fictive.', source: 'source-fictive' },
+  const overview = await overviewResponse.json() as { citations: Array<{ number: number; status: string; excerpt: string; title: string }> };
+  assert.deepEqual(overview.citations.map(({ number, status, excerpt, title }) => ({ number, status, excerpt, title })), [
+    { number: 1, status: 'vert', excerpt: 'Phrase fictive.', title: 'source.txt' },
   ]);
   const source = await fetch(`http://127.0.0.1:${address.port}/docx-note-citations?projectId=project-fictif&path=acte.docx&type=footnote&id=7&sourceId=source-fictive`);
   assert.equal(source.status, 200);

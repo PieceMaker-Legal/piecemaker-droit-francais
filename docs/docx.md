@@ -162,7 +162,10 @@ Le fichier Word conserve le commentaire et ses réponses. Le journal des décisi
   Sources du volet du document. Un changement de fichier écarte la cible
   précédente.
 - `DocxSourcesPanel.tsx` demande la liste avec `?overview=1`. Le serveur réutilise le contrôle de `pm docx sources`.
-  Une note sans liaison reste visible. Une source verte confirme la présence de l’extrait, sans garantir sa portée juridique.
+  Le volet affiche une ligne par extrait, avec le titre de la source. Une référence sans liaison reste rouge.
+  Si une seule citation est liée, le contrôle relit le passage entre guillemets juste avant l’appel dans le même paragraphe.
+  Dans les autres cas, il vérifie les extraits enregistrés. Pour le droit, il utilise la copie conservée.
+  Le vert confirme la présence du passage sans garantir sa portée juridique. Le rouge inclut les résultats jaunes du workflow.
   Pour une note précise, le volet lit la liste des sources avec
   `/api/piecemaker/docx-note-citations`. Il appelle le résolveur seulement
   après le choix d’une source, ou automatiquement s’il n’y en a qu’une.
@@ -180,7 +183,7 @@ Le fichier Word conserve le commentaire et ses réponses. Le journal des décisi
   Pour les classeurs, `--feuille` et `--cellule` désignent une cellule. Pour le droit, `--date` demande un contrôle de vigueur.
   Le MCP unifié expose `features.case.link_note_source`, `features.case.link_note_sources` et `features.case.check_docx_sources`.
   La commande `pm docx notes` valide jusqu’à 100 liaisons avant de remplacer le registre.
-  La commande `pm docx sources --compact` renvoie les totaux et les anomalies avec type et rang.
+  La commande `pm docx sources --compact` compte les citations et renvoie les anomalies avec type et rang.
   Le [guide de commandes](../server/piecemaker/vendor/skills/docx-cli/references/commands.md#link-notes) donne les arguments et les exemples.
 - Une note sans source garde le comportement natif d’Eigenpal. Le sélecteur
   permet de choisir entre plusieurs sources. Fermer le volet rend le focus à

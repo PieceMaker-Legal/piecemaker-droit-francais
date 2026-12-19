@@ -51,13 +51,14 @@ export type DocxNoteSourcesCompact = {
 };
 
 export type DocxNoteCitationOverview = {
-  notes: Array<{
+  citations: Array<{
+    title: string;
+    quote?: string;
     type: 'footnote' | 'endnote';
     id: number;
     number: number;
     excerpt: string;
     explanation?: string;
     status: 'vert' | 'jaune' | 'rouge';
-    sources: DocxNoteCitationSource[];
   }>;
 };

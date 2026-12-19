@@ -13,7 +13,7 @@ const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const reference = (id: number) => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
 const footnote = (id: number) => `<w:footnote w:id="${id}"><w:p><w:r><w:t>note ${id}</w:t></w:r></w:p></w:footnote>`;
 
-test('classe chaque note en vert, jaune ou rouge avec le texte qui précède l’appel', async (t) => {
+test('classe chaque citation en vert, jaune ou rouge avec le texte qui précède l’appel', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'pm-sources-check-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const zip = new JSZip();
@@ -35,12 +35,12 @@ test('classe chaque note en vert, jaune ou rouge avec le texte qui précède l�
   const elements = await checkDocxSources(root, 'acte.docx');
 
   assert.deepEqual(elements.map(({ titre, statut, cible }) => ({ titre, statut, cible })), [
-    { titre: 'Note 1', statut: 'vert', cible: 'Introduction. Jean Dupont a signé le contrat.' },
-    { titre: 'Note 2', statut: 'jaune', cible: 'Le prix est fixé.' },
-    { titre: 'Note 3', statut: 'rouge', cible: 'Le prix est fixé. Il est dû.' },
+    { titre: 'piece.txt', statut: 'vert', cible: 'Introduction. Jean Dupont a signé le contrat.' },
+    { titre: 'piece.txt', statut: 'jaune', cible: 'Le prix est fixé.' },
+    { titre: 'note 4', statut: 'rouge', cible: 'Le prix est fixé. Il est dû.' },
   ]);
   assert.match(elements[0].explication, /extrait retrouvé mot pour mot/);
-  assert.equal(elements[2].explication, 'Aucune source liée à cette note.');
+  assert.equal(elements[2].explication, 'Source non liée.');
 });
 
 test('garde la fin du paragraphe, coupée sur un mot, quand le texte avant l’appel est long', async (t) => {
@@ -76,11 +76,13 @@ test('expose une vue ordonnée avec statuts workflow et extraits consultables', 
   await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 2, [evidence('source-2')]);
   await writeDocxNoteCitations(root, 'acte.docx', 'footnote', 3, [evidence('source-3')]);
 
+  zip.file('word/document.xml', `<w:document xmlns:w="${ns}">${body.replace('Phrase fictive deux.', '« Passage modifié »')}</w:document>`);
+  await writeFile(path.join(root, 'acte.docx'), await zip.generateAsync({ type: 'nodebuffer' }));
   const overview = await readDocxNoteCitationOverview(root, 'acte.docx');
 
-  assert.deepEqual(overview.notes.map(({ number, id, status, excerpt, sources }) => ({ number, id, status, excerpt, source: sources[0]?.id, quote: sources[0]?.quotes[0]?.quote })), [
-    { number: 1, id: 2, status: 'vert', excerpt: 'Phrase fictive un.', source: 'source-2', quote: 'Passage fictif' },
-    { number: 2, id: 3, status: 'vert', excerpt: 'Phrase fictive deux.', source: 'source-3', quote: 'Passage fictif' },
+  assert.deepEqual(overview.citations.map(({ number, id, status, excerpt, title, quote }) => ({ number, id, status, excerpt, title, quote })), [
+    { number: 1, id: 2, status: 'vert', excerpt: 'Phrase fictive un.', title: 'piece.txt', quote: 'Passage fictif' },
+    { number: 2, id: 3, status: 'rouge', excerpt: '« Passage modifié »', title: 'piece.txt', quote: 'Passage modifié' },
   ]);
 });
 
@@ -115,8 +117,9 @@ test('ouvre le document et le registre une seule fois pendant une vérification'
 
   assert.equal(loads.mock.callCount(), 1);
   assert.deepEqual(elements, [
-    { titre: 'Note 1', statut: 'vert', explication: 'piece.txt : extrait retrouvé mot pour mot', cible: 'Premier passage. Jean Dupont a signé.' },
-    { titre: 'Note 2', statut: 'rouge', explication: 'piece.txt : extrait retrouvé mot pour mot ; autre.txt : la source a changé depuis la liaison', cible: 'Deuxième passage fictif.' },
-    { titre: 'Note 3', statut: 'rouge', explication: 'Aucune source liée à cette note.', cible: 'Troisième passage.' },
+    { titre: 'piece.txt', statut: 'vert', explication: '« Passage fictif » — extrait retrouvé mot pour mot', cible: 'Premier passage. Jean Dupont a signé.' },
+    { titre: 'piece.txt', statut: 'vert', explication: '« Passage fictif » — extrait retrouvé mot pour mot', cible: 'Deuxième passage fictif.' },
+    { titre: 'autre.txt', statut: 'rouge', explication: '« texte fictif » — source modifiée ou extrait introuvable', cible: 'Deuxième passage fictif.' },
+    { titre: 'note 4', statut: 'rouge', explication: 'Source non liée.', cible: 'Troisième passage.' },
   ]);
 });
