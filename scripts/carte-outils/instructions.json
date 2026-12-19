@@ -2284,7 +2284,7 @@
     {
       "id": "mcp-artifacts--publish-url",
       "titre": "Lien inconnu",
-      "quand": "Quand read, list, publish, save_view, delete, open, pin, unpin ou une action de ArtifactData vise un artefact inconnu.",
+      "quand": "Quand read, list, publish, save_view, delete, open, pin, unpin, une action d’ArtifactData ou ArtifactComments.read, reply ou resolve vise un artefact inconnu.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -2882,6 +2882,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
+      "rang": 0,
       "ancre": "Thread id, from artifacts.ArtifactComments.read."
     },
     {
@@ -2915,9 +2916,30 @@
       "ancre": "Invalid arguments. text: must be at most ${LIMITS.reply} bytes."
     },
     {
+      "id": "mcp-artifacts--artifactcomments-resolve-description",
+      "titre": "Description (ArtifactComments.resolve)",
+      "quand": "Schéma d'ArtifactComments.resolve.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Mark a comment thread on an artifact as resolved after you act on it."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-resolve-thread-id",
+      "titre": "Paramètre thread_id (ArtifactComments.resolve)",
+      "quand": "Schéma d'ArtifactComments.resolve.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "rang": 1,
+      "ancre": "Thread id, from artifacts.ArtifactComments.read."
+    },
+    {
       "id": "mcp-artifacts--artifactcomments-read-sans-fil",
-      "titre": "Aucun fil (ArtifactComments.read et reply)",
-      "quand": "Erreur d'ArtifactComments.read et reply.",
+      "titre": "Aucun fil (ArtifactComments.read, reply et resolve)",
+      "quand": "Erreur d'ArtifactComments.read, reply et resolve.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -2926,8 +2948,8 @@
     },
     {
       "id": "mcp-artifacts--artifactcomments-read-fil-introuvable",
-      "titre": "Fil introuvable (ArtifactComments.read et reply)",
-      "quand": "Erreur d'ArtifactComments.read et reply.",
+      "titre": "Fil introuvable (ArtifactComments.read, reply et resolve)",
+      "quand": "Erreur d'ArtifactComments.read, reply et resolve.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",

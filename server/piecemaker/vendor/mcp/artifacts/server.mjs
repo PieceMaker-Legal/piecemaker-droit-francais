@@ -286,16 +286,16 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         required(answer, 'text', action);
         if (!answer.trim()) return text('Invalid arguments. text: must contain a character that is not a space, tab or line break.', true);
         if (Buffer.byteLength(answer) > LIMITS.reply) return text(`Invalid arguments. text: must be at most ${LIMITS.reply} bytes.`, true);
-        try {
-          return text(await comments.reply(id, threadId, answer));
-        } catch (error) {
-          if (error.code === 'not_found') return missingThread(await comments.read(id));
-          throw error;
-        }
       }
-      return text(await comments.resolve(id, threadId));
+      try {
+        if (action === 'reply') return text(await comments.reply(id, threadId, answer));
+        return text(await comments.resolve(id, threadId));
+      } catch (error) {
+        if (error.code === 'not_found') return missingThread(await comments.read(id));
+        throw error;
+      }
     } catch (error) {
-      if ((action === 'read' || action === 'reply') && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
+      if (action !== 'annotate' && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
       return failure(error);
     }
   });

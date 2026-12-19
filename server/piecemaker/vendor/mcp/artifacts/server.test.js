@@ -555,7 +555,7 @@ test('ArtifactComments.reply names text for white space and oversized UTF-8 inpu
   });
 });
 
-for (const args of [{ action: 'read', thread_id: 'missing' }, { action: 'reply', thread_id: 'missing', text: 'Done.' }]) {
+for (const args of [{ action: 'read', thread_id: 'missing' }, { action: 'reply', thread_id: 'missing', text: 'Done.' }, { action: 'resolve', thread_id: 'missing' }]) {
   test(`ArtifactComments.${args.action} distinguishes a missing thread from an empty review`, async () => {
     const { call, write, root } = await connect();
     write('page.html', PAGE);
