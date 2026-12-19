@@ -96,8 +96,23 @@ function positionLabel(node: KnowledgeNode): string {
   return labelsByPosition[position] || position || 'Non précisée';
 }
 
-function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccScanState): string {
+function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccScanState, compact = false): string {
   const side = textValue(node.data.partySide);
+  const kind = profileKind(node);
+  const accent = side === 'client' ? 'client' : side === 'adversaire' ? 'adverse' : 'neutral';
+  const subtitle = compact ? (node.kind === 'company' ? textValue(node.data.legalForm) : '') : kind.label;
+  const header = `
+    <article class="pmd-profile-card" data-side="${accent}" draggable="true" data-profile-id="${escapeHtml(node.id)}">
+      <div class="pmd-profile-accent"></div>
+      <div class="pmd-card-head">
+        <span class="pmd-kind-icon" data-kind="${kind.kind}">${kind.icon}</span>
+        <div class="pmd-profile-heading"><div class="pmd-card-title">${escapeHtml(node.label || 'Sans libellé')}</div>${subtitle ? `<div class="pmd-profile-kind">${escapeHtml(subtitle)}</div>` : ''}</div>
+        <div class="pmd-profile-menu-wrap">
+          <button class="pmd-profile-menu-trigger" data-node-menu aria-label="Options pour ${escapeHtml(node.label)}">${moreIcon}</button>
+          <div class="pmd-profile-menu"><button data-edit-node="${escapeHtml(node.id)}">${userIcon}<span>Modifier</span></button><button class="pmd-menu-danger" data-delete-node="${escapeHtml(node.id)}">×<span>Supprimer</span></button></div>
+        </div>
+      </div>`;
+  if (compact) return `${header}</article>`;
   const showRelations = side === 'client' || side === 'adversaire';
   const nodesById = new Map(graph.nodes.map((entry) => [entry.id, entry]));
   const relations = showRelations ? graph.links.filter((link) => {
@@ -107,19 +122,7 @@ function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccS
     return link.relation !== 'mentions' && (other?.kind === 'person' || other?.kind === 'company');
   }) : [];
   const history = partyHistoryMarkup(node, graph);
-  const kind = profileKind(node);
-  const accent = side === 'client' ? 'client' : side === 'adversaire' ? 'adverse' : 'neutral';
-  return `
-    <article class="pmd-profile-card" data-side="${accent}" draggable="true" data-profile-id="${escapeHtml(node.id)}">
-      <div class="pmd-profile-accent"></div>
-      <div class="pmd-card-head">
-        <span class="pmd-kind-icon" data-kind="${kind.kind}">${kind.icon}</span>
-        <div class="pmd-profile-heading"><div class="pmd-card-title">${escapeHtml(node.label || 'Sans libellé')}</div><div class="pmd-profile-kind">${escapeHtml(kind.label)}</div></div>
-        <div class="pmd-profile-menu-wrap">
-          <button class="pmd-profile-menu-trigger" data-node-menu aria-label="Options pour ${escapeHtml(node.label)}">${moreIcon}</button>
-          <div class="pmd-profile-menu"><button data-edit-node="${escapeHtml(node.id)}">${userIcon}<span>Modifier</span></button><button class="pmd-menu-danger" data-delete-node="${escapeHtml(node.id)}">×<span>Supprimer</span></button></div>
-        </div>
-      </div>
+  return `${header}
       ${side === 'client' || side === 'adversaire' ? `<div class="pmd-party-line"><span class="pmd-party-badge" data-side="${accent}">${side === 'client' ? 'Partie cliente' : 'Partie adverse'} · ${escapeHtml(positionLabel(node))}<button type="button" class="pmd-party-badge-remove" data-remove-party="${escapeHtml(node.id)}" aria-label="Retirer la désignation de partie" title="Retirer la désignation de partie">×</button></span></div>` : ''}
       ${showRelations ? `<div class="pmd-relations-box" data-relation-drop="${escapeHtml(node.id)}">
         ${relations.length ? relations.map((link) => {
@@ -193,12 +196,7 @@ export function generalView(data: ViewData, tiersCollapsed = false, job: ScanJob
   const tiers = entities.filter((node) => (node.kind === 'person' || node.kind === 'company') && node.data.partySide !== 'client' && node.data.partySide !== 'adversaire');
   const scanned = Boolean(data.graph.anonymizationComplete);
   const scanning = Boolean(job && job.state === 'running');
-  const card = (node: KnowledgeNode) => {
-    if (!compact) return nodeCard(node, data.graph, states.get(node.id));
-    const form = node.kind === 'company' ? textValue(node.data.legalForm) : '';
-    const id = escapeHtml(node.id);
-    return `<button type="button" class="pmd-party-summary" draggable="true" data-profile-id="${id}" data-edit-node="${id}"><span>${escapeHtml(node.label || 'Sans libellé')}</span>${form ? `<small>${escapeHtml(form)}</small>` : ''}</button>`;
-  };
+  const card = (node: KnowledgeNode) => nodeCard(node, data.graph, states.get(node.id), compact);
   return `
     <div class="pmd-general">
     ${clients.length || adversaries.length || tiers.length ? `<div class="pmd-party-layout" data-tiers-collapsed="${tiersCollapsed}"><div class="pmd-party-columns">
