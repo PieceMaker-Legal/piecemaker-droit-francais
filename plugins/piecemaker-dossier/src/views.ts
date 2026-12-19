@@ -204,6 +204,14 @@ export function generalView(data: ViewData, tiersCollapsed = false, job: ScanJob
   `;
 }
 
+export function validatedCompany(graph: KnowledgeSnapshot, id: string, result: CompanySearchResult): KnowledgeNode {
+  const name = (result.fields.legalName || result.name).trim();
+  const matches = graph.nodes.filter((node) => node.kind === 'company' && node.label === name && companyIdentifiers(node, graph).siren === result.siren);
+  const company = matches.find((node) => node.id === id) || (matches.length === 1 && matches[0]);
+  if (!company) throw new Error('La fiche a changé. Relancez la recherche.');
+  return company;
+}
+
 function companyIdentifiers(node: KnowledgeNode, graph: KnowledgeSnapshot): { siren: string; siret: string } {
   const identifiers = { siren: '', siret: '' };
   for (const link of graph.links.filter((entry) => entry.fromNodeId === node.id || entry.toNodeId === node.id)) {

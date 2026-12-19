@@ -1,5 +1,5 @@
 import { partyHistoryOperations } from './party-history.js';
-import type { BodaccSearchResult, CompanySearchResult } from './api.js';
+import type { CompanySearchResult } from './api.js';
 import { codeRegistry, nodeCode } from './party-codes.js';
 import type { PartySide } from './party-codes.js';
 import type { JsonData, KnowledgeNode, KnowledgeSnapshot, KnowledgeUpdateOperation, NodeKind } from './types.js';
@@ -35,7 +35,7 @@ export function matchingAddress(nodes: KnowledgeNode[], value: string): Knowledg
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function buildCompanyValidationOperations(result: CompanySearchResult, input: CompanyValidationInput, graph: KnowledgeSnapshot, history?: BodaccSearchResult | null): KnowledgeUpdateOperation[] {
+export function buildCompanyValidationOperations(result: CompanySearchResult, input: CompanyValidationInput, graph: KnowledgeSnapshot): KnowledgeUpdateOperation[] {
   const fields = result.fields;
   const legalForm = clean(fields.legalForm) || /^([A-Z][A-Z0-9.-]{1,9})\s*·/.exec(result.summary)?.[1] || input.legalForm;
   const legalName = clean(fields.legalName) || clean(result.name);
@@ -116,10 +116,9 @@ export function buildCompanyValidationOperations(result: CompanySearchResult, in
     operations.push({ op: 'link', link: { fromNodeId: companyId, toNodeId: nodeId, relation: previous?.relation || 'dirigeant', data } });
     operations.push({ op: 'cite', citation: { fromNodeId: companyId, toNodeId: nodeId, relation: 'dirigeant', texte: director.name, source: PUBLIC_REGISTER_SOURCE } });
   }
-  if (history === null) companyData.historique = { consulteLe: new Date().toISOString(), bodaccDisponible: false, avertissements: ['Recherche judiciaire indisponible. Relancez la recherche.'] };
   mapDirectorDates(graph, operations);
   const mapped = new Set(operations.flatMap((operation) => operation.op === 'upsertMapping' ? [operation.mapping.real] : []));
-  const archive = partyHistoryOperations(graph, { id: companyId, kind: 'company', label: legalName, aliases, data: companyData }, history || null, result);
+  const archive = partyHistoryOperations(graph, { id: companyId, kind: 'company', label: legalName, aliases, data: companyData }, null, result);
   operations.push(...archive.filter((operation) => operation.op !== 'upsertMapping' || !mapped.has(operation.mapping.real)));
   operations.push({ op: 'syncPartyCode', nodeId: companyId, customCode: input.maskedCode });
   return operations;

@@ -14,9 +14,9 @@ import { askConfirm, askPrompt, bindAliasEditors, deleteEntity, documentEditor, 
 import { removedAliasOperations } from './exclusions.js';
 import { partyCodeChange, partyRemovalOperations } from './party-codes.js';
 import { PLUGIN_STYLES } from './styles.js';
-import { chronologyView, graphView, proposalBanner, documentResource, escapeHtml, linksMarkup, generalView, mappingView, nodeVariants, parseAliases, scanPercentLabel, scanProgress, shell } from './views.js';
+import { validatedCompany, chronologyView, graphView, proposalBanner, documentResource, escapeHtml, linksMarkup, generalView, mappingView, nodeVariants, parseAliases, scanPercentLabel, scanProgress, shell } from './views.js';
 import type { BodaccScanState, Tab, ViewData } from './views.js';
-import type { ScanJob } from './api.js';
+import type { CompanySearchResult, ScanJob } from './api.js';
 import type { KnowledgeUpdateOperation } from './types.js';
 import type { PartySide } from './party-codes.js';
 
@@ -111,7 +111,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     return Boolean(company && company.kind === 'company' && (company.data.partySide === 'client' || company.data.partySide === 'adversaire'));
   };
 
-  const searchBodaccCompany = async (companyId: string, siren: string, siret: string) => {
+  const searchBodaccCompany = async (companyId: string, siren: string, siret: string, registry?: CompanySearchResult) => {
     if (!designatedCompany(companyId)) return;
     const state = bodaccStates.get(companyId) || { status: 'idle' as const };
     if (!siren && !siret) {
@@ -129,12 +129,12 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       const project = context.project;
       const company = data?.graph.nodes.find((node) => node.id === companyId);
       if (!project || !company) return;
-      const result = await knowledgeApi.searchBodacc(project.path, siren, siret, company.label);
+      const result = await knowledgeApi.searchBodacc(registry ? '' : project.path, siren, siret, registry?.name || company.label);
       if (project.name !== context.project?.name) return;
       const graph = await knowledgeApi.graph(project.name);
       const current = graph.nodes.find((node) => node.id === companyId);
       if (!current || current.updatedAt !== company.updatedAt || project.name !== context.project?.name) throw new Error('La fiche a changé. Relancez la recherche.');
-      await save(partyHistoryOperations(graph, current, result));
+      await save(partyHistoryOperations(graph, current, result, registry));
       state.status = 'idle';
       if (result.reportPath) api.openFileInEditor(result.reportPath);
     } catch (error) {
@@ -280,7 +280,8 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     if (job && job.state === 'running' && context.project?.name === projectId) await followScan(job);
   };
 
-  const save = async (operations: KnowledgeUpdateOperation[]) => {
+  const save = async (operations: KnowledgeUpdateOperation[], projectId?: string) => {
+    if (projectId && projectId !== context.project?.name) throw new Error('Le dossier a changé.');
     if (!context.project) return;
     viewCache.delete(context.project.name);
     await knowledgeApi.update(context.project.name, operations);
@@ -567,24 +568,19 @@ export function mount(container: HTMLElement, api: PluginApi): void {
         void (async () => {
           try {
             const projectId = context.project?.name;
-            button.textContent = 'Recherche BODACC et jurisprudence…';
-            const history = await knowledgeApi.searchBodacc('', result.siren, result.fields.siret, result.name).catch(() => null);
-            if (context.project?.name !== projectId || !button.isConnected) return;
+            button.textContent = 'Enregistrement…';
             const operations = buildCompanyValidationOperations(result, {
               nodeId: company.id,
               node: company,
               partySide: (typeof company.data.partySide === 'string' ? company.data.partySide : '') as PartySide,
               position: typeof company.data.position === 'string' ? company.data.position : '',
               legalForm: typeof company.data.legalForm === 'string' ? company.data.legalForm : '',
-            }, data.graph, history);
+            }, data.graph);
             await save(operations);
-            const nextId = data?.graph.mappings.find((mapping) => mapping.real === (result.fields.legalName || result.name))?.nodeId || companyId;
-            const nextState = bodaccStates.get(companyId) || { status: 'idle' as const };
-            nextState.companySearchStatus = 'idle';
-            nextState.companySearchResults = [];
+            if (context.project?.name !== projectId) return;
+            const nextId = validatedCompany(data.graph, companyId, result).id;
             bodaccStates.delete(companyId);
-            bodaccStates.set(nextId, nextState);
-            render();
+            void searchBodaccCompany(nextId, result.siren, result.fields.siret, result);
           } catch (error) {
             const nextState = bodaccStates.get(companyId) || { status: 'idle' as const };
             nextState.companySearchStatus = 'error';

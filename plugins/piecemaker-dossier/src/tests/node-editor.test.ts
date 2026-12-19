@@ -181,7 +181,8 @@ describe('entity editor', () => {
   });
 
   it('searches companies in a separate popup and saves only the chosen identity', async () => {
-    vi.spyOn(knowledgeApi, 'searchBodacc').mockRejectedValue(new Error('Hors ligne'));
+    const history = vi.spyOn(knowledgeApi, 'searchBodacc').mockRejectedValue(new Error('Hors ligne'));
+    vi.spyOn(knowledgeApi, 'graph').mockResolvedValue({ ...graph(), nodes: [{ ...company, data: { ...company.data, siren: registryCompany.siren, capital: '10 000 EUR' } }] });
     const search = vi.spyOn(knowledgeApi, 'searchCompanies').mockResolvedValue({ query: company.label, results: [registryCompany, { ...registryCompany, name: 'Autre Société Exemple', siren: '987654321' }] });
     const save = vi.fn().mockResolvedValue(undefined);
     nodeEditor(root, { graph: graphWithAddress() }, company, save);
@@ -199,7 +200,33 @@ describe('entity editor', () => {
       { op: 'syncPartyCode', nodeId: company.id, customCode: 'ENTITE_EXEMPLE_07' },
       expect.objectContaining({ op: 'link', link: expect.objectContaining({ relation: 'SIREN' }) }),
     ]));
-    await vi.waitFor(() => expect(root.querySelector('.pmd-company-search-dialog')).toBeNull());
+    expect(root.querySelector('.pmd-company-search-dialog')).toBeNull();
+    await vi.waitFor(() => expect(root.querySelector('[data-node-form] [role="status"]')?.textContent).toBe('Hors ligne'));
+    expect(history).toHaveBeenCalledOnce();
+    expect(input('capital').value).toBe('10 000 EUR');
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it('closes the registry immediately and saves history separately on the renamed profile', async () => {
+    const saved = { ...company, id: 'entity:ENTITE_EXEMPLE_07', data: { ...company.data, siren: registryCompany.siren, capital: '10 000 EUR' } };
+    const snapshot = { ...graph(), nodes: [saved] };
+    vi.spyOn(knowledgeApi, 'graph').mockResolvedValue(snapshot);
+    vi.spyOn(knowledgeApi, 'searchCompanies').mockResolvedValue({ query: company.label, results: [registryCompany] });
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof knowledgeApi.searchBodacc>>>();
+    vi.spyOn(knowledgeApi, 'searchBodacc').mockReturnValue(pending.promise);
+    const save = vi.fn().mockResolvedValue(undefined);
+    nodeEditor(root, { graph: graph() }, company, save);
+    root.querySelector<HTMLButtonElement>('[data-search-identity]')!.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-company-result]')).toBeTruthy());
+    root.querySelector<HTMLButtonElement>('[data-company-result]')!.click();
+    expect(root.querySelector('.pmd-company-search-dialog')).toBeNull();
+    await vi.waitFor(() => expect(root.querySelector('[data-node-form] [role="status"]')?.textContent).toContain('Recherche BODACC'));
+    expect(save).toHaveBeenCalledOnce();
+    expect(input('capital').value).toBe('10 000 EUR');
+    pending.resolve({ siren: registryCompany.siren, total: 0, alertes: [], annonces: [], reportPath: '', consulteLe: '2026-01-01', bodaccDisponible: true, avertissements: [], decisions: [] });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][0]).toEqual([expect.objectContaining({ op: 'upsertNode', node: expect.objectContaining({ id: saved.id, data: expect.objectContaining({ historique: expect.anything() }) }) })]);
+    expect(root.querySelector('[data-node-form] [role="status"]')).toBeNull();
   });
 
   it('allows retrying a failed registry search and closing without saving', async () => {

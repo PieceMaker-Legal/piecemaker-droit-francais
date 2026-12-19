@@ -1,4 +1,4 @@
-import { partyHistoryMarkup, aliasEditorMarkup, citationListMarkup, companySearchResultMarkup, documentResource, documentTitle, entityKinds, escapeHtml, kindLabels, natureOptionsMarkup, nodeVariants, parseAliases, proposedPieceName, textValue, dateFor } from './views.js';
+import { validatedCompany, partyHistoryMarkup, aliasEditorMarkup, citationListMarkup, companySearchResultMarkup, documentResource, documentTitle, entityKinds, escapeHtml, kindLabels, natureOptionsMarkup, nodeVariants, parseAliases, proposedPieceName, textValue, dateFor } from './views.js';
 import { knowledgeApi } from './api.js';
 import { pieceStatements, partyEntities } from './okf.js';
 import { askChat } from './chat-pick.js';
@@ -288,21 +288,10 @@ function companyIdentitySearch(root: HTMLElement, query: string, apply: (result:
       if (!layer.isConnected) return;
       status.textContent = response.results.length ? `${response.results.length} société${response.results.length > 1 ? 's' : ''} proposée${response.results.length > 1 ? 's' : ''}` : 'Aucune société trouvée. Essayez un autre nom ou un SIREN.';
       results.innerHTML = response.results.map((result, index) => companySearchResultMarkup(result, '', index)).join('');
-      results.querySelectorAll<HTMLButtonElement>('[data-company-result]').forEach((choice) => choice.addEventListener('click', async (event) => {
+      results.querySelectorAll<HTMLButtonElement>('[data-company-result]').forEach((choice) => choice.addEventListener('click', (event) => {
         event.stopPropagation();
-        const choices = results.querySelectorAll<HTMLButtonElement>('[data-company-result]');
-        choices.forEach((entry) => { entry.disabled = true; });
-        button.disabled = true;
-        try {
-          status.textContent = 'Recherche BODACC et jurisprudence…';
-          await apply(response.results[Number(choice.dataset.companyResult)]);
-          layer.remove();
-        } catch (error) {
-          status.textContent = error instanceof Error ? error.message : 'Validation impossible.';
-          status.classList.add('pmd-error');
-          choices.forEach((entry) => { entry.disabled = false; });
-          button.disabled = false;
-        }
+        layer.remove();
+        void apply(response.results[Number(choice.dataset.companyResult)]);
       }));
     } catch (error) {
       if (!layer.isConnected) return;
@@ -338,7 +327,7 @@ export function partyTypePicker(root: HTMLElement, side: 'client' | 'adversaire'
 const AUTHOR_STATUS: Record<string, string> = { human: 'Validé', agent: 'À vérifier' };
 const authorStatus = (data: Record<string, unknown> | undefined): string => AUTHOR_STATUS[textValue(data?.auteur)] || 'À trier';
 
-export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNode | null, save: (operations: KnowledgeUpdateOperation[]) => Promise<void>, defaults: PartyEditorDefaults = {}): void {
+export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNode | null, save: (operations: KnowledgeUpdateOperation[], projectId?: string) => Promise<void>, defaults: PartyEditorDefaults = {}): HTMLElement {
   const id = node?.id || `manual:${crypto.randomUUID()}`;
   const selectedKind = node?.kind || defaults.kind || 'person';
   const selectedSide = node ? (node.data.partySide === 'client' || node.data.partySide === 'adversaire' ? node.data.partySide : 'tiers') : defaults.partySide || 'client';
@@ -539,12 +528,43 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     companyIdentitySearch(root, query, async (result) => {
       const form = new FormData(layer.querySelector<HTMLFormElement>('[data-node-form]')!);
       const currentNode = node ? { ...node, label: textValue(form.get('label')).trim(), aliases: parseAliases(form.get('aliases')) } : null;
-      const history = await knowledgeApi.searchBodacc('', result.siren, result.fields.siret, result.name).catch(() => null);
-      if (!layer.isConnected) return;
-      await save(buildCompanyValidationOperations(result, {
-        nodeId: id, node: currentNode, partySide: textValue(form.get('partySide')) as PartySide, position: textValue(form.get('position')), legalForm: textValue(form.get('legalForm')), capital: textValue(form.get('capital')), maskedCode: maskedEdited ? textValue(form.get('masked')).trim() : undefined,
-      }, data.graph, history));
-      layer.remove();
+      const projectId = data.graph.projectId;
+      let profile = layer;
+      const status = document.createElement('p');
+      status.className = 'pmd-form-note';
+      status.setAttribute('role', 'status');
+      const showProgress = (message: string) => {
+        status.textContent = message;
+        profile.querySelector('.pmd-profile-identity')!.after(status);
+        profile.querySelectorAll<HTMLElement>('section, .pmd-form-actions').forEach((part) => { part.inert = true; });
+      };
+      const refresh = async () => {
+        const graph = await knowledgeApi.graph(projectId);
+        const company = validatedCompany(graph, id, result);
+        if (profile.isConnected) {
+          profile.remove();
+          profile = nodeEditor(root, { ...data, graph }, company, save);
+        }
+        return company;
+      };
+      try {
+        showProgress('Enregistrement de la fiche…');
+        await save(buildCompanyValidationOperations(result, {
+          nodeId: id, node: currentNode, partySide: textValue(form.get('partySide')) as PartySide, position: textValue(form.get('position')), legalForm: textValue(form.get('legalForm')), capital: textValue(form.get('capital')), maskedCode: maskedEdited ? textValue(form.get('masked')).trim() : undefined,
+        }, data.graph), projectId);
+        const company = await refresh();
+        showProgress('Recherche BODACC et jurisprudence…');
+        const history = await knowledgeApi.searchBodacc('', result.siren, result.fields.siret, result.name);
+        const graph = await knowledgeApi.graph(projectId);
+        const current = graph.nodes.find((entry) => entry.id === company.id);
+        if (!current || current.updatedAt !== company.updatedAt) throw new Error('La fiche a changé. Relancez la recherche.');
+        await save(partyHistoryOperations(graph, current, history, result), projectId);
+        if (profile.isConnected) await refresh();
+      } catch (error) {
+        profile.querySelectorAll<HTMLElement>('section, .pmd-form-actions').forEach((part) => { part.inert = false; });
+        status.classList.add('pmd-error');
+        status.textContent = error instanceof Error ? error.message : 'Recherche impossible.';
+      }
     });
   });
   relationSelect?.addEventListener('change', () => {
@@ -647,6 +667,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       errorSlot.hidden = false;
     }
   });
+  return layer;
 }
 
 type HighlightCategory = 'client' | 'adverse' | 'tiers' | 'date' | 'premise';

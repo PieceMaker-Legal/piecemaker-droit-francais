@@ -46,7 +46,7 @@ export function partyHistoryOperations(graph: KnowledgeSnapshot, company: Pick<K
     record(crypto.randomUUID(), 'capital_saisi', 'Capital saisi', '', 'Saisie dans la fiche', { historyType: 'capital', capital: enteredCapital }, [enteredCapital]);
   }
   if (registry && result && registry.siren !== result.siren) throw new Error('Le SIREN des annonces diffère de la fiche du registre.');
-  if (registry) {
+  if (registry && !result) {
     const { fields, details, summary } = registry;
     const previous = graph.nodes.find((node) => node.data.historyType === 'registre' && node.data.details === details && node.data.summary === summary && node.data.siren === registry.siren);
     record(String(previous?.data.historyKey || crypto.randomUUID()), 'registre', 'Fiche Registre Public', '', fields.source || registry.url || 'Registre Public',
