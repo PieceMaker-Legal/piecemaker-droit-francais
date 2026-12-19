@@ -1,12 +1,14 @@
+import { EditorState } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
 import { Schema } from 'prosemirror-model';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { citationRangeInDoc } from '@/piecemaker/citations/docxPassage';
+import { citationRangeInDoc, highlightCitationInDocx } from '@/piecemaker/citations/docxPassage';
 
 const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
-    paragraph: { group: 'block', content: 'text*' },
+    paragraph: { group: 'block', content: 'text*', toDOM: () => ['p', 0] },
     text: {},
   },
 });
@@ -25,5 +27,24 @@ describe('citationRangeInDoc', () => {
 
   it('ignore un extrait absent', () => {
     expect(citationRangeInDoc(docWith('Bonjour, Gaston !'), 'introuvable')).toBeNull();
+  });
+});
+
+describe('highlightCitationInDocx', () => {
+  it('fait défiler jusqu’au passage même si l’éditeur n’a pas la sélection', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.stubGlobal('CSS', { highlights: { set: vi.fn(), delete: vi.fn() } });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = new EditorView(host, { state: EditorState.create({ doc: docWith('Bonjour, Gaston !') }) });
+    try {
+      expect(highlightCitationInDocx([view], 'Gaston')).toBe(true);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    } finally {
+      view.destroy();
+      host.remove();
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -129,6 +129,7 @@ footer { margin-block: 28px; }
       <a href="#bugs">Causes et correctifs</a>
       <a href="#priorites">Priorités</a>
       <a href="#lots">Lots de correction</a>
+      <a href="#bilan">Bilan</a>
       <a href="#tokens">Tokens</a>
     </nav>
   </div>
@@ -285,6 +286,61 @@ footer { margin-block: 28px; }
   <article class="card"><h3>Lot 8 — Rétablir le modèle par défaut des fils</h3><p><strong>P1 · indépendant du lot 5</strong></p><p><code>W/agent/AgentPanel.tsx, O/service.ts</code></p><p>Envoyer le choix vide. Le schéma actuel refuse la chaîne vide. Accepter le retrait et supprimer la clé du fournisseur pour que prepareThread consulte le catalogue. Valider les modèles non vides avec le catalogue disponible.</p><p><strong>Réception.</strong> W/tests/AgentPanel.test.tsx et O/tests/service.test.ts. Définir puis effacer un modèle. Créer un fil et vérifier son modèle effectif. Conserver les fils existants et le réglage de l’autre fournisseur. Refuser un couple inconnu si le catalogue est disponible.</p></article>
   <article class="card"><h3>Lot 9 — Clarifier les réglages différés</h3><p><strong>P2 · indépendant</strong></p><p><code>W/agent/AgentPanel.tsx</code></p><p>Indiquer quand les instructions s’appliquent aux sessions et aux nouveaux fils. Synchroniser les nombres affichés avec le dernier état enregistré. Valider les entiers positifs avant envoi et modifier uniquement le fournisseur concerné. Préserver la saisie en cours lors du rafraîchissement.</p><p><strong>Réception.</strong> W/tests/AgentPanel.test.tsx. Simuler une modification extérieure et un refus, vérifier la valeur affichée. Tester zéro, décimale, chaîne vide et deux changements sur des fournisseurs distincts. Vérifier le libellé des instructions.</p></article>
   <article class="card"><h3>Lot 10 — Mesurer les incidents et les tokens</h3><p><strong>P2 · après les lots 1 à 3 pour les résultats</strong></p><p><code>server/piecemaker/index.ts, O/service.ts, O/types.ts, O/store.ts</code></p><p>Séparer tentatives de tour, appels fournisseur observables, recyclages par motif et récapitulatifs effectivement envoyés. Ventiler par rôle, fournisseur et résultat. Additionner les variations des compteurs cumulés sur une même session. Signaler les données absentes et la part en cache.</p><p><strong>Réception.</strong> O/tests/service.test.ts et O/tests/central.test.ts. Simuler deux tours d’une session, deux appels dans un tour et un refus sans usage. Vérifier les totaux après réouverture, les valeurs inconnues et l’absence de double comptage. Le taux de remplissage du contexte ne mesure pas la consommation.</p></article>
+</section>
+
+<section id="bilan">
+  <h2>Bilan d’exécution du plan v3 (1er décembre 2026)</h2>
+  <div class="card">
+    <p><time datetime="2026-12-01">1er décembre 2026</time> — le plan de correction en dix lots publié dans la version 3 a été exécuté lot par lot par le fil de correction luna (<code>thr_eff959c3</code>). Chaque lot a été livré par un commit local, puis vérifié OK par un fil de vérification indépendant avant le lancement du lot suivant.</p>
+    <p>HEAD au bilan : <code>b10fc754a</code>. Tous les commits des lots sont locaux : aucune branche distante ne les contient et aucun push n’a été effectué (vérifié par <code>git branch -r --contains</code> et <code>git ls-remote</code> dans chaque rapport de vérification).</p>
+  </div>
+
+  <div class="card scroll" tabindex="0" role="region" aria-label="Bilan des dix lots">
+    <table>
+      <caption>Les dix lots du plan v3 : livraison et vérification indépendante</caption>
+      <thead><tr><th scope="col">Lot</th><th scope="col">Sujet</th><th scope="col">Commit(s)</th><th scope="col">Fichiers modifiés</th><th scope="col">Vérificateur</th><th scope="col">Verdict</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">1</th><td>Suspendre sur quota (P0)</td><td><code>4a6c640c4</code>, <code>62257b444</code>, <code>dcf66a9f8</code></td><td>9 fichiers, +190/−30 : <code>server/piecemaker/index.ts</code>, <code>orchestrator-runtime.ts</code>, <code>O/service.ts</code>, <code>O/types.ts</code>, <code>O/prompt.ts</code>, <code>quota-limit</code> + tests</td><td><code>thr_70a7387d</code> (Claude)</td><td><strong>OK</strong></td></tr>
+        <tr><th scope="row">2</th><td>Conserver les demandes du coordinateur (P0)</td><td><code>fb3b07204</code></td><td>5 fichiers, +96/−7 : <code>O/service.ts</code>, <code>O/types.ts</code>, <code>O/store.ts</code>, <code>O/prompt.ts</code>, tests</td><td><code>thr_bbb5bcd5</code></td><td><strong>OK</strong> — tests 68/68, tsc exit 0, guard exit 0</td></tr>
+        <tr><th scope="row">3</th><td>Reprendre les fils interrompus (P0)</td><td><code>8160567bd</code></td><td>3 fichiers, +134/−23 : <code>O/service.ts</code>, <code>O/types.ts</code>, tests</td><td><code>thr_0a647e90</code></td><td><strong>OK</strong> — tests 71/71, tsc exit 0, guard exit 0</td></tr>
+        <tr><th scope="row">4</th><td>Limiter le dream aux dossiers autorisés (P0)</td><td><code>39d404368</code></td><td>3 fichiers, +85/−3 : <code>O/service.ts</code>, <code>O/prompt.ts</code>, tests central</td><td><code>thr_47322e7d</code></td><td><strong>OK</strong> — tests 74/74, tsc exit 0, guard exit 0</td></tr>
+        <tr><th scope="row">5</th><td>Appliquer le modèle du coordinateur (P1)</td><td><code>89cd7c45e</code></td><td>5 fichiers, +62/−4 : <code>O/service.ts</code> + tests, <code>AgentPanel.tsx</code> + test</td><td><code>thr_1a949f5b</code></td><td><strong>OK</strong> — tests 75/75 serveur, tsc back et front exit 0, guard exit 0</td></tr>
+        <tr><th scope="row">6</th><td>Raccorder la vue personnalisée (P1)</td><td><code>cc1891dd1</code></td><td>11 fichiers, +143/−36 : volet Agent, module artifacts (front, serveur, MCP) , <code>src/shared/api.ts</code></td><td><code>thr_70b415fe</code></td><td><strong>OK</strong> — tests 75/75, test MCP <code>save_view</code> passant, routes artifacts 3/3, guard exit 0</td></tr>
+        <tr><th scope="row">7</th><td>Retirer le bloc de citations vide (P1)</td><td><code>44f78502c</code></td><td>4 fichiers, +32/−7 : <code>O/service.ts</code> + test, <code>citation-instructions.ts</code> + test</td><td><code>thr_c9257f57</code></td><td><strong>OK</strong> — tests 131/131 (avec harnais), <code>carte-outils:check</code> 0 erreur, guard exit 0</td></tr>
+        <tr><th scope="row">8</th><td>Rétablir le modèle par défaut des fils (P1)</td><td><code>0c51e3113</code></td><td>4 fichiers, +30/−3 : <code>O/service.ts</code> + test, <code>AgentPanel.tsx</code> + test</td><td><code>thr_d5e7c4ee</code></td><td><strong>OK</strong> — tests 132/132, tsc back et front exit 0, guard exit 0</td></tr>
+        <tr><th scope="row">9</th><td>Clarifier les réglages différés (P2)</td><td><code>b10fc754a</code></td><td>2 fichiers, +95/−7 : <code>AgentPanel.tsx</code> + test</td><td><code>thr_ea4f231b</code></td><td><strong>OK</strong> — tests 132/132 serveur, vitest 62/64 (2 échecs préexistants), tsc exit 0, guard exit 0</td></tr>
+        <tr><th scope="row">10</th><td>Mesurer les incidents et les tokens (P2)</td><td>aucun commit à la date du bilan</td><td>—</td><td>aucun rapport déposé</td><td><strong>Non livré</strong> — aucun commit ni rapport de vérification trouvé au 1er décembre 2026 (HEAD <code>b10fc754a</code>)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>État final</h3>
+    <ul>
+      <li><strong>Lots 1 à 9 : livrés et vérifiés OK.</strong> Chaque verdict OK repose sur un rapport déposé dans <code>.piecemaker/orchestrateur/fichiers/</code> (<code>verif-lot2-fb3b07204.md</code> à <code>verif-lot9-b10fc754a.md</code>, lot 1 vérifié par le fil Claude <code>thr_70a7387d</code>).</li>
+      <li><strong>Lot 10 : non livré.</strong> La conclusion du rapport du lot 9 mentionne « dix lots », mais seuls les lots 1 à 9 disposent d’un commit et d’un rapport de vérification ; aucun commit de mesure d’incidents n’existe sur aucune branche au 1er décembre 2026.</li>
+      <li><strong>Commits locaux uniquement, aucun push.</strong> Confirmé lot par lot (<code>git branch -r --contains</code> vide, <code>git ls-remote origin</code> et <code>upstream</code> sans occurrence du SHA).</li>
+      <li><strong>Hygiène vérifiée à chaque lot :</strong> <code>tsc --noEmit</code> serveur et frontend exit 0, <code>git diff --check</code> exit 0, guard données réelles exit 0, aucun commentaire dans les lignes ajoutées, diff minimal limité aux fichiers annoncés, lots précédents non régressés (comparaison des noms de tests et des hunks).</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Règles appliquées pendant l’exécution</h3>
+    <ul>
+      <li>Un lot livré (commit local) puis vérifié OK par un fil de vérification indépendant avant de lancer le lot suivant.</li>
+      <li>Le vérificateur ne corrige jamais : lecture seule, aucune modification de fichier, aucun commit, aucun push (déclaré dans chaque rapport).</li>
+      <li>Respect strict du plan v3 : fichiers annoncés, tests de réception exécutés, ordre P0 puis P1 puis P2.</li>
+      <li>Aucun commentaire ajouté dans le code (grep des lignes ajoutées de chaque commit : 0 commentaire).</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Points restants connus</h3>
+    <ul>
+      <li>Deux échecs AgentPanel <strong>préexistants, inchangés et hors lots</strong> : « liste les fils, les décisions à traiter et ouvre le chat du fil dans le volet sans quitter le coordinateur » et « montre le titre d’une routine et, au clic, son explication, sa répétition et l’artéfact créé ». Identiques par nom avant et après chaque lot (au HEAD <code>b10fc754a</code> : 2 failed | 62 passed sur 64 tests vitest).</li>
+      <li>Commit haiku <code>639aff969</code> (« range les fils de l’agent en accordéons par état ») mis de côté sur la branche <code>haiku-accordions-639aff969</code> (revert <code>c0e984b7f</code> sur la branche principale) ; en attente de la vérification de compatibilité avec le HEAD (fil <code>thr_ec393550</code>, rapport <code>verif-haiku-639aff969.md</code>) et d’une décision de l’avocat.</li>
+    </ul>
+  </div>
 </section>
 
 <section id="tokens">
