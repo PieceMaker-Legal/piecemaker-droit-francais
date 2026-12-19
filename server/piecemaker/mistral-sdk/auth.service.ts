@@ -76,8 +76,6 @@ export function createMistralSdkAuthService(
 
     clearCatalogs: () => catalogs.clear(),
 
-    apiKey: (userId: number) => key(userId),
-
     createClient(userId: number) {
       const apiKey = key(userId);
       if (!apiKey) throw new AppError('Connectez-vous à Mistral depuis les paramètres.', { statusCode: 401, code: 'MISTRAL_NOT_CONNECTED' });
