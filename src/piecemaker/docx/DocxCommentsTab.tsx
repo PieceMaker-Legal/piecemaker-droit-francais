@@ -2,14 +2,25 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
 
 import type { DocxCommentChoice } from '@piecemaker/docx-review';
+import type { ProviderModelOption } from '@/shared/types';
+import ComposerModelMenu from '@/modules/chat/composer/ComposerModelMenu';
 import { CommentAuthor } from '@/piecemaker/docx/CommentAuthorLogo';
 import { CommentMarkdown } from '@/piecemaker/docx/CommentMarkdown';
 import type { CommentQuestion } from '@/piecemaker/docx/commentQuestions';
 import { commentDisplayText, getCommentText } from '@/piecemaker/docx/commentChoices';
 
+// The comment picker offers the model only: reasoning effort stays the chat's.
+const NO_EFFORT: never[] = [];
+const ignoreEffort = () => undefined;
+
 type DocxCommentsTabProps = {
   comments: Comment[];
   providerLabel: string | null;
+  /** Model shown in the picker: the one picked here, else the chat's. */
+  model?: string;
+  modelOptions?: ProviderModelOption[];
+  modelsLoading?: boolean;
+  onModelChange?: (model: string) => void;
   askEnabled: boolean;
   onAskEnabledChange: (enabled: boolean) => void;
   questions: CommentQuestion[];
@@ -88,7 +99,7 @@ function Reply({ parent, onReply, readOnly }: { parent: Comment; onReply: (paren
   );
 }
 
-export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, choices, busy, onChoose, onReopen, nativeRevisions, reviewPanel, hasProposals, onAcceptAll, readOnly = false, resolvedHistory, resolvedHistoryCount = 0 }: DocxCommentsTabProps) {
+export function DocxCommentsTab({ comments, providerLabel, model = '', modelOptions = [], modelsLoading = false, onModelChange, askEnabled, onAskEnabledChange, questions, partialAnswers, onSelect, onReply, onResolve, draftQuote, onCreate, onCancelDraft, focusedId, choices, busy, onChoose, onReopen, nativeRevisions, reviewPanel, hasProposals, onAcceptAll, readOnly = false, resolvedHistory, resolvedHistoryCount = 0 }: DocxCommentsTabProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const resolvedRef = useRef<HTMLDetailsElement>(null);
   const threads = comments.filter((comment) => comment.parentId === undefined || comment.parentId === null);
@@ -121,10 +132,23 @@ export function DocxCommentsTab({ comments, providerLabel, askEnabled, onAskEnab
   return (
     <div className="flex h-full min-h-0 flex-col">
       {providerLabel && (
-        <label className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
-          <input type="checkbox" checked={askEnabled} onChange={(event) => onAskEnabledChange(event.target.checked)} />
-          Envoyer mes commentaires à {providerLabel}
-        </label>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={askEnabled} onChange={(event) => onAskEnabledChange(event.target.checked)} />
+            Envoyer mes commentaires à {providerLabel}
+          </label>
+          {onModelChange && askEnabled && (
+            <ComposerModelMenu
+              effort=""
+              effortOptions={NO_EFFORT}
+              onSelectEffort={ignoreEffort}
+              model={model}
+              modelOptions={modelOptions}
+              onSelectModel={onModelChange}
+              modelsLoading={modelsLoading}
+            />
+          )}
+        </div>
       )}
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {draftQuote !== null && <NewComment key={draftQuote} quote={draftQuote} onCreate={onCreate} onCancel={onCancelDraft} readOnly={readOnly} />}

@@ -7,7 +7,7 @@ import { WebTab } from '@/piecemaker/editor-tabs/IdeWeb';
 export type DocxPanelTab = 'outline' | 'chat' | 'comments' | 'fiche' | 'sources' | 'workflows';
 
 const TABS: { id: DocxPanelTab; label: string }[] = [
-  { id: 'comments', label: 'Révision' },
+  { id: 'comments', label: 'Commentaires' },
   { id: 'outline', label: 'Plan' },
   { id: 'chat', label: 'Chat' },
   { id: 'fiche', label: 'Parties' },

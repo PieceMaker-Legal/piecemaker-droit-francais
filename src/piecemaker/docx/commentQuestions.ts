@@ -75,6 +75,31 @@ export function writeAskMode(enabled: boolean) {
   }
 }
 
+const MODEL_KEY = 'piecemaker:docx-comment-model';
+
+/** The model picked in the Commentaires tab for a provider; null follows the chat's model. */
+export function readCommentModel(provider: string): string | null {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(MODEL_KEY) ?? '{}');
+    const model = stored && typeof stored === 'object' ? (stored as Record<string, unknown>)[provider] : null;
+    return typeof model === 'string' && model ? model : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCommentModel(provider: string, model: string | null) {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(MODEL_KEY) ?? '{}');
+    const next = { ...(stored && typeof stored === 'object' ? stored as Record<string, string> : {}) };
+    if (model) next[provider] = model;
+    else delete next[provider];
+    localStorage.setItem(MODEL_KEY, JSON.stringify(next));
+  } catch {
+    return;
+  }
+}
+
 export function createQuestionToken() {
   return `commentaire-${Math.random().toString(36).slice(2, 10)}`;
 }
