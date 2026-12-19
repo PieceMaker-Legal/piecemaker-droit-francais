@@ -1,4 +1,5 @@
-import type { CompanySearchResult } from './api.js';
+import { partyHistoryOperations } from './party-history.js';
+import type { BodaccSearchResult, CompanySearchResult } from './api.js';
 import { codeRegistry, nodeCode } from './party-codes.js';
 import type { PartySide } from './party-codes.js';
 import type { JsonData, KnowledgeNode, KnowledgeSnapshot, KnowledgeUpdateOperation, NodeKind } from './types.js';
@@ -34,12 +35,12 @@ export function matchingAddress(nodes: KnowledgeNode[], value: string): Knowledg
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function buildCompanyValidationOperations(result: CompanySearchResult, input: CompanyValidationInput, graph: KnowledgeSnapshot): KnowledgeUpdateOperation[] {
+export function buildCompanyValidationOperations(result: CompanySearchResult, input: CompanyValidationInput, graph: KnowledgeSnapshot, history?: BodaccSearchResult | null): KnowledgeUpdateOperation[] {
   const fields = result.fields;
   const legalForm = clean(fields.legalForm) || /^([A-Z][A-Z0-9.-]{1,9})\s*·/.exec(result.summary)?.[1] || input.legalForm;
   const legalName = clean(fields.legalName) || clean(result.name);
   const currentLabel = clean(input.node?.label);
-  const aliases = unique([...(input.node?.aliases || []), currentLabel, clean(result.name)]).filter((value) => value !== legalName);
+  const aliases = unique([legalName.replace(/\s+\([^()]*\)$/, ''), ...(input.node?.aliases || []), currentLabel, clean(result.name)]).filter((value) => value !== legalName);
   const companyId = input.nodeId;
   const companyCode = input.node ? nodeCode(input.node) : '';
   const usedCodes = codeRegistry([
@@ -84,7 +85,7 @@ export function buildCompanyValidationOperations(result: CompanySearchResult, in
     partySide: input.partySide || null,
     position: input.partySide === 'client' || input.partySide === 'adversaire' ? clean(input.position) || null : null,
     legalForm: legalForm || null,
-    capital: fields.capital || input.capital || input.node?.data.capital || null,
+    capital: input.node?.data.capitalDate ? input.node.data.capital : fields.capital || input.capital || input.node?.data.capital || null,
     registrePublic: {
       provider: 'registre-public.com',
       status: fields.status,
@@ -113,6 +114,10 @@ export function buildCompanyValidationOperations(result: CompanySearchResult, in
     operations.push({ op: 'link', link: { fromNodeId: companyId, toNodeId: nodeId, relation: 'dirigeant', data: { role: director.role, source: 'registre-public' } } });
     operations.push({ op: 'cite', citation: { fromNodeId: companyId, toNodeId: nodeId, relation: 'dirigeant', texte: director.name, source: PUBLIC_REGISTER_SOURCE } });
   }
+  if (history === null) companyData.historique = { consulteLe: new Date().toISOString(), bodaccDisponible: false, avertissements: ['Recherche judiciaire indisponible. Relancez la recherche.'] };
+  const mapped = new Set(operations.flatMap((operation) => operation.op === 'upsertMapping' ? [operation.mapping.real] : []));
+  const archive = partyHistoryOperations(graph, { id: companyId, kind: 'company', label: legalName, aliases, data: companyData }, history || null, result);
+  operations.push(...archive.filter((operation) => operation.op !== 'upsertMapping' || !mapped.has(operation.mapping.real)));
   operations.push({ op: 'syncPartyCode', nodeId: companyId, customCode: input.maskedCode });
   return operations;
 }

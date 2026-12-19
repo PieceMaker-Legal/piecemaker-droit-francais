@@ -1,8 +1,9 @@
-import { aliasEditorMarkup, citationListMarkup, companySearchResultMarkup, documentResource, documentTitle, entityKinds, escapeHtml, kindLabels, natureOptionsMarkup, nodeVariants, parseAliases, proposedPieceName, textValue, dateFor } from './views.js';
+import { partyHistoryMarkup, aliasEditorMarkup, citationListMarkup, companySearchResultMarkup, documentResource, documentTitle, entityKinds, escapeHtml, kindLabels, natureOptionsMarkup, nodeVariants, parseAliases, proposedPieceName, textValue, dateFor } from './views.js';
 import { knowledgeApi } from './api.js';
 import { pieceStatements, partyEntities } from './okf.js';
 import { askChat } from './chat-pick.js';
 import type { CompanySearchResult } from './api.js';
+import { partyHistoryOperations } from './party-history.js';
 import { buildCompanyValidationOperations, matchingAddress } from './company-search.js';
 import { citableEntities, citationSource, citationsOfEntity, citationsOfMention, pieceMentionOperations } from './citations.js';
 import type { PendingCitation } from './citations.js';
@@ -293,6 +294,7 @@ function companyIdentitySearch(root: HTMLElement, query: string, apply: (result:
         choices.forEach((entry) => { entry.disabled = true; });
         button.disabled = true;
         try {
+          status.textContent = 'Recherche BODACC et jurisprudence…';
           await apply(response.results[Number(choice.dataset.companyResult)]);
           layer.remove();
         } catch (error) {
@@ -385,6 +387,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       <label data-position-field>Position<select class="pmd-select" name="position">${positionOptions(selectedPosition)}</select></label>
       </div>
       </section>
+      ${node ? partyHistoryMarkup(node, data.graph) : ''}
       <section class="pmd-form-section pmd-profile-section"><h3>${profileTagIcon}Anonymisation</h3>
       <div class="pmd-profile-info">
       <label>Nom principal<span class="pmd-profile-field">${profileTagIcon}<input class="pmd-input" name="label" value="${escapeHtml(node?.label || '')}" required></span></label>
@@ -508,9 +511,11 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     companyIdentitySearch(root, query, async (result) => {
       const form = new FormData(layer.querySelector<HTMLFormElement>('[data-node-form]')!);
       const currentNode = node ? { ...node, label: textValue(form.get('label')).trim(), aliases: parseAliases(form.get('aliases')) } : null;
+      const history = await knowledgeApi.searchBodacc('', result.siren, result.fields.siret, result.name).catch(() => null);
+      if (!layer.isConnected) return;
       await save(buildCompanyValidationOperations(result, {
         nodeId: id, node: currentNode, partySide: textValue(form.get('partySide')) as PartySide, position: textValue(form.get('position')), legalForm: textValue(form.get('legalForm')), capital: textValue(form.get('capital')), maskedCode: maskedEdited ? textValue(form.get('masked')).trim() : undefined,
-      }, data.graph));
+      }, data.graph, history));
       layer.remove();
     });
   });
@@ -574,6 +579,9 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
         }
         operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: addressId, relation: 'adresse' } });
       }
+    }
+    if (nodeData.capital && nodeData.capital !== node?.data.capital) {
+      operations.push(...partyHistoryOperations(data.graph, { id: nodeId, kind, label, aliases: savedAliases, data: nodeData }, null));
     }
     if (syncCode) operations.push({ op: 'syncPartyCode', nodeId, customCode });
     try {

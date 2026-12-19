@@ -8,6 +8,7 @@ import { mountGraph } from './okf-graph.js';
 import type { OkfGraph } from './okf-graph.js';
 import { ficheCardMarkup } from './okf-card.js';
 import type { PendingProposals } from './okf.js';
+import { partyHistoryOperations } from './party-history.js';
 import { buildCompanyValidationOperations } from './company-search.js';
 import { askConfirm, askPrompt, bindAliasEditors, deleteEntity, documentEditor, institutionalTermsEditor, modal, nodeEditor, partyTypePicker } from './editors.js';
 import { removedAliasOperations } from './exclusions.js';
@@ -125,9 +126,17 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     bodaccStates.set(companyId, state);
     render();
     try {
-      const result = await knowledgeApi.searchBodacc(context.project?.path || '', siren, siret);
+      const project = context.project;
+      const company = data?.graph.nodes.find((node) => node.id === companyId);
+      if (!project || !company) return;
+      const result = await knowledgeApi.searchBodacc(project.path, siren, siret, company.label);
+      if (project.name !== context.project?.name) return;
+      const graph = await knowledgeApi.graph(project.name);
+      const current = graph.nodes.find((node) => node.id === companyId);
+      if (!current || current.updatedAt !== company.updatedAt || project.name !== context.project?.name) throw new Error('La fiche a changé. Relancez la recherche.');
+      await save(partyHistoryOperations(graph, current, result));
       state.status = 'idle';
-      api.openFileInEditor(result.reportPath);
+      if (result.reportPath) api.openFileInEditor(result.reportPath);
     } catch (error) {
       state.status = 'error';
       state.error = error instanceof Error ? error.message : 'Recherche BODACC impossible.';
@@ -139,6 +148,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   const companySearchQuery = (companyId: string, siren: string, siret: string): string => {
     const company = data?.graph.nodes.find((node) => node.id === companyId);
     if (!company) return '';
+    if (siren || siret) return siren || siret;
     const pseudonymPattern = /^(?:CLIENT|ADVERSAIRE|PERSONNE_MORALE|PERSONNE_PHYSIQUE|PERS_MORALE|PERS_PHYSIQUE)(?:_|$)/;
     const mappedName = data?.graph.mappings.filter((mapping) => mapping.nodeId === companyId).map((mapping) => mapping.real.trim()).find((value) => value && !pseudonymPattern.test(value));
     const label = mappedName || (pseudonymPattern.test(company.label.trim()) ? '' : company.label.trim());
@@ -556,13 +566,17 @@ export function mount(container: HTMLElement, api: PluginApi): void {
         button.disabled = true;
         void (async () => {
           try {
+            const projectId = context.project?.name;
+            button.textContent = 'Recherche BODACC et jurisprudence…';
+            const history = await knowledgeApi.searchBodacc('', result.siren, result.fields.siret, result.name).catch(() => null);
+            if (context.project?.name !== projectId || !button.isConnected) return;
             const operations = buildCompanyValidationOperations(result, {
               nodeId: company.id,
               node: company,
               partySide: (typeof company.data.partySide === 'string' ? company.data.partySide : '') as PartySide,
               position: typeof company.data.position === 'string' ? company.data.position : '',
               legalForm: typeof company.data.legalForm === 'string' ? company.data.legalForm : '',
-            }, data.graph);
+            }, data.graph, history);
             await save(operations);
             const nextId = data?.graph.mappings.find((mapping) => mapping.real === (result.fields.legalName || result.name))?.nodeId || companyId;
             const nextState = bodaccStates.get(companyId) || { status: 'idle' as const };
@@ -570,7 +584,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
             nextState.companySearchResults = [];
             bodaccStates.delete(companyId);
             bodaccStates.set(nextId, nextState);
-            await searchBodaccCompany(nextId, result.fields.siren || result.siren, result.fields.siret);
+            render();
           } catch (error) {
             const nextState = bodaccStates.get(companyId) || { status: 'idle' as const };
             nextState.companySearchStatus = 'error';
@@ -654,7 +668,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
         void save([{ op: 'unlink', link: { fromNodeId, toNodeId, relation } }]).catch(showError);
         return;
       }
-      const profile = ideView === 'parties' && !target.closest('button, a, input, select, textarea') && target.closest<HTMLElement>('[data-profile-id]');
+      const profile = ideView === 'parties' && !target.closest('button, a, input, select, textarea, .pmd-party-history') && target.closest<HTMLElement>('[data-profile-id]');
       if (profile) {
         const node = data?.graph.nodes.find((entry) => entry.id === profile.dataset.profileId);
         if (node) api.openFileInEditor(`piecemaker://identity/open/${encodeURIComponent(node.label)}`);

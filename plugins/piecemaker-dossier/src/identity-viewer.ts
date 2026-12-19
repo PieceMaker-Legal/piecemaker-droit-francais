@@ -62,8 +62,9 @@ export function locateWord(word: string, graphs: Map<string, KnowledgeSnapshot>)
     for (const mapping of graph.mappings) {
       const real = fold(mapping.real) === key;
       if (!real && fold(mapping.masked) !== key) continue;
-      if (found.some((entry) => entry.projectId === projectId && entry.nodeId === mapping.nodeId)) continue;
-      found.push({ projectId, nodeId: mapping.nodeId, word: real ? mapping.real : graph.nodes.find((node) => node.id === mapping.nodeId)?.label || mapping.real });
+      const nodeId = mapping.nodeId.startsWith('history:') ? graph.links.find((link) => link.toNodeId === mapping.nodeId && link.relation !== 'publié dans')?.fromNodeId : mapping.nodeId;
+      if (!nodeId || found.some((entry) => entry.projectId === projectId && entry.nodeId === nodeId)) continue;
+      found.push({ projectId, nodeId, word: real ? mapping.real : graph.nodes.find((node) => node.id === nodeId)?.label || mapping.real });
     }
   }
   return found;
@@ -76,7 +77,7 @@ export function mappingRows(graphs: Map<string, KnowledgeSnapshot>, cases: CaseS
     const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
     for (const mapping of graph.mappings) {
       const node = nodes.get(mapping.nodeId);
-      if (node && node.kind !== 'document') rows.push({ projectId, node, real: mapping.real, masked: mapping.masked });
+      if (node && node.kind !== 'document' && !node.data.historyType) rows.push({ projectId, node, real: mapping.real, masked: mapping.masked });
     }
   }
   return rows.sort((left, right) => (order.get(left.projectId) ?? 0) - (order.get(right.projectId) ?? 0)
@@ -346,7 +347,7 @@ export function inject(): () => void {
     const fillEntities = async () => {
       const selected = caseSelect?.value || '';
       if (selected && !graphs.has(selected)) await loadCase(selected).catch(() => undefined);
-      const entities = (graphs.get(selected)?.nodes || []).filter((node) => node.kind !== 'document');
+      const entities = (graphs.get(selected)?.nodes || []).filter((node) => node.kind !== 'document' && !node.data.historyType);
       if (nodeSelect) nodeSelect.innerHTML = entities.map((node) => `<option value="${escapeHtml(node.id)}">${escapeHtml(node.label)} · ${escapeHtml(kindLabels[node.kind])}</option>`).join('') || '<option value="">Aucune entité dans ce dossier</option>';
     };
     caseSelect?.addEventListener('change', () => void fillEntities());

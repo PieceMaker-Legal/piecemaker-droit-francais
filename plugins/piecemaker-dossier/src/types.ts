@@ -153,3 +153,55 @@ export type GlinerScanResult = {
   mapping: GlinerMappingDocument;
   documents: GlinerDocument[];
 };
+
+export type CompanyDirector = { name: string; role: string };
+export type CompanySearchFields = {
+  legalName: string;
+  legalForm: string;
+  status: string;
+  siren: string;
+  siret: string;
+  vat: string;
+  legalFormCode: string;
+  naf: string;
+  creationDate: string;
+  category: string;
+  capital?: string;
+  address: string;
+  directors: CompanyDirector[];
+  finances: string[];
+  source: string;
+};
+export type CompanySearchResult = {
+  name: string;
+  siren: string;
+  summary: string;
+  url: string;
+  details: string;
+  fields: CompanySearchFields;
+};
+export type BodaccAnnouncement = {
+  id: string;
+  datePublication: string;
+  typeAvis: string;
+  familleAvis: string;
+  commercant: string;
+  ville: string;
+  tribunal: string;
+  jugement: string;
+  acte: string;
+  capital?: string;
+  url: string;
+};
+export type BodaccSearchResult = {
+  siren: string;
+  total: number;
+  alertes: string[];
+  annonces: BodaccAnnouncement[];
+  reportPath: string;
+  consulteLe: string;
+  bodaccDisponible: boolean;
+  capitalRne?: { capital: string; date: string; url: string } | null;
+  avertissements: string[];
+  decisions: Array<{ id: string; titre: string; date: string; source: string; lien: string; numeros: string[]; juridiction: string; judilibre?: string; dispositif?: string[] }>;
+};

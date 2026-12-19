@@ -167,6 +167,7 @@ describe('entity editor', () => {
   });
 
   it('searches companies in a separate popup and saves only the chosen identity', async () => {
+    vi.spyOn(knowledgeApi, 'searchBodacc').mockRejectedValue(new Error('Hors ligne'));
     const search = vi.spyOn(knowledgeApi, 'searchCompanies').mockResolvedValue({ query: company.label, results: [registryCompany, { ...registryCompany, name: 'Autre Société Exemple', siren: '987654321' }] });
     const save = vi.fn().mockResolvedValue(undefined);
     nodeEditor(root, { graph: graphWithAddress() }, company, save);
@@ -210,7 +211,10 @@ describe('entity editor', () => {
     fill('capital', '20 000 EUR');
     submit();
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
-    expect(save.mock.calls[0][0]).toEqual(expect.arrayContaining([expect.objectContaining({ op: 'upsertNode', node: expect.objectContaining({ data: expect.objectContaining({ capital: '20 000 EUR' }) }) })]));
+    expect(save.mock.calls[0][0]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ op: 'upsertNode', node: expect.objectContaining({ data: expect.objectContaining({ capital: '20 000 EUR' }) }) }),
+      expect.objectContaining({ op: 'upsertMapping', mapping: expect.objectContaining({ real: '20 000 EUR', masked: 'DONNEE_FICHE_01' }) }),
+    ]));
   });
 
   it('keeps existing variants visible while adding another with Enter', async () => {

@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import Database from 'better-sqlite3';
 
+import { partyHistoryOperations } from '../../../../plugins/piecemaker-dossier/src/party-history.js';
 import { KnowledgeStore } from '../../../../plugins/piecemaker-dossier/src/knowledge.js';
 import { createSqlTool } from '../sql-tool.js';
 
@@ -257,10 +258,11 @@ test('le résultat d\'une insertion renvoie déjà le nom masqué', () => withFi
   assert.equal(result, 'id\tlabel\nmanuel:1\tPERSONNE_PHYSIQUE_03\n1 ligne(s) modifiée(s)\nnouvel id : manuel:1 → entity:PERSONNE_PHYSIQUE_03');
 }));
 
-test('une entité insérée avec un nom d\'adresse ou une pièce n\'est pas masquée d\'office', () => withFixture(async ({ run, rows }) => {
+test('une adresse insérée reçoit un masque sans changer son identifiant', () => withFixture(async ({ run, rows }) => {
   const result = await run("INSERT INTO piecemaker_nodes(project_id,id,kind,label) VALUES(dossier(),'manuel:adresse','address','12 rue des Lilas, Paris')");
   assert.equal(result, '1 ligne(s) modifiée(s)');
-  assert.equal(rows("SELECT COUNT(*) AS n FROM piecemaker_mappings WHERE node_id='manuel:adresse'")[0].n, 0);
+  assert.equal(rows("SELECT COUNT(*) AS n FROM piecemaker_mappings WHERE node_id='manuel:adresse'")[0].n, 1);
+  assert.equal(await run("SELECT label FROM piecemaker_nodes WHERE id='manuel:adresse'"), 'label\nADRESSE_01');
 }));
 
 test('supprimer une entité l\'exclut du dossier', () => withFixture(async ({ run, rows, exclusions }) => {
@@ -431,4 +433,54 @@ test('toute écriture de l\'agent sur une entité ou un lien porte l\'auteur age
 test('un changement de code garde l\'ancien code dans codes_retires', () => withFixture(async ({ rows, store }) => {
   store.update({ projectId: PROJECT_ONE, operations: [{ op: 'renameNode', rename: { fromNodeId: PERSON, toNodeId: 'entity:PERSONNE_PHYSIQUE_09' } }] });
   assert.deepEqual(JSON.parse(String(rows("SELECT json_extract(data_json,'$.codes_retires') AS c FROM piecemaker_nodes WHERE id='entity:PERSONNE_PHYSIQUE_09'")[0].c)), ['PERSONNE_PHYSIQUE_01']);
+}));
+
+test('relit les sources judiciaires hors ligne sans doublons et masque les données envoyées au modèle', () => withFixture(async ({ store, rows, run, appDb }) => {
+  const title = 'Jugement de conversion en liquidation judiciaire';
+  const notice = {
+    id: 'A202600012345', datePublication: '2026-03-15', typeAvis: 'Avis', familleAvis: 'Procédures collectives',
+    commercant: 'Société Exemple SAS', ville: 'Paris', tribunal: 'Tribunal de commerce', acte: '', capital: '750 EUR',
+    jugement: JSON.stringify({ nature: title, date: '2026-03-11', complementJugement: 'Mandataire Exemple à Paris' }),
+    url: 'https://www.bodacc.fr/annonce/A202600012345',
+  };
+  const history = {
+    siren: '123456789', total: 1, reportPath: '', bodaccDisponible: true, consulteLe: '2026-04-04T00:00:00Z', avertissements: [], alertes: [],
+    annonces: [notice], decisions: [{ id: 'JURITEXT123456', titre: 'Cour d’appel, n° 12/45678', date: '2025-01-03',
+      lien: 'https://www.legifrance.gouv.fr/juri/id/JURITEXT123456', numeros: ['12/45678'], juridiction: 'Cour d’appel', source: 'legifrance' }],
+  };
+  appDb.exec("CREATE TABLE IF NOT EXISTS piecemaker_institutional_terms(term TEXT PRIMARY KEY); INSERT OR IGNORE INTO piecemaker_institutional_terms VALUES ('Paris')");
+  for (const result of [history, history, { ...history, annonces: [], decisions: [], bodaccDisponible: false }]) {
+    const graph = store.snapshot(PROJECT_ONE);
+    store.update({ projectId: PROJECT_ONE, operations: partyHistoryOperations(graph, graph.nodes.find((node) => node.id === COMPANY)!, result) });
+  }
+  const graph = store.snapshot(PROJECT_ONE);
+  assert.equal(graph.nodes.find((entry) => entry.data.historyType === 'jugement')?.date, '2026-03-11');
+  assert.equal(graph.nodes.find((entry) => entry.id === COMPANY)?.data.capital, '750 EUR');
+  assert.equal(rows('SELECT * FROM historique_judiciaire WHERE project_id=?', PROJECT_ONE).length, 3);
+  assert.equal(graph.citations.filter((citation) => citation.relation === 'publié dans').length, 1);
+  const output = await run('SELECT * FROM historique_judiciaire WHERE project_id=dossier()');
+  assert.match(output, /procedure_collective/);
+  assert.match(output, /decision_a_verifier/);
+  assert.doesNotMatch(output, /A202600012345|JURITEXT123456|12\/45678|Société Exemple|https:/);
+  const details = await run("SELECT data_json FROM piecemaker_nodes WHERE project_id=dossier() AND id LIKE 'history:%'");
+  assert.doesNotMatch(details, /Mandataire Exemple|750 EUR|A202600012345|JURITEXT123456/);
+  assert.match(details, /DONNEE_FICHE_/);
+}));
+
+test('retient le capital daté le plus récent, avec priorité au RNE à date égale', () => withFixture(async ({ store }) => {
+  const update = (publication: string, attestation: string) => {
+    const graph = store.snapshot(PROJECT_ONE);
+    const company = graph.nodes.find((node) => node.id === COMPANY)!;
+    store.update({ projectId: PROJECT_ONE, operations: partyHistoryOperations(graph, company, {
+      siren: '123456789', total: 1, reportPath: '', bodaccDisponible: true, consulteLe: '2026-04-04T00:00:00Z', avertissements: [], alertes: [], decisions: [],
+      capitalRne: attestation ? { date: attestation, capital: '850 EUR', url: 'https://data.inpi.fr/exemple' } : null,
+      annonces: [{ id: 'B' + publication, datePublication: publication, typeAvis: 'Modification', familleAvis: 'Modifications',
+        commercant: 'Société Exemple SAS', ville: '', tribunal: '', acte: '', jugement: '', capital: '700 EUR', url: 'https://www.bodacc.fr/exemple' }],
+    }) });
+    return store.snapshot(PROJECT_ONE).nodes.find((node) => node.id === COMPANY)!.data;
+  };
+  assert.equal(update('2025-01-03', '2025-01-03').capital, '850 EUR');
+  assert.equal(update('2025-02-01', '2025-01-03').capital, '700 EUR');
+  assert.equal(update('2025-02-01', '2026-01-01').capital, '850 EUR');
+  assert.equal(update('2025-02-01', '').capitalDate, '2026-01-01');
 }));

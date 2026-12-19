@@ -150,6 +150,15 @@ button.pmd-column-empty small{color:var(--pmd-muted);font-size:11px}
 .pmd-company-enrichment-row p{min-width:0;flex:1 1 120px;margin:0;color:var(--pmd-muted);font-size:11px}
 .pmd-company-enrichment-row .pmd-button{height:28px;padding:0 10px;font-size:11px}
 .pmd-company-enrichment-row .pmd-button svg{width:14px;height:14px}
+.pmd-party-history{margin:0 16px 14px;padding:12px 14px;border:1px solid var(--pmd-border);border-radius:12px;background:var(--pmd-soft);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.pmd-profile-editor .pmd-party-history{margin:0}
+.pmd-party-history h3,.pmd-party-history h4,.pmd-party-history p{margin:0 0 5px}
+.pmd-party-history small,.pmd-party-history li div{color:var(--pmd-muted)}
+.pmd-party-history h4,.pmd-party-history details{margin-top:8px}
+.pmd-party-history summary{cursor:pointer;font-weight:600}
+.pmd-party-history ol{list-style:none;padding:0;margin:0;max-height:300px;overflow:auto}
+.pmd-party-history li{padding:9px 0;border-top:1px solid var(--pmd-border)}
+.pmd-party-history pre{white-space:pre-wrap;font:inherit}
 .pmd-bodacc-accordion{border:1px solid var(--pmd-border);border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--pmd-soft) 30%,transparent)}
 .pmd-bodacc-accordion summary{padding:8px 12px;color:var(--pmd-muted);font-size:11px;cursor:pointer}
 .pmd-bodacc-content{padding:0 12px 12px}

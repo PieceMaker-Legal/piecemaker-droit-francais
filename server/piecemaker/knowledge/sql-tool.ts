@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 
 import { findApplicationRoot, getApplicationDataRoot, getModuleDirectory } from '../../shared/utils.js';
 import { KnowledgeStore, searchable } from '../../../plugins/piecemaker-dossier/src/knowledge.js';
-import { partyCodeChange } from '../../../plugins/piecemaker-dossier/src/party-codes.js';
+import { codeRegistry, nodeCode, partyCodeChange } from '../../../plugins/piecemaker-dossier/src/party-codes.js';
 import type { PartyIdentity } from '../../../plugins/piecemaker-dossier/src/party-codes.js';
 import type { KnowledgeUpdateOperation } from '../../../plugins/piecemaker-dossier/src/types.js';
 
@@ -94,7 +94,7 @@ CREATE TEMP TRIGGER IF NOT EXISTS pm_auteur_lien_maj AFTER UPDATE OF from_node_i
   UPDATE main.piecemaker_links SET data_json=json_set(data_json, '$.auteur', 'agent') WHERE project_id=NEW.project_id AND from_node_id=NEW.from_node_id AND to_node_id=NEW.to_node_id AND relation=NEW.relation;
   SELECT tic(1);
 END;
-CREATE TEMP TRIGGER IF NOT EXISTS pm_nouvelle_entite AFTER INSERT ON main.piecemaker_nodes WHEN suivi() AND NEW.kind IN ('person','company') AND NEW.id NOT LIKE 'system:%' BEGIN
+CREATE TEMP TRIGGER IF NOT EXISTS pm_nouvelle_entite AFTER INSERT ON main.piecemaker_nodes WHEN suivi() AND NEW.kind<>'document' AND NEW.id NOT LIKE 'system:%' BEGIN
   INSERT INTO temp.nouvelles_entites VALUES(NEW.project_id, NEW.id);
   SELECT tic(1);
 END;
@@ -284,9 +284,16 @@ export function createSqlTool(options: SqlToolOptions) {
   const maskNewEntity = (projectId: string, id: string): string | null => {
     const snapshot = store.snapshot(projectId);
     const node = snapshot.nodes.find((candidate) => candidate.id === id);
-    if (!node || (node.kind !== 'person' && node.kind !== 'company') || snapshot.mappings.some((mapping) => mapping.nodeId === id)) return null;
+    if (!node || node.kind === 'document' || snapshot.mappings.some((mapping) => mapping.nodeId === id)) return null;
     const reals = unique([node.label, ...node.aliases]);
     if (!reals.length) return null;
+    if (node.kind !== 'person' && node.kind !== 'company') {
+      const prefix = { address: 'ADRESSE', iban: 'IBAN', phone: 'TELEPHONE', email: 'EMAIL', url: 'URL', siren: 'SIREN', other: 'ENTITE' }[node.kind];
+      const used = codeRegistry([...snapshot.nodes.map(nodeCode), ...snapshot.mappings.map((entry) => entry.masked), ...(snapshot.reservedCodes || [])]);
+      const masked = used.next(prefix);
+      store.update({ projectId, operations: reals.map((real) => ({ op: 'upsertMapping', mapping: { nodeId: id, real, masked } })) });
+      return null;
+    }
     const side = text(node.data.partySide);
     const identity: PartyIdentity = { kind: node.kind, legalForm: text(node.data.legalForm), side: side === 'client' || side === 'adversaire' ? side : 'tiers', position: text(node.data.position) };
     const change = partyCodeChange({ id: 'manual:new', kind: node.kind, data: {} }, identity, snapshot.nodes, snapshot.mappings, snapshot.reservedCodes);

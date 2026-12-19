@@ -110,6 +110,15 @@ CREATE INDEX IF NOT EXISTS piecemaker_mappings_masked ON piecemaker_mappings(pro
 CREATE INDEX IF NOT EXISTS piecemaker_mappings_code ON piecemaker_mappings(masked_value, project_id);
 CREATE INDEX IF NOT EXISTS piecemaker_nodes_code ON piecemaker_nodes(json_extract(data_json, '$.code'), project_id);
 CREATE INDEX IF NOT EXISTS piecemaker_citations_link ON piecemaker_citations(project_id, from_node_id, to_node_id, relation);
+CREATE VIEW IF NOT EXISTS historique_judiciaire AS
+SELECT l.project_id, l.from_node_id AS partie_id, p.label AS partie, l.relation, n.id AS fiche_id,
+       n.doc_date AS date, n.label AS nature, json_extract(n.data_json, '$.tribunal') AS juridiction,
+       json_extract(n.data_json, '$.reference') AS reference, json_extract(n.data_json, '$.source') AS source,
+       json_extract(l.data_json, '$.consulteLe') AS consultation
+FROM piecemaker_links l
+JOIN piecemaker_nodes p ON p.project_id=l.project_id AND p.id=l.from_node_id
+JOIN piecemaker_nodes n ON n.project_id=l.project_id AND n.id=l.to_node_id
+WHERE l.relation IN ('procedure_collective','decision_a_verifier','publication','registre');
 `;
 
 const at = (): string => new Date().toISOString();

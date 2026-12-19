@@ -51,6 +51,17 @@ piecemaker_citations(project_id, from_node_id, to_node_id, relation, texte, piec
 
 Quand une source établit une adresse, réutilisez les deux identifiants du dossier. Insérez dans `piecemaker_links` la personne ou société en `from_node_id`, l’adresse (`kind = 'address'`) en `to_node_id` et la relation `adresse`. Ajoutez dans `piecemaker_citations` le même lien, l’extrait et sa source. Une mention commune dans une pièce ne suffit pas. Plusieurs personnes peuvent partager une adresse.
 
+### Historique judiciaire et registre
+
+```sql
+SELECT partie, relation, date, nature, juridiction, fiche_id, source, consultation
+FROM historique_judiciaire WHERE project_id = dossier() ORDER BY date DESC
+```
+
+La relation `procedure_collective` relie la société au jugement. Suivez le lien `publié dans` vers l’annonce BODACC pour distinguer jugement et publication.
+La relation `decision_a_verifier` indique une correspondance textuelle. Vérifiez le rôle de la partie et le dispositif avant toute conclusion.
+Les relations `registre` et `publication` donnent les fiches sources. Joignez `fiche_id` à `piecemaker_nodes.id` dans le même dossier. Lisez les réserves de recherche dans `data_json.historique` de la partie.
+
 Dates des pièces :
 
 ```

@@ -124,7 +124,7 @@ function institutionalMatcher(terms) {
   }
   return (entity, code) => {
     const normalized = normalizeForMatch(entity);
-    if (/^(?:ADRESSE|LOCATION)_(?!IP_|MAC_)/i.test(code)) return exact.has(normalized);
+    if (/^(?:ADRESSE|LOCATION|DONNEE_FICHE)_(?!IP_|MAC_)/i.test(code)) return exact.has(normalized);
     return matchers.some((regex) => regex.test(normalized));
   };
 }
