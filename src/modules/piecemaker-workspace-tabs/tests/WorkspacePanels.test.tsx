@@ -19,6 +19,8 @@ vi.mock('@/shared/api', async (original) => ({ ...await original<object>(), ...p
 
 const source = vi.hoisted(() => vi.fn(async () => ['Texte de démonstration']));
 vi.mock('@/piecemaker/citations/api', () => ({ fetchLegifranceText: source }));
+const search = vi.hoisted(() => vi.fn(async () => [{ title: 'Résultat de démonstration', url: 'https://example.net/resultat', snippet: 'Extrait' }]));
+vi.mock('@/piecemaker/editor-tabs/webSearchApi', () => ({ fetchWebSearch: search }));
 
 const socket = vi.hoisted(() => ({ listeners: new Set<(event: ServerEvent) => void>() }));
 
@@ -304,7 +306,23 @@ it('conserve la session et la page Web et consulte le texte Légifrance dans le 
   expect(screen.queryByTitle('example.org')).toBeNull();
   fireEvent.click(screen.getByLabelText('Fermer le site'));
   expect(main.closest('[hidden]')).toBeNull();
-  expect(screen.queryByRole('tab', { name: 'Web' })).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Web' }).getAttribute('aria-selected')).toBe('false');
+});
+
+it('cherche sur le web ou ouvre une adresse depuis la barre de l’onglet Web', async () => {
+  render(<Harness />);
+  act(() => requestWorkspacePanel('ide'));
+  fireEvent.click(screen.getByRole('tab', { name: 'Web' }));
+  const bar = () => screen.getByRole('searchbox', { name: 'Rechercher ou saisir une adresse' });
+  fireEvent.change(bar(), { target: { value: 'responsabilité civile' } });
+  fireEvent.submit(bar());
+  fireEvent.click(await screen.findByText('Résultat de démonstration'));
+  expect(search).toHaveBeenCalledWith('responsabilité civile', expect.any(AbortSignal));
+  expect(screen.getByTitle('example.net').getAttribute('src')).toBe('https://example.net/resultat');
+  expect((bar() as HTMLInputElement).value).toBe('https://example.net/resultat');
+  fireEvent.change(bar(), { target: { value: 'example.com/page' } });
+  fireEvent.submit(bar());
+  expect(screen.getByTitle('example.com').getAttribute('src')).toBe('https://example.com/page');
 });
 
 it('acquitte les demandes du serveur sans ouvrir ni fermer de document dans l’IDE', async () => {
