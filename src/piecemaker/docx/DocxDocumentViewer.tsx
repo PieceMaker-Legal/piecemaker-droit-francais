@@ -924,6 +924,10 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       <DocxCommentsTab
         comments={comments}
         providerLabel={commentQuestions.providerLabel}
+        model={commentQuestions.shownModel}
+        modelOptions={commentQuestions.modelOptions}
+        modelsLoading={commentQuestions.modelsLoading}
+        onModelChange={commentQuestions.changeModel}
         askEnabled={commentQuestions.askEnabled}
         onAskEnabledChange={commentQuestions.changeAskEnabled}
         questions={commentQuestions.questions}

@@ -336,6 +336,7 @@ function ChatInterface({
     editingAnchorId,
     beginEditMessage,
     cancelEditMessage,
+    buildSendOptions,
   } = useChatComposerState({
     isActive,
     selectedProject,
@@ -370,7 +371,7 @@ function ChatInterface({
     supportsSideQuestions,
   });
 
-  useDocxCommentQuestions({ sessionId: selectedSession?.id, input, setInput, queuedDraft, handleSubmit });
+  useDocxCommentQuestions({ sessionId: selectedSession?.id, input, setInput, queuedDraft, handleSubmit, buildSendOptions });
 
   const { renderInputWithCommandPills } = useSlashCommandPills({
     slashCommands,

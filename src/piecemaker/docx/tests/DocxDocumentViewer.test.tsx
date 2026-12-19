@@ -344,11 +344,11 @@ test('shows the number of comment threads on the comments tab, active by default
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
 
-  await screen.findByRole('tab', { name: /Révision/ });
+  await screen.findByRole('tab', { name: /Commentaires/ });
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
 
-  const commentsTab = screen.getByRole('tab', { name: /Révision/ });
-  assert.equal(commentsTab.textContent, 'Révision2');
+  const commentsTab = screen.getByRole('tab', { name: /Commentaires/ });
+  assert.equal(commentsTab.textContent, 'Commentaires2');
   assert.equal(commentsTab.getAttribute('aria-selected'), 'true');
 });
 
@@ -379,7 +379,7 @@ test('a plain click on a tracked change opens comments', async () => {
   assert.ok(screen.getByRole('complementary', { name: 'Commentaires Word' }));
 });
 
-test('un clic simple sur un commentaire ouvre Révision, un clic ordinaire garde le Plan', async () => {
+test('un clic simple sur un commentaire ouvre Commentaires, un clic ordinaire garde le Plan', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   const plan = await screen.findByRole('tab', { name: 'Plan' });
@@ -389,7 +389,7 @@ test('un clic simple sur un commentaire ouvre Révision, un clic ordinaire garde
   assert.equal(plan.getAttribute('aria-selected'), 'true');
   mark.dataset.commentId = '0';
   fireEvent.click(mark);
-  assert.equal(screen.getByRole('tab', { name: /Révision/ }).getAttribute('aria-selected'), 'true');
+  assert.equal(screen.getByRole('tab', { name: /Commentaires/ }).getAttribute('aria-selected'), 'true');
 });
 
 test.each(['Valider', 'Tout valider'])('%s applique les révisions et enregistre', async (action) => {
@@ -401,7 +401,7 @@ test.each(['Valider', 'Tout valider'])('%s applique les révisions et enregistre
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'note.docx' });
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
 
   vi.useFakeTimers();
   fireEvent.click(screen.getByRole('button', { name: action }));
@@ -420,7 +420,7 @@ test('rejecting a tracked change applies the revision', async () => {
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'note.docx' });
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
 
   fireEvent.click(screen.getByRole('button', { name: 'Refuser' }));
 
@@ -433,7 +433,7 @@ for (const action of ['Valider', 'Refuser']) {
     vi.mocked(authenticatedFetch).mockImplementation(async () => new Response(JSON.stringify({ version: 1 }), { status: 200 }));
     const view = render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
     await screen.findByRole('button', { name: 'sample.docx' });
-    fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
     const other = document.createElement('span');
     other.setAttribute('data-revision-id', '99');
     view.container.firstElementChild!.appendChild(other);
@@ -449,7 +449,7 @@ test('a proposal card click centers the tracked change and Valider accepts it', 
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'sample.docx' });
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
 
   fireEvent.click(screen.getByTitle('Voir la modification dans le document'));
   assert.deepEqual(scrollToChangeId.mock.calls.at(-1), [7]);
@@ -462,7 +462,7 @@ test('l’onglet Révision affiche la date de chaque modification suivie', async
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'sample.docx' });
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
   assert.ok(screen.getByText(formatDate('2026-01-15T10:00:00Z')));
 });
 
@@ -479,7 +479,7 @@ test('une modification du pied de page avec le même numéro que le corps se ref
 
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'sample.docx' });
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
 
   const footerCard = within(screen.getAllByRole('article', { name: 'Modification suivie' })[1]);
   assert.ok(footerCard.getByText('Ajouté « pied »'));
@@ -509,7 +509,7 @@ test('a reply typed in the panel is saved', async () => {
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'sample.docx' });
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
   vi.useFakeTimers();
   const reply = screen.getAllByRole('textbox', { name: 'Répondre au commentaire' })[0];
   fireEvent.change(reply, { target: { value: 'Accord.' } });
@@ -523,7 +523,7 @@ test('the panel opens on the stacked comment list and a click goes to the commen
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   Element.prototype.scrollIntoView = vi.fn();
-  await screen.findByRole('tab', { name: /Révision/, selected: true });
+  await screen.findByRole('tab', { name: /Commentaires/, selected: true });
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
   const threads = screen.getAllByTitle('Voir dans le document');
   assert.equal(threads.length, 2);
@@ -542,7 +542,7 @@ test('the panel button closes and reopens the panel, and the outline shows Eigen
   fireEvent.click(screen.getByRole('tab', { name: 'Plan' }));
   assert.ok(screen.getByRole('tab', { name: 'Plan', selected: true }));
   assert.ok(screen.getByRole('navigation', { name: 'Plan Eigenpal' }));
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
   assert.equal(screen.queryByRole('navigation', { name: 'Plan Eigenpal' }), null);
 });
 
@@ -739,8 +739,8 @@ test('opens the complete Word viewer beside the source session and flushes an ed
   const editor = await viewer.findByRole('button', { name: path }, { timeout: 5000 });
   assert.ok(viewer.getByRole('button', { name: 'Volet' }));
   assert.equal(viewer.queryByRole('button', { name: 'Fermer' }), null);
-  fireEvent.click(viewer.getByRole('tab', { name: /Révision/ }));
-  assert.ok(viewer.getByRole('tab', { name: /Révision/, selected: true }));
+  fireEvent.click(viewer.getByRole('tab', { name: /Commentaires/ }));
+  assert.ok(viewer.getByRole('tab', { name: /Commentaires/, selected: true }));
   await within(viewer.getByRole('complementary', { name: 'Session de création' })).findByText('Session session-fictive');
 
   fireEvent.pointerDown(editor);
@@ -759,7 +759,7 @@ test('sends the text selected in the document to the panel chat', async () => {
   window.addEventListener('piecemaker:chat-pick', onPick);
   try {
     render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
-    await screen.findByRole('tab', { name: /Révision/, selected: true });
+    await screen.findByRole('tab', { name: /Commentaires/, selected: true });
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
     selectedText.value = 'Jean Dupont cède ses parts à Société Exemple SAS.';
     fireEvent.mouseUp(screen.getByTestId('eigenpal-body-view'));
@@ -782,7 +782,7 @@ test('the add-comment button opens a new comment in the panel, never the Word ma
     fireEvent.pointerDown(add);
     fireEvent.mouseDown(add);
     assert.equal(screen.queryByRole('complementary', { name: 'Commentaires Word' }), null);
-    assert.ok(screen.getByRole('tab', { name: /Révision/, selected: true }));
+    assert.ok(screen.getByRole('tab', { name: /Commentaires/, selected: true }));
     assert.ok(screen.getByRole('textbox', { name: 'Nouveau commentaire' }));
     assert.ok(screen.getByText('Jean Dupont cède ses parts.'));
   } finally {
@@ -816,7 +816,7 @@ test('leaving the comments tab cancels the new comment draft', async () => {
     fireEvent.mouseDown(await screen.findByRole('button', { name: 'add-comment' }));
     assert.ok(screen.getByRole('textbox', { name: 'Nouveau commentaire' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Plan' }));
-    fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
     assert.equal(screen.queryByRole('textbox', { name: 'Nouveau commentaire' }), null);
   } finally {
     selectedText.value = '';
@@ -848,7 +848,7 @@ test('a network failure while saving shows a pending message, then the retry cle
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   await screen.findByRole('button', { name: 'sample.docx' });
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
-  fireEvent.click(screen.getByRole('tab', { name: /Révision/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Commentaires/ }));
   vi.useFakeTimers();
   const reply = screen.getAllByRole('textbox', { name: 'Répondre au commentaire' })[0];
   fireEvent.change(reply, { target: { value: 'Accord.' } });
@@ -935,8 +935,8 @@ test('affiche les outils Word dans la colonne IDE sans créer un autre chat', as
   assert.deepEqual(web.select.mock.calls, [[true]]);
   assert.equal(tools.queryByText('nouveau chat'), null);
   assert.equal(screen.queryByRole('button', { name: 'Volet' }), null);
-  fireEvent.click(tools.getByRole('tab', { name: /Révision/ }));
-  assert.equal(tools.getByRole('tab', { name: /Révision/ }).getAttribute('aria-selected'), 'true');
+  fireEvent.click(tools.getByRole('tab', { name: /Commentaires/ }));
+  assert.equal(tools.getByRole('tab', { name: /Commentaires/ }).getAttribute('aria-selected'), 'true');
   view.rerender(viewer(false));
   assert.equal(target.childElementCount, 0);
   view.rerender(viewer(true));

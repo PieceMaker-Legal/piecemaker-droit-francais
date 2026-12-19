@@ -1939,6 +1939,7 @@ export function useChatComposerState({
     isDragActive,
     openAttachmentPicker: open,
     handleSubmit,
+    buildSendOptions,
     handleSendMenuChoice,
     backgroundSendPrompt,
     resolveBackgroundSendPrompt,

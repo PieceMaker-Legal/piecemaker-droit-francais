@@ -5,8 +5,9 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
 import type { DocxEditorRef } from '@eigenpal/docx-editor-react';
 
-const { askOpenChat, mainState, runningSessions, sessionMessages } = vi.hoisted(() => ({
+const { askOpenChat, mainState, models, runningSessions, sessionMessages } = vi.hoisted(() => ({
   askOpenChat: vi.fn(),
+  models: vi.fn(),
   mainState: { current: {} as Record<string, unknown> },
   runningSessions: vi.fn(),
   sessionMessages: vi.fn(),
@@ -17,7 +18,7 @@ vi.mock('@/modules/project-workspace/context/ProjectsStateContext', () => ({
 }));
 vi.mock('@/shared/hooks/useSelectedProvider', () => ({ useSelectedProvider: () => 'mistral' }));
 vi.mock('@/piecemaker/chat/useDocxCommentQuestions', () => ({ askOpenChat }));
-vi.mock('@/shared/api', () => ({ api: { runningSessions, providers: { sessionMessages } } }));
+vi.mock('@/shared/api', () => ({ api: { runningSessions, providers: { sessionMessages, models } } }));
 
 import { writeAskMode } from '@/piecemaker/docx/commentQuestions';
 import { useCommentQuestions } from '@/piecemaker/docx/useCommentQuestions';
@@ -67,10 +68,24 @@ beforeEach(() => {
   replyToComment.mockReset().mockReturnValue({ id: 8 });
   sessionMessages.mockReset().mockResolvedValue(jsonResponse({ messages: [] }));
   runningSessions.mockReset().mockResolvedValue(jsonResponse({ sessions: [] }));
+  models.mockReset().mockResolvedValue({ json: async () => ({ success: true, data: { models: { DEFAULT: 'sonnet', OPTIONS: [{ value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }] } } }) });
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+test('sends the model picked for comments, and the chat model otherwise', async () => {
+  localStorage.setItem('claude-model', 'opus');
+  const { result } = renderQuestions();
+  await waitFor(() => assert.equal(result.current.shownModel, 'opus'));
+  act(() => result.current.askComment(COMMENT));
+  assert.equal((askOpenChat.mock.calls[0] as unknown[])[4], null);
+
+  act(() => result.current.changeModel('sonnet'));
+  assert.equal(result.current.shownModel, 'sonnet');
+  act(() => result.current.askComment(COMMENT));
+  assert.equal((askOpenChat.mock.calls[1] as unknown[])[4], 'sonnet');
 });
 
 test('warns when the open chat refuses the question', () => {
