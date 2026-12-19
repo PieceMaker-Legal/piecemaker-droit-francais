@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { brainDossiers, generateLibrary } from '../generate.js';
-import { linkProject, readLibrary, writeConcept } from '../read.js';
+import { linkProject, readLibrary, wordTemplates, writeConcept } from '../read.js';
 import { openSource } from '../source.js';
 
 function write(root: string, file: string, content: string) {
@@ -101,4 +101,17 @@ test('le clone part dans le brain, puis se met à jour en fast-forward', async (
   assert.equal(calls[0].at(-1), path.join(brain, 'Library'));
   assert.deepEqual(calls[1], ['pull', '--ff-only', 'origin', 'main']);
   assert.ok(JSON.parse(fs.readFileSync(path.join(home, 'legal-okf.json'), 'utf8')).last_sync);
+});
+
+test('la galerie propose les modèles Word et les variantes des PDF sans suivre les liens symboliques', () => {
+  const { bundle } = fixture();
+  write(bundle, 'assets/assignation.docx', 'Word');
+  for (const file of ['bail.pdf', 'acte.doc', 'absent.pdf', 'lien.docx', '../secret.docx']) {
+    write(bundle, `templates/${path.basename(file)}.md`, `---\ntype: Template\nresource: /assets/${file}\n---\n`);
+  }
+  write(bundle, 'assets/bail.docx', 'Word');
+  write(bundle, 'assets/acte.doc', 'Word');
+  write(bundle, 'secret.docx', 'Privé');
+  fs.symlinkSync(path.join(bundle, 'secret.docx'), path.join(bundle, 'assets/lien.docx'));
+  assert.deepEqual(wordTemplates(bundle).map(({ file }) => file), ['acte.doc', 'assignation.docx', 'bail.docx']);
 });

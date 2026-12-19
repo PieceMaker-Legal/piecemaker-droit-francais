@@ -56,8 +56,9 @@ Une version est écrite dans un dossier temporaire puis renommée : jamais de ve
 - CSP de la page : `connect-src 'none'` (aucune requête réseau), images et médias de l'application ou `data:`/`blob:`, scripts des CDN admis par Claude (cdnjs, jsdelivr, unpkg, tailwind, jquery), styles Google Fonts.
 - Le serveur injecte `__piecemaker/runtime.js` en tête de la page : `window.artifact.db` (capability `db`), `window.artifact.theme`, `window.artifact.download`, événements `artifact:data` et `artifact:theme`. Les appels passent par `postMessage` vers l'onglet, qui vérifie la source et appelle `POST /api/piecemaker/artifacts/:id/data`, refusé sans la capability.
 - L'onglet interroge l'artifact affiché toutes les 3 s : nouvelle version → rechargement (si l'avocat regarde la dernière), base modifiée → `artifact:data`.
-- Galerie : trois onglets — **Artefacts** (tous les artifacts publiés du dossier), **Épinglés**, **Templates** (bibliothèque embarquée + dépôt cloné). Épingler, supprimer (deux clics), copier le lien, changer de version et ouvrir les commentaires. Un artéfact Word s’ouvre dans l’éditeur de fichiers.
-- Onglet **Templates** : `GET /api/piecemaker/artifact-templates` liste les templates (embarqués + dépôt cloné), `GET /api/piecemaker/artifact-templates/status` rend l’état GitHub (dépôt, branche, dernier `sync`, commit, modifications locales) et `POST /api/piecemaker/artifact-templates/sync` clone ou avance rapide le clone local — jamais de push, réservé à `ArtifactTemplates push`. Un clic sur un template copie son lien `piecemaker://template/<nom>` pour le donner à l’assistant (`Artifact publish type_url=…`).
+- La galerie de l’IDE affiche les **Artefacts** du dossier puis les **Modèles Word** de Legal-OKF sur la même page. Chaque carte d’artefact conserve son épingle.
+- `GET /api/piecemaker/legal-okf/word-templates` liste les fichiers Word des fiches de la bibliothèque locale. Pour une fiche PDF, la galerie cherche le fichier DOCX de même nom. Un clic télécharge une copie via `GET /api/piecemaker/legal-okf/word-templates/:file`.
+- Les modèles d’artefacts restent accessibles à l’assistant avec `ArtifactTemplates`.
 
 ## Ouverture depuis Projet
 
