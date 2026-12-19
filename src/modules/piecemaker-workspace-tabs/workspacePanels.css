@@ -475,10 +475,6 @@
   box-shadow: none;
 }
 
-.piecemaker-files-panel[data-ide-files='true'][data-tree-visible='true']:has([data-ide-dossier='parties']:not([hidden]) [data-node-form]) {
-  grid-template-columns: min(50%, 340px) minmax(0, 1fr);
-}
-
 .piecemaker-files-panel[data-ide-files='true'][data-tree-visible='false'] {
   grid-template-columns: 41px minmax(0, 1fr);
 }
@@ -533,10 +529,6 @@
   padding: 4px 8px;
   font-size: 12px;
   border-radius: 6px;
-}
-
-[data-ide-files='true'] .piecemaker-explorer-header button {
-  width: 25px;
 }
 
 .piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe,

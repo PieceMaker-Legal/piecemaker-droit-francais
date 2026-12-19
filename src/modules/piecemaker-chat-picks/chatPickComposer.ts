@@ -64,11 +64,6 @@ export function startChatPickComposer(): () => void {
   documentChip.className = 'pmc-pick';
   const name = document.createElement('span');
   documentChip.append(name);
-  const partyChip = document.createElement('span');
-  partyChip.className = 'pmc-pick';
-  const openParty = (form: Element | null | undefined) => form?.closest('.pm-main-chat')
-    ?.closest('[data-ide="true"], [data-ide="mobile"]')
-    ?.querySelector<HTMLElement>('[data-ide-files="true"][data-tree-visible="true"] [data-ide-dossier="parties"]:not([hidden]) [data-ide-party]');
   const attach = () => {
     const target = form();
     if (target && row.parentElement !== target) target.prepend(row);
@@ -80,15 +75,7 @@ export function startChatPickComposer(): () => void {
       }
       if (documentChip.parentElement !== row) row.prepend(documentChip);
     } else documentChip.remove();
-    const party = openParty(target);
-    if (party) {
-      const label = party.querySelector('[data-profile-name]')?.textContent || party.dataset.ideParty;
-      const title = `Fiche · ${label}`;
-      if (partyChip.textContent !== title) partyChip.textContent = title;
-      if (partyChip.parentElement !== row) row.append(partyChip);
-    } else partyChip.remove();
-    const hidden = !party && !path && !cards.length;
-    if (row.hidden !== hidden) row.hidden = hidden;
+    row.hidden = !path && !cards.length;
   };
   const paint = () => {
     row.innerHTML = cards.map((card, index) => `<span class="pmc-pick"${card.comment ? ' data-commented' : ''} title="${escape(place(card))}"><span>${escape(card.demande ? card.titre : heading(card))}</span>${card.demande ? '' : `<button type="button" data-comment="${index}" aria-pressed="${Boolean(card.comment)}" aria-label="Commenter">💬</button>`}<button type="button" data-remove="${index}" aria-label="Retirer">×</button></span>`).join('');
@@ -139,14 +126,12 @@ export function startChatPickComposer(): () => void {
     const path = docx ?? sourceForm?.closest<HTMLElement>('[data-ide-path]')?.dataset.idePath;
     const picks = sourceForm === row.parentElement ? cards : [];
     const original = target.value;
-    const party = openParty(sourceForm)?.dataset.ideParty;
-    if (!picks.length && ((!path && !party) || !original.trim())) return;
+    if (!picks.length && (!path || !original.trim())) return;
     if (original.trimStart().startsWith('/')) return;
     const documentContext = path && !picks.some(card => !card.demande && card.fichier === path)
       ? `${docx ? 'Document Word ouvert' : 'Document ouvert dans l’IDE'} : ${JSON.stringify(path)}` : '';
     const threads = picks.filter((card) => card.comment).map((card) => ({ card, feature: featureOf(card), id: window.crypto.randomUUID().slice(0, 8) }));
-    const partyContext = party ? `Fiche ouverte dans l’IDE (sql, piecemaker_nodes.id, project_id = dossier()) : ${JSON.stringify(party)}` : '';
-    const full = [original.trimEnd(), documentContext, partyContext, picks.map((card) => { const thread = threads.find((entry) => entry.card === card); return thread ? threadLine(thread) : cardReference(card); }).join('\n')].filter(Boolean).join('\n\n');
+    const full = [original.trimEnd(), documentContext, picks.map((card) => { const thread = threads.find((entry) => entry.card === card); return thread ? threadLine(thread) : cardReference(card); }).join('\n')].filter(Boolean).join('\n\n');
     stopWatch();
     write(target, full);
     pending = { target, original, full, threads, docxCited: Boolean(docx) };
@@ -174,7 +159,7 @@ export function startChatPickComposer(): () => void {
   const typed = (event: Event) => { if (event.isTrusted) stopWatch(); };
 
   const observer = new window.MutationObserver(attach);
-  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-ide-path', 'data-tree-visible', 'data-ide-party', 'hidden'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-ide-path'] });
   row.addEventListener('click', remove);
   for (const type of PICK_EVENTS) window.addEventListener(type, pick);
   window.addEventListener('input', typed, true);

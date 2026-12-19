@@ -412,7 +412,6 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       <p class="pmd-form-note pmd-button-danger" data-delete-error role="alert" hidden></p>
       <div class="pmd-form-actions">${node ? '<button type="button" class="pmd-button pmd-button-danger piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-delete-entity>Supprimer</button><span class="pmd-spacer"></span>' : ''}<button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-close>Annuler</button><button class="pmd-button pmd-button-primary piecemaker-button piecemaker-button--black piecemaker-button--sm">Enregistrer</button></div>
     </form></div>`);
-  if (node && root.closest('[data-ide-files="true"]')) layer.dataset.ideParty = node.id;
   layer.querySelector<HTMLButtonElement>('[data-delete-entity]')?.addEventListener('click', async (event) => {
     if (!node) return;
     const button = event.currentTarget as HTMLButtonElement;

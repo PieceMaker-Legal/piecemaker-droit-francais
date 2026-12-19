@@ -67,7 +67,6 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   container.replaceChildren(style, root);
   let context = api.context;
   const ideView = container.closest<HTMLElement>('[data-ide-dossier]')?.dataset.ideDossier;
-  const explorerParties = ideView === 'parties' && Boolean(container.closest('[data-ide-files="true"]'));
   const requestedView = ideView === 'parties' ? 'general' : ideView ? 'chronology' : takeRequestedView();
   let active: Tab = requestedView === 'index-analysis' ? 'chronology' : requestedView ?? 'general';
   let data: ViewData | null = null;
@@ -461,7 +460,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       attachIndex(content.querySelector<HTMLElement>('[data-index-analysis]'));
       return;
     } else if (!data) content.innerHTML = '<div class="pmd-empty">Chargement…</div>';
-    else content.innerHTML = active === 'graph' ? graphView(data.okf ?? null, showPremises) : generalView(data, tiersCollapsed, scanJob, bodaccStates, explorerParties);
+    else content.innerHTML = active === 'graph' ? graphView(data.okf ?? null, showPremises) : generalView(data, tiersCollapsed, scanJob, bodaccStates);
     const graphHost = content.querySelector<HTMLElement>('[data-okf-graph]');
     const projectPath = context.project?.path || '';
     if (!graphHost || !data?.okf) return;
@@ -668,8 +667,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       const profile = ideView === 'parties' && !target.closest('button, a, input, select, textarea, .pmd-party-history') && target.closest<HTMLElement>('[data-profile-id]');
       if (profile) {
         const node = data?.graph.nodes.find((entry) => entry.id === profile.dataset.profileId);
-        if (node && data && explorerParties) nodeEditor(root, data, node, save);
-        else if (node) api.openFileInEditor(`piecemaker://identity/open/${encodeURIComponent(node.label)}`);
+        if (node) api.openFileInEditor(`piecemaker://identity/open/${encodeURIComponent(node.label)}`);
         return;
       }
       const editNode = target.closest<HTMLElement>('[data-edit-node]');

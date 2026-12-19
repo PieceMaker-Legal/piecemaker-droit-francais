@@ -1,4 +1,4 @@
-import { EllipsisVertical, EyeOff, Folder, LayoutGrid, List, Maximize2, Minimize2, Search, Users, X } from 'lucide-react';
+import { EllipsisVertical, EyeOff, LayoutGrid, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
@@ -15,7 +15,6 @@ const HIDE_DOT_FOLDERS_LABEL = 'Masquer les dossiers commençant par un point';
 
 type WorkspaceFilesPanelProps = {
   children?: ReactNode;
-  dossier?: ReactNode;
   label: string;
   selectedProject: Project | null;
   documentOpen: boolean;
@@ -27,7 +26,7 @@ type WorkspaceFilesPanelProps = {
   onClose: () => void;
 };
 
-export function WorkspaceFilesPanel({ children, dossier, label, selectedProject, documentOpen, expanded, hidden, style, onSlots, onToggleExpand, onClose }: WorkspaceFilesPanelProps) {
+export function WorkspaceFilesPanel({ children, label, selectedProject, documentOpen, expanded, hidden, style, onSlots, onToggleExpand, onClose }: WorkspaceFilesPanelProps) {
   const [treeVisible, setTreeVisible] = useState(true);
   const [toolsVisible, setToolsVisible] = useState(false);
   const [hideDotFolders, setHideDotFolders] = useState(true);
@@ -36,10 +35,8 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
   const treeRef = useRef<HTMLDivElement>(null);
   const ide = Boolean(children);
   const [view, setView] = useState<'gallery' | 'document'>('gallery');
-  const [parties, setParties] = useState<boolean | null>(null);
   const showDocument = useCallback(() => setView('document'), []);
   const documentVisible = documentOpen && (!ide || view === 'document');
-  const showParties = ide && Boolean(dossier) && parties === true;
   const showGallery = ide && !documentVisible;
   const hasContent = documentOpen || ide;
   const showTree = treeVisible || !hasContent;
@@ -49,7 +46,6 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
       const tab = (event as CustomEvent).detail?.tab;
       if (tab !== 'ide') return;
       setTreeVisible(true);
-      setParties((current) => current === null ? null : false);
       setView('gallery');
     };
     const showArtifacts = () => setView('gallery');
@@ -125,12 +121,8 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
     <Card className="piecemaker-workspace-panel piecemaker-files-panel" hidden={hidden} style={style} data-ide-files={ide} data-tree-visible={showTree}>
       {ide && <header className="piecemaker-workspace-panel-header piecemaker-explorer-header">
         {treeToggle}
-        {showTree && dossier && <nav aria-label="Vues du dossier" className="flex flex-1">
-          <button type="button" aria-label="Dossier" title="Dossier" aria-pressed={!showParties} onClick={() => { if (parties) setParties(false); }}><Folder /></button>
-          <button type="button" aria-label="Parties" title="Parties" aria-pressed={showParties} onClick={() => setParties(true)}><Users /></button>
-        </nav>}
-        {showTree && !dossier && <span className="truncate text-xs font-medium">Fichiers</span>}
-        {showTree && !showParties && fileTools}
+        {showTree && <span className="truncate text-xs font-medium">Fichiers</span>}
+        {showTree && fileTools}
       </header>}
       <header className="piecemaker-workspace-panel-header">
         {!ide && treeToggle}
@@ -142,7 +134,7 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
         {!ide && <button type="button" aria-label={`Fermer ${label}`} onClick={onClose}><X /></button>}
       </header>
       <div className="piecemaker-files-body" data-document-open={hasContent}>
-        <div ref={treeRef} className="piecemaker-files-tree" data-tools-visible={toolsVisible} hidden={!showTree || showParties} onClickCapture={(event) => {
+        <div ref={treeRef} className="piecemaker-files-tree" data-tools-visible={toolsVisible} hidden={!showTree} onClickCapture={(event) => {
           if (!(event.target instanceof Element) || !event.target.closest('svg') || event.target.closest('button')) return;
           const row = event.target.closest('.select-none > .contents > .group');
           if (!row || row.querySelector('.lucide-chevron-right')) return;
@@ -153,7 +145,6 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
           <FileTree selectedProject={selectedProject} onFileOpen={openInEditor} />
         </div>
         <div ref={setViewer} className="piecemaker-files-viewer" hidden={!documentVisible} />
-        {ide && dossier && parties !== null && <div className="piecemaker-files-tree" data-ide-dossier="parties" hidden={!showTree || !showParties}>{dossier}</div>}
         {ide && <div className="piecemaker-files-viewer" hidden={!showGallery}>{children}</div>}
       </div>
     </Card>

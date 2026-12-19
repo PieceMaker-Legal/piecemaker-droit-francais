@@ -930,6 +930,7 @@ test('affiche les outils Word dans la colonne IDE sans créer un autre chat', as
   const view = render(viewer(true));
   const tools = within(target);
   assert.equal((await tools.findByRole('tab', { name: 'Chat' })).getAttribute('aria-selected'), 'true');
+  assert.ok(tools.getByRole('tab', { name: 'Parties' }));
   const webTab = tools.getByRole('tab', { name: 'Web' });
   const reviewTab = tools.getByRole('tab', { name: 'Tabular Review' });
   assert.equal(reviewTab.previousElementSibling, tools.getByRole('tab', { name: 'Chat' }));
