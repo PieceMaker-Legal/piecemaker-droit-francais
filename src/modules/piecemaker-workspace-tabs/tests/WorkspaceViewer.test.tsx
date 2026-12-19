@@ -8,7 +8,7 @@ import { WorkspaceViewer } from '@/modules/piecemaker-workspace-tabs/WorkspaceVi
 import type { AppTab, CodeEditorFile, Project } from '@/shared/types';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('@/modules/plugins', () => ({ usePlugins: () => ({ plugins: [] }), PluginTabContent: () => null }));
+vi.mock('@/modules/plugins', () => ({ usePlugins: () => ({ plugins: [] }), PluginTabContent: () => null, PluginIcon: () => <svg /> }));
 vi.mock('@/modules/file-tree', () => ({ FileTree: () => null }));
 vi.mock('@/modules/git-panel', () => ({ GitPanel: () => null }));
 vi.mock('@/modules/browser-use', () => ({ useBrowserUseEnabled: () => false, BrowserUsePanel: () => null }));

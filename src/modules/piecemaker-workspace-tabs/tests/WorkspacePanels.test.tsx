@@ -34,6 +34,7 @@ vi.mock('@/shared/context/WebSocketContext', () => ({
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/modules/plugins', () => ({
+  PluginIcon: () => <svg />,
   usePlugins: () => ({ plugins: [
     { name: 'example', displayName: 'Exemple', enabled: true },
     { name: 'other', displayName: 'Autre', enabled: true },

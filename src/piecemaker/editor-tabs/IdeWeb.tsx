@@ -1,12 +1,12 @@
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, Globe, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { fetchLegifranceText } from '@/piecemaker/citations/api';
+import { IdeTab } from '@/piecemaker/editor-tabs/IdeTab';
 import type { IdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
 
 export function WebTab({ web }: { web: IdeWeb }) {
-  return <button type="button" role="tab" aria-selected={web.active}
-    className="shrink-0 rounded-md px-2 py-1 aria-selected:bg-muted" onClick={() => web.select(true)}>Web</button>;
+  return <IdeTab label="Web" icon={Globe} selected={web.active} onSelect={() => web.select(true)} />;
 }
 
 function LegifranceText({ id }: { id: string }) {

@@ -521,16 +521,6 @@
   margin-left: auto;
 }
 
-.piecemaker-workspace-panel-header button.piecemaker-gallery-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding: 4px 8px;
-  font-size: 12px;
-  border-radius: 6px;
-}
-
 .piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe,
 [data-ide-dossier] .pmd-header,
 .piecemaker-ide-tools:not(:empty) + .piecemaker-ide-chat-header,
@@ -625,14 +615,9 @@
   padding-right: 40px;
 }
 
-.piecemaker-ide-tools [data-docx-side-panel] > [role='tablist'] > button {
-  padding-inline: 3px;
-}
-
 [data-ide-files='true'] .piecemaker-workspace-panel-header :is(span, strong, button),
 [data-ide-files='true'] .piecemaker-workspace-panel-header .piecemaker-files-tab button[role='tab'],
-.piecemaker-ide-chat-header,
-.piecemaker-ide-tools [data-docx-side-panel] > [role='tablist'] > button {
+.piecemaker-ide-chat-header {
   font-family: var(--piecemaker-font-ui);
   font-size: 13px;
   line-height: 18px;

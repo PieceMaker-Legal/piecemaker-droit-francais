@@ -1,10 +1,11 @@
-import { EllipsisVertical, EyeOff, LayoutGrid, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
+import { EllipsisVertical, EyeOff, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { FileTree } from '@/modules/file-tree';
 import { FileArtifactMenu } from '@/modules/piecemaker-workspace-tabs/FileArtifactMenu';
 import { OPEN_PANEL_EVENT } from '@/modules/piecemaker-workspace-tabs/requestWorkspacePanel';
+import { PluginIcon } from '@/modules/plugins';
 import { OPEN_IN_EDITOR_EVENT, openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import type { Project } from '@/shared/types';
 import { Card, Tooltip } from '@/shared/ui';
@@ -126,7 +127,7 @@ export function WorkspaceFilesPanel({ children, label, selectedProject, document
       </header>}
       <header className="piecemaker-workspace-panel-header">
         {!ide && treeToggle}
-        {ide && <button type="button" className="piecemaker-gallery-toggle" aria-label="Artefacts du dossier" title="Artefacts du dossier" aria-pressed={showGallery} onClick={() => setView('gallery')}><LayoutGrid />Artefacts</button>}
+        {ide && <Tooltip content="Artefacts du dossier" position="bottom"><button type="button" aria-label="Artefacts du dossier" aria-pressed={showGallery} onClick={() => setView('gallery')}><PluginIcon pluginName="piecemaker-artifacts" iconFile="icon.svg" className="h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full" /></button></Tooltip>}
         <div ref={setTabs} className="piecemaker-files-tabs-slot" />
         {!ide && !documentOpen && <span className="truncate text-sm font-medium">{label}</span>}
         {!ide && fileTools}

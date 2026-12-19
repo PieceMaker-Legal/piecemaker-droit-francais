@@ -1,4 +1,4 @@
-import { ArrowLeft, Columns2, Maximize2, Minimize2, Plus, X } from 'lucide-react';
+import { ArrowLeft, Columns2, Maximize2, MessageSquare, Minimize2, Plus, X } from 'lucide-react';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, PointerEvent, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/cont
 import { useAutoPanel } from '@/modules/piecemaker-workspace-tabs/useAutoPanel';
 import { useOptionalProjectCommandState } from '@/piecemaker/projectState';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
+import { IdeTab } from '@/piecemaker/editor-tabs/IdeTab';
 import { IdeWebPanel, WebTab } from '@/piecemaker/editor-tabs/IdeWeb';
 import { useIdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
 import type { AppTab, Project, ProjectSession, SettingsMainTab } from '@/shared/types';
@@ -100,8 +101,8 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     const review = reviewEnabled ? {
       active: reviewActive,
       close: () => { if (reviewOpen) setReviewOpen(false); },
-      tab: <button type="button" role="tab" aria-selected={reviewActive} className="rounded-md px-2 py-1 aria-selected:bg-muted"
-        onClick={() => { web?.select(false); setReviewOpen(true); }}>Tabular Review</button>,
+      tab: <IdeTab label="Tabular Review" plugin="piecemaker-tabular-review" selected={reviewActive}
+        onSelect={() => { web?.select(false); setReviewOpen(true); }} />,
     } : undefined;
     const ideViewer = ide && props.selectedProject ? {
       web,
@@ -316,7 +317,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
             {ide && <div ref={setIdeTarget} className="piecemaker-ide-tools" />}
             {ide && <header className="piecemaker-ide-chat-header" role={web || review ? 'tablist' : undefined}>
               {web || review ? <>
-                <button type="button" role="tab" aria-selected={!web?.active && !reviewActive} className="rounded-md px-2 py-1 aria-selected:bg-muted" onClick={() => { web?.select(false); review?.close(); }}>Chat</button>
+                <IdeTab label="Chat" icon={MessageSquare} selected={!web?.active && !reviewActive} onSelect={() => { web?.select(false); review?.close(); }} />
                 {review?.tab}
                 {web && <WebTab web={web} />}
               </> : 'Chat'}

@@ -10,6 +10,7 @@ import type { AppTab, CodeEditorFile, Project, ProjectSession } from '@/shared/t
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/modules/plugins', () => ({
   usePlugins: () => ({ plugins: [{ name: 'example', displayName: 'Exemple', enabled: true }] }),
+  PluginIcon: () => <svg />,
   PluginTabContent: ({ pluginName }: { pluginName: string }) => <div>Contenu {pluginName}</div>,
 }));
 vi.mock('@/modules/file-tree', () => ({ FileTree: () => <div>Fichiers du dossier</div> }));

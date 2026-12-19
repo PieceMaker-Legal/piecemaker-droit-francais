@@ -35,6 +35,7 @@ vi.mock('@/shared/api', () => ({
   identityTerms: vi.fn(async () => []),
 }));
 
+vi.mock('@/modules/plugins', () => ({ PluginIcon: ({ pluginName }: { pluginName: string }) => <svg data-plugin={pluginName} /> }));
 
 vi.mock('@/piecemaker/editor-tabs/SessionTab', () => ({
   SessionTab: ({ id }: { id: string }) => <p>Session {id}</p>,
@@ -348,7 +349,8 @@ test('shows the number of comment threads on the comments tab, active by default
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
 
   const commentsTab = screen.getByRole('tab', { name: /Commentaires/ });
-  assert.equal(commentsTab.textContent, 'Commentaires2');
+  assert.equal(commentsTab.textContent, '2');
+  assert.equal(commentsTab.getAttribute('aria-label'), 'Commentaires 2');
   assert.equal(commentsTab.getAttribute('aria-selected'), 'true');
 });
 
@@ -930,11 +932,17 @@ test('affiche les outils Word dans la colonne IDE sans créer un autre chat', as
   const view = render(viewer(true));
   const tools = within(target);
   assert.equal((await tools.findByRole('tab', { name: 'Chat' })).getAttribute('aria-selected'), 'true');
-  assert.ok(tools.getByRole('tab', { name: 'Parties' }));
+  const partiesTab = tools.getByRole('tab', { name: 'Parties' });
+  assert.equal(partiesTab.textContent, '');
+  assert.ok(partiesTab.querySelector('[data-plugin="piecemaker-dossier"]'));
+  fireEvent.mouseEnter(partiesTab.parentElement!);
+  assert.equal((await screen.findByText('Parties')).textContent, 'Parties');
+  fireEvent.mouseLeave(partiesTab.parentElement!);
   const webTab = tools.getByRole('tab', { name: 'Web' });
-  const reviewTab = tools.getByRole('tab', { name: 'Tabular Review' });
-  assert.equal(reviewTab.previousElementSibling, tools.getByRole('tab', { name: 'Chat' }));
-  assert.equal(webTab.previousElementSibling, reviewTab);
+  const order = tools.getAllByRole('tab');
+  const chatIndex = order.indexOf(tools.getByRole('tab', { name: 'Chat' }));
+  assert.equal(order.indexOf(tools.getByRole('tab', { name: 'Tabular Review' })), chatIndex + 1);
+  assert.equal(order.indexOf(webTab), chatIndex + 2);
   fireEvent.click(webTab);
   assert.deepEqual(web.select.mock.calls, [[true]]);
   assert.equal(tools.queryByText('nouveau chat'), null);
