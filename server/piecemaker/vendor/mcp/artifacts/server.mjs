@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { openStore } from '../features/store.mjs';
+import { LIMITS, openStore } from '../features/store.mjs';
 import { queryResult, runPmScript, unknownListCursor, unknownQueryCursor, writeFailure } from '../features/server.mjs';
 import { applyEdits, CUSTOM_VIEW_ID, idOf, isCustomView, isText, ID_PATTERN, openArtifacts, required, sourceFile, urlOf } from './artifacts.mjs';
 import { openTemplates } from './templates.mjs';
@@ -262,13 +262,16 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
   server.registerTool('ArtifactComments', artifactToolContracts.ArtifactComments, async ({ action, url, thread_id: threadId, text: answer, ver }) => {
     try {
       const id = existing(url);
+      const missingThread = (threads) => {
+        if (!threads.length) return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. This artifact has no comment threads.`, true);
+        return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. Call artifacts.ArtifactComments.read with only url to see the thread ids.`, true);
+      };
       if (action === 'read') {
         const threads = await comments.read(id);
         if (threadId === undefined) return text(threads);
         const thread = threads.find(item => item.id === threadId);
         if (thread) return text([thread]);
-        if (!threads.length) return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. This artifact has no comment threads.`, true);
-        return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. Call artifacts.ArtifactComments.read with only url to see the thread ids.`, true);
+        return missingThread(threads);
       }
       if (action === 'annotate') {
         if (isCustomView(artifacts.load(id))) return text('Preview: Agent › Vue personnalisée');
@@ -279,10 +282,20 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         return text(`Comments opened in PieceMaker for ${urlOf(id)} (version ${page.version}). Read the lawyer's feedback with ArtifactComments read.\n${output}`.trim());
       }
       required(threadId, 'thread_id', action);
-      if (action === 'reply') return text(await comments.reply(id, threadId, required(answer, 'text', action)));
+      if (action === 'reply') {
+        required(answer, 'text', action);
+        if (!answer.trim()) return text('Invalid arguments. text: must contain a character that is not a space, tab or line break.', true);
+        if (Buffer.byteLength(answer) > LIMITS.reply) return text(`Invalid arguments. text: must be at most ${LIMITS.reply} bytes.`, true);
+        try {
+          return text(await comments.reply(id, threadId, answer));
+        } catch (error) {
+          if (error.code === 'not_found') return missingThread(await comments.read(id));
+          throw error;
+        }
+      }
       return text(await comments.resolve(id, threadId));
     } catch (error) {
-      if (action === 'read' && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
+      if ((action === 'read' || action === 'reply') && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
       return failure(error);
     }
   });

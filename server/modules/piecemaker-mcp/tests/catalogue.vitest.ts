@@ -1477,11 +1477,29 @@ it.each(['read', 'reply', 'resolve', 'annotate'])('lists the contract for Artifa
   const operation = `artifacts.ArtifactComments.${action}`;
   const result = describeOperations('dossier', { operations: [operation] });
   if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
-  const { inputSchema, annotations } = result.operations[0];
-  const fields = action === 'read' ? ['url', 'thread_id'] : ['url', 'thread_id', 'text', 'ver'];
+  const { description, inputSchema, annotations } = result.operations[0];
+  const fields = action === 'read' ? ['url', 'thread_id'] : action === 'reply' ? ['url', 'thread_id', 'text'] : ['url', 'thread_id', 'text', 'ver'];
   expect(Object.keys(inputSchema.properties ?? {})).toEqual(fields);
-  expect(inputSchema.required).toEqual(['url']);
+  expect(inputSchema.required).toEqual(action === 'reply' ? fields : ['url']);
+  if (action === 'reply') {
+    expect(description).toContain('Get thread_id from artifacts.ArtifactComments.read.');
+    expect(description).toContain('The reply does not change the resolved state.');
+  }
   expect(annotations.readOnlyHint === true).toBe(action === 'read');
+});
+
+it.each([
+  [{ text: 'Done.' }, 'thread_id: required string.'],
+  [{ thread_id: 'x' }, 'text: required string.'],
+  [{ thread_id: 'x', text: 'Done.', ver: 1 }, 'Unknown parameter: ver. Parameters: url, thread_id, text.'],
+])('rejects invalid ArtifactComments.reply arguments %j', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.ArtifactComments.reply', { url: 'piecemaker://artifact/example', ...args }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
 });
 
 it('rejects unknown parameters and empty thread ids for ArtifactComments.read', async ({ onTestFinished }) => {

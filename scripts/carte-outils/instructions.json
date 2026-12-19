@@ -2865,9 +2865,59 @@
       "ancre": "Thread id, from a previous read. Omit it to read all threads."
     },
     {
+      "id": "mcp-artifacts--artifactcomments-reply-description",
+      "titre": "Description (ArtifactComments.reply)",
+      "quand": "Schéma d'ArtifactComments.reply.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Add a reply to a comment thread on an artifact."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-reply-thread-id",
+      "titre": "Paramètre thread_id (ArtifactComments.reply)",
+      "quand": "Schéma d'ArtifactComments.reply.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Thread id, from artifacts.ArtifactComments.read."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-reply-text",
+      "titre": "Paramètre text (ArtifactComments.reply)",
+      "quand": "Schéma d'ArtifactComments.reply.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Plain text of the reply, at most 4096 bytes. White space alone (spaces, tabs, line breaks) is refused."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-reply-texte-vide",
+      "titre": "Texte vide (ArtifactComments.reply)",
+      "quand": "Erreur d'ArtifactComments.reply.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. text: must contain a character that is not a space, tab or line break."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-reply-texte-long",
+      "titre": "Texte trop long (ArtifactComments.reply)",
+      "quand": "Erreur d'ArtifactComments.reply.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. text: must be at most ${LIMITS.reply} bytes."
+    },
+    {
       "id": "mcp-artifacts--artifactcomments-read-sans-fil",
-      "titre": "Aucun fil (ArtifactComments.read)",
-      "quand": "Erreur d'ArtifactComments.read.",
+      "titre": "Aucun fil (ArtifactComments.read et reply)",
+      "quand": "Erreur d'ArtifactComments.read et reply.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -2876,8 +2926,8 @@
     },
     {
       "id": "mcp-artifacts--artifactcomments-read-fil-introuvable",
-      "titre": "Fil introuvable (ArtifactComments.read)",
-      "quand": "Erreur d'ArtifactComments.read.",
+      "titre": "Fil introuvable (ArtifactComments.read et reply)",
+      "quand": "Erreur d'ArtifactComments.read et reply.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
