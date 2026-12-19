@@ -23,13 +23,15 @@ Auteur, imposé par variables d'environnement (les réglages Git du dossier sont
 - La surveillance passe par `fs.watch` récursif, notifié par l'OS (FSEvents, ReadDirectoryChangesW), avec un seul watcher par dossier et aucun parcours de l'arborescence. Le coût est nul quand rien ne bouge. La liste des dossiers n'est relue que lorsque la publication des projets (cycle existant de `project-registry.ts`) détecte un changement.
 - Les options `core.untrackedCache` et `core.preloadIndex` sont activées : `git add -A` ne relit que les fichiers modifiés.
 
-## Ce qui n'est jamais versionné
+## Exclusions et fichiers déjà suivis
 
 Le bloc PieceMaker de `.git/info/exclude` est invisible pour l'avocat ; aucun `.gitignore` n'est créé. Il exclut :
 - les dossiers `.piecemaker/`, `.claude/`, `.codex/`, `.cursor/`, `.grok/`, `.opencode/`, `.vibe/`, `.agents/` et `node_modules/` ;
 - les fichiers `mapping*.json`, `*_sensitive_map.json`, `.env*` et `*.env`, les verrous Word et LibreOffice (`~$*`, `.~lock.*`), `*.lock`, `*.tmp` et `.DS_Store`.
 
-Si un fichier sensible (mapping, `.env`, `.piecemaker/`) est déjà suivi, le dossier n'est pas versionné et un avertissement est logué.
+PieceMaker exclut aussi `auth.db` et ses fichiers auxiliaires (`-wal`, `-shm`, `-journal`). Si Git suit déjà ces fichiers, un mapping ou un fichier d’environnement, PieceMaker suspend l’historique automatique du dossier.
+
+Dans `.piecemaker/`, cette protection couvre aussi les bases `.db`, `.sqlite` et `.sqlite3` et leurs fichiers auxiliaires. Un plan déjà suivi par Git reste versionné et ne bloque plus l’historique.
 
 ## Dossiers laissés tranquilles
 
