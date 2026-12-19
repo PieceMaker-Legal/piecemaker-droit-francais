@@ -117,3 +117,44 @@ it('suit le document IDE à chaque envoi sans conserver le document masqué', as
     document.body.replaceChildren();
   }
 });
+
+it('affiche le nom localement et joint uniquement la référence de la fiche visible au chat IDE', async () => {
+  document.body.innerHTML = `<div data-ide="true">
+    <div data-ide-files="true" data-tree-visible="true"><div data-ide-dossier="parties">
+      <div data-ide-party="entity:CLIENT_01"><strong data-profile-name>Jean Dupont</strong></div>
+    </div></div>
+    <div class="pm-main-chat"><form data-slot="prompt-input"><textarea data-slot="prompt-input-textarea"></textarea></form></div>
+  </div>`;
+  const stop = startChatPickComposer();
+  try {
+    const field = document.querySelector('textarea')!;
+    const sent: string[] = [];
+    field.addEventListener('keydown', () => sent.push(field.value));
+    field.value = 'Résume';
+    const enter = () => field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    assert.equal(document.querySelector('.pmc-pick')?.textContent, 'Fiche · Jean Dupont');
+    enter();
+    assert.match(sent[0], /entity:CLIENT_01/);
+    assert.doesNotMatch(sent[0], /Dupont/);
+    const panel = document.querySelector<HTMLElement>('[data-ide-files]')!;
+    panel.dataset.treeVisible = 'false';
+    await wait(0);
+    assert.equal(document.querySelector('.pmc-pick'), null);
+    enter();
+    assert.equal(sent[1], 'Résume');
+    panel.dataset.treeVisible = 'true';
+    const parties = document.querySelector<HTMLElement>('[data-ide-dossier]')!;
+    await wait(0);
+    assert.ok(document.querySelector('.pmc-pick'));
+    parties.hidden = true;
+    await wait(0);
+    assert.equal(document.querySelector('.pmc-pick'), null);
+    parties.hidden = false;
+    document.querySelector('[data-ide-party]')!.remove();
+    enter();
+    assert.equal(sent[2], 'Résume');
+  } finally {
+    stop();
+    document.body.replaceChildren();
+  }
+});

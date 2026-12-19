@@ -315,3 +315,21 @@ it('empile les parties dans le volet étroit et permet le clic et le dépôt', a
   target.dispatchEvent(new dom.window.Event('drop', { bubbles: true }));
   await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
 });
+
+it('résume les parties dans l’explorateur IDE et ouvre la fiche sur place', async () => {
+  container.dataset.ideFiles = 'true';
+  container.dataset.ideDossier = 'parties';
+  const company = { ...graph.nodes[0], data: { ...graph.nodes[0].data, legalForm: 'SAS', capital: '5000 €' } };
+  vi.mocked(knowledgeApi.graph).mockResolvedValue({ ...graph, nodes: [company] });
+  const openFileInEditor = vi.fn();
+  mount(container, { context: { theme: 'light', project: { name: graph.projectId, path: '/dossier-exemple' }, session: null }, onContextChange: () => () => undefined, openFileInEditor });
+  const entry = await vi.waitFor(() => {
+    const button = container.querySelector<HTMLButtonElement>('[data-profile-id]');
+    expect(button?.textContent).toBe(company.label + 'SAS');
+    return button!;
+  });
+  entry.click();
+  expect(openFileInEditor).not.toHaveBeenCalled();
+  expect(container.querySelector<HTMLElement>('[data-ide-party]')?.dataset.ideParty).toBe(company.id);
+  expect(container.querySelector<HTMLInputElement>('[data-node-form] [name="label"]')?.value).toBe(company.label);
+});

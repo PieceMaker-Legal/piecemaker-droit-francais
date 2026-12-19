@@ -1,8 +1,9 @@
-import { createContext } from 'react';
+import { createContext, type ReactNode } from 'react';
 
 import type { IdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
 
 export type IdeViewer = {
+  review?: { active: boolean; tab: ReactNode; close: () => void };
   web?: IdeWeb | null;
   target: HTMLElement | null;
   projectId: string;

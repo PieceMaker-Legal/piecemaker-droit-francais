@@ -38,6 +38,7 @@ vi.mock('@/modules/plugins', () => ({
     { name: 'example', displayName: 'Exemple', enabled: true },
     { name: 'other', displayName: 'Autre', enabled: true },
     { name: 'piecemaker-artifacts', displayName: 'Artefacts', enabled: true },
+    { name: 'piecemaker-tabular-review', displayName: 'Tabular Review', enabled: true },
     { name: 'piecemaker-dossier', displayName: 'Dossier', enabled: true },
   ] }),
   PluginTabContent: ({ pluginName }: { pluginName: string }) => {
@@ -187,6 +188,7 @@ it('ouvre le volet Dossier sur la chronologie quand le LLM appelle l’outil tab
 it('permet de redimensionner le dock au clavier', () => {
   render(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: 'files' }));
+  expect(screen.queryByRole('navigation', { name: 'Vues du dossier' })).toBeNull();
   const divider = screen.getByRole('separator', { name: 'Largeur des volets' });
   fireEvent.keyDown(divider, { key: 'ArrowLeft' });
   expect(divider.getAttribute('aria-valuenow')).toBe('50');
@@ -223,11 +225,29 @@ it('ouvre les fichiers et les artefacts à côté de la session puis rétablit l
   expect(restore.closest('header')).toBe(explorer);
   fireEvent.click(restore);
   expect(screen.queryByRole('button', { name: 'Chronologie' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Index' }));
-  expect(main.closest('[data-ide-path]')).toBeNull();
-  expect(screen.getByLabelText('Contenu piecemaker-dossier').closest('[data-ide-dossier="index"]')).toBeTruthy();
-  expect(screen.getByTestId('main')).toBe(main);
+  const folder = screen.getByRole('button', { name: 'Dossier' });
+  expect(folder.closest('header')).toBe(explorer);
+  expect(folder.getAttribute('aria-pressed')).toBe('true');
+  const files = screen.getByText('Fichiers du dossier');
+  fireEvent.click(screen.getByRole('button', { name: 'Parties' }));
+  const parties = screen.getByLabelText('Contenu piecemaker-dossier');
+  expect(parties.closest('[data-ide-dossier="parties"]')).toBeTruthy();
+  expect(files.closest('[hidden]')).toBeTruthy();
+  expect(screen.queryByLabelText('Filtrer les fichiers')).toBeNull();
+  fireEvent.click(toggle);
+  expect(parties.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(parties.closest('[hidden]')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Index' })).toBeNull();
+  expect(main.closest('[data-ide-path]')?.getAttribute('data-ide-path')).toBe('notes.md');
   expect(gallery.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Dossier' }));
+  expect(files.closest('[hidden]')).toBeNull();
+  expect(screen.getByLabelText('Filtrer les fichiers')).toBeTruthy();
+  expect(parties.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Parties' }));
+  expect(screen.getByLabelText('Contenu piecemaker-dossier')).toBe(parties);
+  expect(parties.closest('[hidden]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Artefacts du dossier' }));
   expect(gallery.closest('[hidden]')).toBeNull();
   act(() => openInEditor('/tmp/example/notes.md'));
@@ -280,6 +300,25 @@ it('bloque les ouvertures automatiques de l’agent uniquement dans l’IDE', ()
   } finally {
     window.removeEventListener('piecemaker:open-in-editor', opened);
   }
+});
+
+it('conserve le tableau et le chat dans le volet droit de l’IDE', () => {
+  render(<Harness />);
+  const main = screen.getByTestId('main');
+  expect(screen.queryByRole('tab', { name: 'Tabular Review' })).toBeNull();
+  act(() => requestWorkspacePanel('ide'));
+  const tab = screen.getByRole('tab', { name: 'Tabular Review' });
+  expect(tab.getAttribute('aria-selected')).toBe('false');
+  fireEvent.click(tab);
+  const review = screen.getByLabelText('Contenu piecemaker-tabular-review');
+  expect(review.closest('.piecemaker-workspace-primary')).toBe(main.closest('.piecemaker-workspace-primary'));
+  expect(main.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+  expect(main.closest('[hidden]')).toBeNull();
+  expect(review.closest('[hidden]')).toBeTruthy();
+  fireEvent.click(tab);
+  expect(screen.getByLabelText('Contenu piecemaker-tabular-review')).toBe(review);
+  expect(review.closest('[hidden]')).toBeNull();
 });
 
 it('conserve la session et la page Web et consulte le texte Légifrance dans le même volet', async () => {

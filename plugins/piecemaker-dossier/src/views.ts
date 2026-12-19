@@ -186,14 +186,19 @@ function noPartiesMarkup(scanned: boolean, scanning: boolean): string {
   return `<div class="pmd-no-parties">${shieldCheckIcon}<h3 class="piecemaker-display">Aucune partie désignée</h3><p>Ouvrez le mapping pour désigner une entité détectée comme partie, ou ajoutez une partie.</p><button class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="mapping">◇ Ouvrir le mapping</button></div>`;
 }
 
-export function generalView(data: ViewData, tiersCollapsed = false, job: ScanJob | null = null, states: Map<string, BodaccScanState> = new Map()): string {
+export function generalView(data: ViewData, tiersCollapsed = false, job: ScanJob | null = null, states: Map<string, BodaccScanState> = new Map(), compact = false): string {
   const entities = data.graph.nodes.filter((node) => node.kind !== 'document');
   const clients = entities.filter((node) => node.data.partySide === 'client');
   const adversaries = entities.filter((node) => node.data.partySide === 'adversaire');
   const tiers = entities.filter((node) => (node.kind === 'person' || node.kind === 'company') && node.data.partySide !== 'client' && node.data.partySide !== 'adversaire');
   const scanned = Boolean(data.graph.anonymizationComplete);
   const scanning = Boolean(job && job.state === 'running');
-  const card = (node: KnowledgeNode) => nodeCard(node, data.graph, states.get(node.id));
+  const card = (node: KnowledgeNode) => {
+    if (!compact) return nodeCard(node, data.graph, states.get(node.id));
+    const form = node.kind === 'company' ? textValue(node.data.legalForm) : '';
+    const id = escapeHtml(node.id);
+    return `<button type="button" class="pmd-party-summary" draggable="true" data-profile-id="${id}" data-edit-node="${id}"><span>${escapeHtml(node.label || 'Sans libellé')}</span>${form ? `<small>${escapeHtml(form)}</small>` : ''}</button>`;
+  };
   return `
     <div class="pmd-general">
     ${clients.length || adversaries.length || tiers.length ? `<div class="pmd-party-layout" data-tiers-collapsed="${tiersCollapsed}"><div class="pmd-party-columns">

@@ -475,6 +475,10 @@
   box-shadow: none;
 }
 
+.piecemaker-files-panel[data-ide-files='true'][data-tree-visible='true']:has([data-ide-dossier='parties']:not([hidden]) [data-node-form]) {
+  grid-template-columns: min(50%, 340px) minmax(0, 1fr);
+}
+
 .piecemaker-files-panel[data-ide-files='true'][data-tree-visible='false'] {
   grid-template-columns: 41px minmax(0, 1fr);
 }
@@ -521,8 +525,7 @@
   margin-left: auto;
 }
 
-.piecemaker-workspace-panel-header button.piecemaker-gallery-toggle,
-.piecemaker-ide-views button {
+.piecemaker-workspace-panel-header button.piecemaker-gallery-toggle {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -532,25 +535,15 @@
   border-radius: 6px;
 }
 
-.piecemaker-ide-views {
-  display: grid;
-  padding: 6px;
-  border-bottom: 1px solid hsl(var(--border));
-}
-
-.piecemaker-ide-views svg {
-  width: 15px;
-  height: 15px;
-}
-
-.piecemaker-ide-views button:is(:hover, [aria-pressed='true']) {
-  background: hsl(var(--muted));
+[data-ide-files='true'] .piecemaker-explorer-header button {
+  width: 25px;
 }
 
 .piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe,
 [data-ide-dossier] .pmd-header,
 .piecemaker-ide-tools:not(:empty) + .piecemaker-ide-chat-header,
-.piecemaker-ide-tools :is([data-tab='chat'], [data-tab='web']) > [role='tabpanel'],
+.piecemaker-ide-tools :is([data-tab='chat'], [data-tab='web'], [data-tab='review']) > [role='tabpanel'],
+.piecemaker-ide-chat-header + [role='tabpanel']:not([hidden]) ~ .pm-main-chat-buttons,
 [data-ide-web]:not([hidden]) ~ .pm-main-chat-buttons,
 .piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) ~ .piecemaker-session {
   display: none;
@@ -571,7 +564,7 @@
   min-height: 0;
 }
 
-.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'], [data-tab='web'])) {
+.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'], [data-tab='web'], [data-tab='review'])) {
   min-height: 0;
   flex: 1;
 }
@@ -631,6 +624,7 @@
   padding-right: 46px;
 }
 
+.piecemaker-ide-chat-header:has(~ .pm-main-chat-buttons:not(:empty)),
 .piecemaker-ide-tools:has(~ .pm-main-chat-buttons:not(:empty)) [data-docx-side-panel] > [role='tablist'] {
   padding-right: 68px;
 }

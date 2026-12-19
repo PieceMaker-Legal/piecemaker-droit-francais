@@ -460,7 +460,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       attachIndex(content.querySelector<HTMLElement>('[data-index-analysis]'));
       return;
     } else if (!data) content.innerHTML = '<div class="pmd-empty">Chargement…</div>';
-    else content.innerHTML = active === 'graph' ? graphView(data.okf ?? null, showPremises) : generalView(data, tiersCollapsed, scanJob, bodaccStates);
+    else content.innerHTML = active === 'graph' ? graphView(data.okf ?? null, showPremises) : generalView(data, tiersCollapsed, scanJob, bodaccStates, Boolean(container.closest('[data-ide-files="true"]')));
     const graphHost = content.querySelector<HTMLElement>('[data-okf-graph]');
     const projectPath = context.project?.path || '';
     if (!graphHost || !data?.okf) return;

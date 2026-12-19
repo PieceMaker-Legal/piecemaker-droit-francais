@@ -93,8 +93,19 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     const filesHost = enabledPanels.includes('files') ? filesSlots : null;
     const ide = expanded === 'ide';
     const { web, capture } = useIdeWeb(ide, props.selectedProject?.projectId);
+    const reviewEnabled = ide && props.selectedProject && plugins.some((item) => item.name === 'piecemaker-tabular-review' && item.enabled);
+    const [reviewOpen, setReviewOpen] = useState<boolean | null>(null);
+    if (!reviewEnabled && reviewOpen !== null) setReviewOpen(null);
+    const reviewActive = Boolean(reviewEnabled && reviewOpen && !web?.active);
+    const review = reviewEnabled ? {
+      active: reviewActive,
+      close: () => { if (reviewOpen) setReviewOpen(false); },
+      tab: <button type="button" role="tab" aria-selected={reviewActive} className="rounded-md px-2 py-1 aria-selected:bg-muted"
+        onClick={() => { web?.select(false); setReviewOpen(true); }}>Tabular Review</button>,
+    } : undefined;
     const ideViewer = ide && props.selectedProject ? {
       web,
+      review,
       target: ideTarget,
       visible: viewerOpen && Boolean(filesHost?.documentVisible),
       sessionId: props.selectedSession?.id ?? null,
@@ -303,18 +314,22 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
         <div ref={containerRef} onClickCapture={capture} className="piecemaker-workspace-panels" data-ide={ide && props.isMobile ? 'mobile' : ide}>
           <div className="piecemaker-workspace-primary" data-parallel={parallel} hidden={Boolean(expandedTab) && !ide}>
             {ide && <div ref={setIdeTarget} className="piecemaker-ide-tools" />}
-            {ide && <header className="piecemaker-ide-chat-header" role={web ? 'tablist' : undefined}>
-              {web ? <>
-                <button type="button" role="tab" aria-selected={!web.active} className="rounded-md px-2 py-1 aria-selected:bg-muted" onClick={() => web.select(false)}>Chat</button>
-                <WebTab web={web} />
+            {ide && <header className="piecemaker-ide-chat-header" role={web || review ? 'tablist' : undefined}>
+              {web || review ? <>
+                <button type="button" role="tab" aria-selected={!web?.active && !reviewActive} className="rounded-md px-2 py-1 aria-selected:bg-muted" onClick={() => { web?.select(false); review?.close(); }}>Chat</button>
+                {review?.tab}
+                {web && <WebTab web={web} />}
               </> : 'Chat'}
             </header>}
+            {review && reviewOpen !== null && <section key={props.selectedProject?.projectId} role="tabpanel" aria-label="Tabular Review" hidden={!reviewActive} className="min-h-0 flex-1 overflow-hidden">
+              <PluginTabContent pluginName="piecemaker-tabular-review" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />
+            </section>}
             {web && <IdeWebPanel web={web} />}
             {!props.nested && command && mainTab === 'chat' && props.selectedProject && <div className="pm-chat-buttons pm-main-chat-buttons">
               {props.selectedSession && <button type="button" title="Nouvelle conversation" aria-label="Nouvelle conversation" onClick={() => command.handleNewSession(props.selectedProject!)}><Plus /></button>}
               {!props.isMobile && !parallel && <button type="button" title="Démarrer une autre conversation" aria-label="Démarrer une autre conversation" onClick={() => setParallel(true)}><Columns2 /></button>}
             </div>}
-            <div className="piecemaker-session" hidden={web?.active} data-ide-path={ideViewer?.visible ? idePath : undefined}>
+            <div className="piecemaker-session" hidden={web?.active || reviewActive} data-ide-path={ideViewer?.visible ? idePath : undefined}>
               <div className="pm-main-chat"><Workspace {...props} activeTab={mainTab} setActiveTab={select} /></div>
               {parallel && <Suspense fallback={null}><SecondChat key={props.selectedProject?.projectId} onClose={() => setParallel(false)} /></Suspense>}
             </div>
@@ -370,7 +385,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                           <div className="piecemaker-workspace-panel-content">
                             {tab === 'git' && <GitPanel selectedProject={props.selectedProject} isMobile={props.isMobile} onFileOpen={(filePath) => openInEditor(filePath)} onProjectSelect={props.onProjectSelect} onProjectsRefresh={props.onProjectsRefresh} />}
                             {tab === 'browser' && <BrowserUsePanel isVisible={!expandedTab || expandedTab === tab} onShowSettings={props.onShowSettings} />}
-                            {plugin && !(ide && plugin.name === 'piecemaker-artifacts') && <PluginTabContent pluginName={plugin.name} selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />}
+                            {plugin && !(ide && (plugin.name === 'piecemaker-artifacts' || plugin.name === 'piecemaker-tabular-review')) && <PluginTabContent pluginName={plugin.name} selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />}
                           </div>
                         </>}
                       </Card>}
