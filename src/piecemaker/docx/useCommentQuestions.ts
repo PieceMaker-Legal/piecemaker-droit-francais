@@ -4,6 +4,7 @@ import type { DocxEditorRef } from '@eigenpal/docx-editor-react';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
 
 import { useOptionalProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
+import type { IdeChat } from '@/piecemaker/editor-tabs/IdeContext';
 import { getCommentText } from '@/piecemaker/docx/commentChoices';
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
 import {
@@ -30,6 +31,7 @@ const RECENT_MESSAGES = 200;
 const UNSENT_QUESTION_MS = 10 * 60 * 1000;
 
 type UseCommentQuestionsOptions = {
+  chat?: IdeChat | null;
   projectId?: string;
   filePath?: string;
   documentName: string;
@@ -94,13 +96,15 @@ function readChatModel(provider: LLMProvider) {
   }
 }
 
-export function useCommentQuestions({ projectId, filePath, documentName, editorRef, addReply, onAnswered }: UseCommentQuestionsOptions) {
+export function useCommentQuestions({ chat, projectId, filePath, documentName, editorRef, addReply, onAnswered }: UseCommentQuestionsOptions) {
   const mainState = useOptionalProjectMainState();
   const chosenProvider = useSelectedProvider();
   const selectedSession = mainState?.selectedSession?.__projectId === projectId ? mainState?.selectedSession : null;
-  const sessionId = selectedSession?.id ?? null;
+  const sessionId = chat === undefined ? selectedSession?.id ?? null : chat?.sessionId ?? null;
+  const instance = chat?.instance ?? null;
+  const available = chat !== null && (!instance || Boolean(sessionId));
   const chatProjectId = mainState?.selectedProject?.projectId;
-  const provider = selectedSession ? selectedSession.__provider : chatProjectId === projectId ? chosenProvider : null;
+  const provider = selectedSession && !instance ? selectedSession.__provider : chatProjectId === projectId ? chosenProvider : null;
   const providerLabel = provider ? MCP_PROVIDER_NAMES[provider] : null;
   const catalog = useProviderModelCatalog(provider ?? null);
   const modelOptions = catalog.options;
@@ -156,13 +160,13 @@ export function useCommentQuestions({ projectId, filePath, documentName, editorR
     });
     const question = { token, sessionId, providerLabel, projectId, filePath, commentId, prompt, askedAt: Date.now() };
     storeQuestion(question);
-    if (!askOpenChat(projectId, sessionId, prompt, null, model)) {
+    if (!available || !askOpenChat(projectId, sessionId, prompt, instance, model)) {
       removeQuestion(token);
       setNotice(`Le commentaire est enregistré, mais ${providerLabel} ne l’a pas reçu : le chat n’est pas ouvert, un message y attend déjà ou un travail s’y déroule en arrière-plan.`);
       return;
     }
     setQuestions((current) => [...current, question]);
-  }, [askEnabled, documentName, editorRef, filePath, model, projectId, providerLabel, sessionId]);
+  }, [askEnabled, available, documentName, editorRef, filePath, instance, model, projectId, providerLabel, sessionId]);
 
   const askComment = useCallback((comment: Comment) => {
     ask(comment.id, getCommentText(comment.content), []);

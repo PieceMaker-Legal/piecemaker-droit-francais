@@ -525,13 +525,11 @@
 [data-ide-dossier] .pmd-header,
 .piecemaker-ide-tools:not(:empty) + .piecemaker-ide-chat-header,
 .piecemaker-ide-tools :is([data-tab='chat'], [data-tab='web'], [data-tab='review']) > [role='tabpanel'],
-.piecemaker-ide-chat-header + [role='tabpanel']:not([hidden]) ~ .pm-main-chat-buttons,
-[data-ide-web]:not([hidden]) ~ .pm-main-chat-buttons,
 .piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) ~ .piecemaker-session {
   display: none;
 }
 
-.piecemaker-workspace-primary:not([hidden]):has(> .piecemaker-ide-tools) {
+.piecemaker-workspace-primary:not([hidden]):is(:has(> .piecemaker-ide-tools), [data-parallel='true']) {
   display: flex;
   flex-direction: column;
   border-left: 1px solid hsl(var(--border));
@@ -581,11 +579,14 @@
   top: 7px;
   right: 8px;
 }
-[data-ide='false'] > [data-parallel='true'] > .pm-main-chat-buttons { right: calc(50% + 8px); }
-.pm-chat-buttons:empty,
-.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) ~ .pm-main-chat-buttons {
-  display: none;
+[data-ide='true'] > [data-parallel='true'] { order: -1; }
+.piecemaker-workspace-panels > .pm-main-chat-buttons { z-index: 12; }
+.piecemaker-workspace-panels:has(> .pm-main-chat-buttons) > .piecemaker-workspace-dock {
+  max-width: 100%;
+  height: 100%;
+  padding-right: 46px;
 }
+.pm-main-chat-buttons:not(:empty) { max-width: 100%; }
 .pm-chat-buttons button {
   display: grid;
   place-items: center;
@@ -596,23 +597,24 @@
 .pm-chat-buttons button:hover { background: hsl(var(--background)); }
 .pm-chat-buttons svg { width: 15px; height: 15px; }
 [data-ide='false'] > .piecemaker-workspace-primary:has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
-  padding-right: 76px;
+  padding-right: 98px;
 }
 [data-ide='mobile'] .piecemaker-ide-tools:empty + .piecemaker-ide-chat-header:not([role='tablist']) {
   display: none;
 }
 
 [data-ide='mobile'] > .piecemaker-workspace-primary:has(> .piecemaker-ide-tools:empty):has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
-  padding-right: 46px;
+  padding-right: 72px;
 }
 
 .piecemaker-ide-chat-header:has(~ .pm-main-chat-buttons:not(:empty)),
 .piecemaker-ide-tools:has(~ .pm-main-chat-buttons:not(:empty)) [data-docx-side-panel] > [role='tablist'] {
-  padding-right: 68px;
+  padding-right: 98px;
 }
 
-.piecemaker-ide-tools:has(~ .pm-main-chat-buttons > :only-child) [data-docx-side-panel] > [role='tablist'] {
-  padding-right: 40px;
+.piecemaker-ide-chat-header:has(~ .pm-main-chat-buttons > :nth-child(2):last-child),
+.piecemaker-ide-tools:has(~ .pm-main-chat-buttons > :nth-child(2):last-child) [data-docx-side-panel] > [role='tablist'] {
+  padding-right: 68px;
 }
 
 [data-ide-files='true'] .piecemaker-workspace-panel-header :is(span, strong, button),

@@ -955,6 +955,26 @@ test('affiche les outils Word dans la colonne IDE sans créer un autre chat', as
   assert.equal(tools.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
 });
 
+test('chaque conversation de l’IDE conserve son propre onglet Word', async () => {
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  const target = document.createElement('div');
+  const parallel = { target: document.createElement('div'), sessionId: null, instance: 'second' };
+  const main = within(target);
+  const other = within(parallel.target);
+  const viewer = (visible: boolean) => <IdeContext.Provider value={{ visible: true, target: visible ? target : null, parallel, projectId: 'project-1', sessionId: 'session-1', setPath: vi.fn() }}>
+    <DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={vi.fn()} />
+  </IdeContext.Provider>;
+  const view = render(viewer(true));
+  fireEvent.click(await other.findByRole('tab', { name: /Commentaires/ }));
+  assert.equal(main.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
+  assert.equal(other.getByRole('tab', { name: /Commentaires/ }).getAttribute('aria-selected'), 'true');
+  view.rerender(viewer(false));
+  assert.equal(target.childElementCount, 0);
+  assert.equal(other.getByRole('tab', { name: /Commentaires/ }).getAttribute('aria-selected'), 'true');
+  fireEvent.click(other.getByRole('tab', { name: 'Chat' }));
+  assert.equal(other.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
+});
+
 test('propose d’anonymiser la sélection Word depuis le volet Parties', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   const add = vi.fn();

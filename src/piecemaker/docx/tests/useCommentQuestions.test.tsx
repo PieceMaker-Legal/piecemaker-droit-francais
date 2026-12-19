@@ -36,9 +36,10 @@ function commentOf(id: number, text: string, extra: Partial<Comment> = {}) {
   return { id, content: [{ type: 'paragraph', content: [{ type: 'run', content: [{ type: 'text', text }] }] }], ...extra } as unknown as Comment;
 }
 
-function renderQuestions(comments: Comment[] = [COMMENT]) {
+function renderQuestions(comments: Comment[] = [COMMENT], chat?: Parameters<typeof useCommentQuestions>[0]['chat']) {
   const editor = { getComments: () => comments, getEditorRef: () => null } as unknown as DocxEditorRef;
   return renderHook(() => useCommentQuestions({
+    chat,
     projectId: 'projet-1',
     filePath: '/dossier/acte.docx',
     documentName: 'acte.docx',
@@ -166,4 +167,15 @@ test('keeps a reply in the thread when sending to the assistant is off', () => {
   const { result } = renderQuestions();
   act(() => result.current.askReply(commentOf(9, 'Merci.', { parentId: 7 }), COMMENT));
   assert.equal(askOpenChat.mock.calls.length, 0);
+});
+
+test('adresse la question Word au chat parallèle et ne sollicite aucun chat fermé', () => {
+  const view = renderQuestions([COMMENT], { target: document.createElement('div'), instance: 'second', sessionId: 'session-2' });
+  act(() => view.result.current.askComment(COMMENT));
+  assert.equal(askOpenChat.mock.calls[0][1], 'session-2');
+  assert.equal(askOpenChat.mock.calls[0][3], 'second');
+  view.unmount();
+  const closed = renderQuestions([COMMENT], null);
+  act(() => closed.result.current.askComment(COMMENT));
+  assert.equal(askOpenChat.mock.calls.length, 1);
 });

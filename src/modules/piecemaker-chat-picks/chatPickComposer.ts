@@ -159,7 +159,7 @@ export function startChatPickComposer(): () => void {
   const typed = (event: Event) => { if (event.isTrusted) stopWatch(); };
 
   const observer = new window.MutationObserver(attach);
-  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-ide-path'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-ide-path', 'data-chat-picks-target'] });
   row.addEventListener('click', remove);
   for (const type of PICK_EVENTS) window.addEventListener(type, pick);
   window.addEventListener('input', typed, true);

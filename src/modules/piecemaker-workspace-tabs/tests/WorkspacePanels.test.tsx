@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useContext, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
@@ -73,8 +73,10 @@ vi.mock('@/piecemaker/projectState', async (original) => ({
   ...await original<object>(),
   useOptionalProjectCommandState: () => ({ handleNewSession: newSession }),
 }));
+vi.mock('@/modules/piecemaker-workspace-tabs/WorkspaceIconTabs', () => ({ WorkspaceIconTabs: () => <div>Onglets</div> }));
 vi.mock('@/modules/piecemaker-workspace-tabs/SecondChat', () => ({
-  default: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Fermer le second chat</button>,
+  default: ({ session, onSession }: { session: string | null; onSession: (id: string) => void }) =>
+    <button onClick={() => onSession('second')}>{session || 'Chat vierge'}</button>,
 }));
 
 function Harness({ session = false, newSessionTrigger = 0 }: { session?: boolean; newSessionTrigger?: number }) {
@@ -251,11 +253,45 @@ it('conserve le chat principal quand on ouvre et ferme une conversation parallè
   render(<Harness session />);
   const main = screen.getByTestId('main');
   fireEvent.click(screen.getByLabelText('Démarrer une autre conversation'));
-  fireEvent.click(await screen.findByText('Fermer le second chat'));
+  fireEvent.click(await screen.findByLabelText('Fermer la conversation parallèle'));
   expect(screen.getByTestId('main')).toBe(main);
   expect(newSession).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText('Nouvelle conversation'));
   expect(newSession).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'example' }));
+});
+
+it('ouvre une nouvelle conversation sur place et conserve les onglets de chaque volet', async () => {
+  newSession.mockClear();
+  const { rerender } = render(<Harness session />);
+  act(() => requestWorkspacePanel('ide'));
+  const main = screen.getByTestId('main');
+  const files = screen.getByText('Fichiers du dossier');
+  fireEvent.click(screen.getByLabelText('Nouvelle conversation'));
+  rerender(<Harness newSessionTrigger={1} />);
+  expect(main.closest('[data-ide="true"]')).toBeTruthy();
+  expect(screen.getByText('Fichiers du dossier')).toBe(files);
+  fireEvent.click(screen.getByLabelText('Démarrer une autre conversation'));
+  const second = within(await screen.findByLabelText('Conversation parallèle'));
+  fireEvent.click(await second.findByText('Chat vierge'));
+  const first = within(screen.getByLabelText('Conversation principale'));
+  fireEvent.click(first.getByRole('tab', { name: 'Tabular Review' }));
+  expect(second.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(second.getByRole('tab', { name: 'Tabular Review' }));
+  expect(screen.getAllByLabelText('Contenu piecemaker-tabular-review')).toHaveLength(2);
+  fireEvent.click(second.getByRole('tab', { name: 'Chat' }));
+  fireEvent.click(second.getByLabelText('Nouvelle conversation'));
+  expect(second.getByText('Chat vierge')).toBeTruthy();
+  expect(first.getByRole('tab', { name: 'Tabular Review' }).getAttribute('aria-selected')).toBe('true');
+  expect(newSession).toHaveBeenCalledTimes(1);
+  fireEvent.click(second.getByText('Chat vierge'));
+  fireEvent.click(first.getByLabelText('Fermer la conversation principale'));
+  expect(second.getByText('second')).toBeTruthy();
+  fireEvent.click(second.getByLabelText('Fermer la conversation parallèle'));
+  expect(screen.queryByRole('tab', { name: 'Chat' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Nouvelle conversation' }));
+  expect(newSession).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy();
+  expect(screen.getByText('Fichiers du dossier')).toBe(files);
 });
 
 it('bloque les ouvertures automatiques de l’agent uniquement dans l’IDE', () => {

@@ -2,7 +2,7 @@ import { BookOpen, ListTree, MessageSquare, MessageSquareText, Workflow, type Lu
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
-import type { IdeViewer } from '@/piecemaker/editor-tabs/IdeContext';
+import type { IdeChat } from '@/piecemaker/editor-tabs/IdeContext';
 import { IdeTab } from '@/piecemaker/editor-tabs/IdeTab';
 import { WebTab } from '@/piecemaker/editor-tabs/IdeWeb';
 
@@ -17,7 +17,7 @@ const TABS: { id: DocxPanelTab; label: string; icon?: LucideIcon; plugin?: strin
   { id: 'workflows', label: 'Workflows', icon: Workflow },
 ];
 
-export function DocxSidePanel({ tab, ide, onTab, counts, children }: { ide?: IdeViewer | null; tab: DocxPanelTab; onTab: (tab: DocxPanelTab) => void; counts: Partial<Record<DocxPanelTab, number>>; children: ReactNode }) {
+export function DocxSidePanel({ tab, ide, onTab, counts, children }: { ide?: IdeChat | null; tab: DocxPanelTab; onTab: (tab: DocxPanelTab) => void; counts: Partial<Record<DocxPanelTab, number>>; children: ReactNode }) {
   const { web, review } = ide ?? {};
   const selected = web?.active ? 'web' : review?.active ? 'review' : tab;
   return (
