@@ -262,7 +262,14 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
   server.registerTool('ArtifactComments', artifactToolContracts.ArtifactComments, async ({ action, url, thread_id: threadId, text: answer, ver }) => {
     try {
       const id = existing(url);
-      if (action === 'read') return text(await comments.read(id, threadId));
+      if (action === 'read') {
+        const threads = await comments.read(id);
+        if (threadId === undefined) return text(threads);
+        const thread = threads.find(item => item.id === threadId);
+        if (thread) return text([thread]);
+        if (!threads.length) return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. This artifact has no comment threads.`, true);
+        return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. Call artifacts.ArtifactComments.read with only url to see the thread ids.`, true);
+      }
       if (action === 'annotate') {
         if (isCustomView(artifacts.load(id))) return text('Preview: Agent › Vue personnalisée');
         const page = artifacts.read({ url: id, ver });
@@ -275,6 +282,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (action === 'reply') return text(await comments.reply(id, threadId, required(answer, 'text', action)));
       return text(await comments.resolve(id, threadId));
     } catch (error) {
+      if (action === 'read' && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
       return failure(error);
     }
   });

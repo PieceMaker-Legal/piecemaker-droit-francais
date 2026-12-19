@@ -533,11 +533,37 @@ test('ArtifactComments opens the requested version and reads and answers saved r
   assert.equal(threads[1].anchor.decision, 'changes_requested');
   assert.equal(threads[1].messages[0].text, 'Vérifier la chronologie.');
   assert.equal(threads[2].anchor.decision, 'approved');
+  const selected = await call('ArtifactComments', { action: 'read', url, thread_id: threads[1].id });
+  assert.deepEqual(JSON.parse(selected.text), [threads[1]]);
   await call('ArtifactComments', { action: 'reply', url, thread_id: annotation.id, text: 'Ajoutée.' });
   await call('ArtifactComments', { action: 'resolve', url, thread_id: annotation.id });
   const [resolved] = JSON.parse((await call('ArtifactComments', { action: 'read', url, thread_id: annotation.id })).text);
   assert.equal(resolved.resolved, true);
   assert.equal(resolved.messages[1].text, 'Ajoutée.');
+});
+
+test('ArtifactComments.read distinguishes a missing thread from an empty review', async () => {
+  const { call, write, root } = await connect();
+  write('page.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
+  const read = () => call('ArtifactComments', { action: 'read', url, thread_id: 'missing' });
+  assert.deepEqual(await read(), {
+    error: true,
+    text: `Comment thread "missing" not found in ${url}. This artifact has no comment threads.`,
+  });
+  const { openArtifactReviews } = await import('./reviews.mjs');
+  await openArtifactReviews(root).comment(url.split('/').pop(), { text: 'Check the date.', anchor: { version: 1 } });
+  assert.deepEqual(await read(), {
+    error: true,
+    text: `Comment thread "missing" not found in ${url}. Call artifacts.ArtifactComments.read with only url to see the thread ids.`,
+  });
+});
+
+test('ArtifactComments.read points to the artifact list for an unknown artifact', async () => {
+  const { call } = await connect();
+  const result = await call('ArtifactComments', { action: 'read', url: 'piecemaker://artifact/missing' });
+  assert.equal(result.error, true);
+  assert.ok(result.text.endsWith(' Call artifacts.Artifact.list to see the artifact links.'), result.text);
 });
 
 test('ArtifactComments recovers older completed reviews once, using files within the case', async () => {

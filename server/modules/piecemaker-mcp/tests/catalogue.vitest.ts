@@ -1473,6 +1473,30 @@ const dotNameError = 'must not be "." or "..". Use letters, digits or _ - . ~ : 
 const emptyNameError = 'must not contain an empty name between "/". Remove the extra "/"';
 const characterError = 'contains a character that is not allowed: "?". Use letters, digits or _ - . ~ : @ +';
 
+it.each(['read', 'reply', 'resolve', 'annotate'])('lists the contract for ArtifactComments.%s', (action) => {
+  const operation = `artifacts.ArtifactComments.${action}`;
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { inputSchema, annotations } = result.operations[0];
+  const fields = action === 'read' ? ['url', 'thread_id'] : ['url', 'thread_id', 'text', 'ver'];
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(fields);
+  expect(inputSchema.required).toEqual(['url']);
+  expect(annotations.readOnlyHint === true).toBe(action === 'read');
+});
+
+it('rejects unknown parameters and empty thread ids for ArtifactComments.read', async ({ onTestFinished }) => {
+  const operation = 'artifacts.ArtifactComments.read';
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  const url = 'piecemaker://artifact/example';
+  for (const key of ['text', 'ver']) {
+    expect(await session.call('read', operation, { url, [key]: '1' }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. Unknown parameter: ${key}. Parameters: url, thread_id.` });
+  }
+  expect(await session.call('read', operation, { url, thread_id: '' }))
+    .toMatchObject({ refused: true, message: 'Invalid arguments. thread_id: must not be empty.' });
+});
+
 it('limits ArtifactData.list to the collection and paging options', async ({ onTestFinished }) => {
   const operation = 'artifacts.ArtifactData.list';
   const result = describeOperations('dossier', { operations: [operation] });

@@ -2845,6 +2845,46 @@
       "ancre": "[field, operator, value] triples; operator: eq, ne, in, not-in"
     },
     {
+      "id": "mcp-artifacts--artifactcomments-read-description",
+      "titre": "Description (ArtifactComments.read)",
+      "quand": "Schéma d'ArtifactComments.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Read the comments and review decisions that the lawyer left on an artifact."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-read-thread-id",
+      "titre": "Paramètre thread_id (ArtifactComments.read)",
+      "quand": "Schéma d'ArtifactComments.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Thread id, from a previous read. Omit it to read all threads."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-read-sans-fil",
+      "titre": "Aucun fil (ArtifactComments.read)",
+      "quand": "Erreur d'ArtifactComments.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Comment thread \"${threadId}\" not found in ${urlOf(id)}. This artifact has no comment threads."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-read-fil-introuvable",
+      "titre": "Fil introuvable (ArtifactComments.read)",
+      "quand": "Erreur d'ArtifactComments.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Comment thread \"${threadId}\" not found in ${urlOf(id)}. Call artifacts.ArtifactComments.read with only url to see the thread ids."
+    },
+    {
       "id": "mcp-artifacts--description-de-l-outil-artifactcomments",
       "titre": "Description de l'outil ArtifactComments",
       "quand": "Chargée avec la liste des outils, avant tout usage d'ArtifactComments.",
