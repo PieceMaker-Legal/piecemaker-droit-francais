@@ -123,10 +123,11 @@ function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccS
         ${relations.length ? relations.map((link) => {
           const otherId = link.fromNodeId === node.id ? link.toNodeId : link.fromNodeId;
           const other = nodesById.get(otherId);
-          return `<div class="pmd-related"><div><span>Profil lié</span><strong>${escapeHtml(other?.label || otherId)}</strong><small>${escapeHtml(link.relation)}</small></div><button data-unlink-from="${escapeHtml(link.fromNodeId)}" data-unlink-to="${escapeHtml(link.toNodeId)}" data-unlink-relation="${escapeHtml(link.relation)}" aria-label="Supprimer le lien">×</button></div>`;
+          return `<div class="pmd-related"><div><span>Profil lié</span><strong>${escapeHtml(other?.label || otherId)}</strong><small>${escapeHtml(textValue(link.data.role) || link.relation)}</small></div><button data-unlink-from="${escapeHtml(link.fromNodeId)}" data-unlink-to="${escapeHtml(link.toNodeId)}" data-unlink-relation="${escapeHtml(link.relation)}" aria-label="Supprimer le lien">×</button></div>`;
         }).join('<div class="pmd-related-separator"></div>') : '<div class="pmd-relation-empty">Glissez un profil ici<br>pour établir un lien</div>'}
         ${relations.length ? '<div class="pmd-drop-hint">Glissez un autre profil ici pour ajouter un lien</div>' : ''}
       </div>` : ''}
+      ${profileFields(node, graph, nodesById)}
       ${companyEnrichment(node, graph, state)}
     </article>`;
 }
@@ -233,7 +234,7 @@ function companyEnrichment(node: KnowledgeNode, graph: KnowledgeSnapshot, state?
   return `<div class="pmd-company-enrichment">
     <div class="pmd-company-enrichment-row">
       <p>${escapeHtml(identifierLabel)}</p>
-      ${identified ? '' : `<button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="company-search" data-scan-company="${escapeHtml(node.id)}" data-siren="${escapeHtml(identifiers.siren)}" data-siret="${escapeHtml(identifiers.siret)}" title="Rechercher dans le Registre Public">${companySearchIcon}<span>Identifier</span></button>`}
+      <button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="company-search" data-scan-company="${escapeHtml(node.id)}" data-siren="${escapeHtml(identifiers.siren)}" data-siret="${escapeHtml(identifiers.siret)}" title="Rechercher dans le Registre Public">${companySearchIcon}<span>${identified ? 'Actualiser' : 'Identifier'}</span></button>
       ${hasIdentifier ? `<button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="bodacc-search" data-scan-company="${escapeHtml(node.id)}" data-siren="${escapeHtml(identifiers.siren)}" data-siret="${escapeHtml(identifiers.siret)}" title="Rechercher les annonces BODACC" ${bodaccLoading ? 'disabled' : ''}>${bodaccSearchIcon}<span>${bodaccLoading ? 'Recherche…' : 'Annonces BODACC'}</span></button>` : ''}
     </div>
     ${state?.status === 'error' ? `<p class="pmd-bodacc-status pmd-bodacc-error">${escapeHtml(state.error || 'Recherche impossible.')}</p>` : ''}
@@ -241,9 +242,33 @@ function companyEnrichment(node: KnowledgeNode, graph: KnowledgeSnapshot, state?
   </div>`;
 }
 
+function fieldList(fields: (string | undefined)[][]): string {
+  return `<dl>${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
+}
+
+function profileFields(node: KnowledgeNode, graph: KnowledgeSnapshot, nodes: Map<string, KnowledgeNode>): string {
+  const fields: string[][] = [];
+  if (node.kind === 'company') {
+    const registry = node.data.registrePublic as Record<string, unknown> | undefined;
+    fields.push(['Forme sociale', textValue(node.data.legalForm)], ['Capital social', textValue(node.data.capital) || (registry ? 'Non communiqué' : '')],
+      ['Statut', textValue(registry?.status)], ['Création', textValue(registry?.creationDate)], ['NAF', textValue(registry?.naf)], ['Catégorie', textValue(registry?.category)]);
+  }
+  for (const link of graph.links) {
+    if (link.fromNodeId !== node.id) continue;
+    const target = nodes.get(link.toNodeId);
+    if (!target) continue;
+    const relation = link.relation.toLowerCase();
+    if (relation === 'adresse' && target.kind === 'address') fields.push(['Adresse', target.label]);
+    if (relation === 'tva') fields.push(['TVA', target.label]);
+    if (!designatedCompany(node) && (relation === 'siren' || relation === 'siret')) fields.push([relation.toUpperCase(), target.label]);
+    if (!designatedCompany(node) && relation === 'dirigeant') fields.push([textValue(link.data.role) || 'Dirigeant', target.label]);
+  }
+  return fields.some(([, value]) => value) ? `<div class="pmd-company-enrichment pmd-company-result">${fieldList(fields)}</div>` : '';
+}
+
 export function companySearchResultMarkup(result: CompanySearchResult, companyId: string, index: number): string {
   const fields = [['SIREN', result.fields.siren || result.siren], ['SIRET', result.fields.siret], ['Forme sociale', result.fields.legalForm], ['Capital social', result.fields.capital], ['Siège', result.fields.address], ['Dirigeants', result.fields.directors.map((director) => director.name).join(', ')]];
-  return `<article class="pmd-company-result"><h4>${escapeHtml(result.name)}</h4><p>${escapeHtml(result.summary)}</p><dl>${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>${result.url ? `<a class="pmd-company-result-link" href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer">Voir la fiche Registre Public ↗</a>` : ''}<details><summary>Voir toutes les informations</summary><pre>${escapeHtml(result.details)}</pre></details><button type="button" class="pmd-button pmd-button-primary piecemaker-button piecemaker-button--black piecemaker-button--sm pmd-company-validate" data-action="company-validate" data-scan-company="${escapeHtml(companyId)}" data-company-result="${index}">Valider cette personne morale</button></article>`;
+  return `<article class="pmd-company-result"><h4>${escapeHtml(result.name)}</h4><p>${escapeHtml(result.summary)}</p>${fieldList(fields)}${result.url ? `<a class="pmd-company-result-link" href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer">Voir la fiche Registre Public ↗</a>` : ''}<details><summary>Voir toutes les informations</summary><pre>${escapeHtml(result.details)}</pre></details><button type="button" class="pmd-button pmd-button-primary piecemaker-button piecemaker-button--black piecemaker-button--sm pmd-company-validate" data-action="company-validate" data-scan-company="${escapeHtml(companyId)}" data-company-result="${index}">Valider cette personne morale</button></article>`;
 }
 
 function companySearchStateMarkup(state: BodaccScanState, companyId: string): string {

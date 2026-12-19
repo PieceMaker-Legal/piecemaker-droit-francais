@@ -98,7 +98,7 @@ function normalizeMappingDocument(raw) {
   for (const [entity, code] of Object.entries(source)) {
     const from = String(entity || '').trim();
     const to = String(code || '').trim();
-    if (from && to && !isInstitutionalEntity(from)) mapping[from] = to;
+    if (from && to && !isInstitutionalEntity(from, to)) mapping[from] = to;
   }
   const reverseSource = document.reverse_mapping && typeof document.reverse_mapping === 'object' ? document.reverse_mapping : {};
   for (const [code, value] of Object.entries(reverseSource)) {
@@ -106,7 +106,7 @@ function normalizeMappingDocument(raw) {
     if (!key) continue;
     const values = (Array.isArray(value) ? value : [value])
       .map((item) => String(item || '').trim())
-      .filter((item) => item && !isInstitutionalEntity(item));
+      .filter((item) => item && !isInstitutionalEntity(item, key));
     if (values.length) reverse[key] = [...new Set(values)];
   }
   // Un mapping écrit à la main peut n'avoir que le sens direct : on reconstruit

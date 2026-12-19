@@ -42,12 +42,14 @@ Noms réels masqués. `dossier()` = affaire courante ; `dossier('nom ou id')` = 
 ```
 piecemaker_nodes(project_id, id, kind, label, doc_date, aliases_json, data_json)
   kind 'document' = pièce (doc_date AAAA-MM-JJ ; data_json.nature, .localisation)
-  sinon personne, société, coordonnée (data_json.partySide, .position, .legalForm)
+  sinon personne, société, coordonnée (data_json.partySide, .position, .legalForm, .capital)
 piecemaker_links(project_id, from_node_id, to_node_id, relation)
   'mentions' = la pièce cite l’entité
 piecemaker_citations(project_id, from_node_id, to_node_id, relation, texte, piece_id, source)
   source = pièce (piece_id) ou référence libre
 ```
+
+Quand une source établit une adresse, réutilisez les deux identifiants du dossier. Insérez dans `piecemaker_links` la personne ou société en `from_node_id`, l’adresse (`kind = 'address'`) en `to_node_id` et la relation `adresse`. Ajoutez dans `piecemaker_citations` le même lien, l’extrait et sa source. Une mention commune dans une pièce ne suffit pas. Plusieurs personnes peuvent partager une adresse.
 
 Dates des pièces :
 

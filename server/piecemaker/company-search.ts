@@ -28,6 +28,7 @@ export type CompanySearchFields = {
   creationDate: string;
   category: string;
   address: string;
+  capital: string;
   directors: CompanyDirector[];
   finances: string[];
   source: string;
@@ -108,9 +109,8 @@ export function parseSearchLine(line: string): { name: string; siren: string; su
 }
 
 function parseDirectors(text: string): CompanyDirector[] {
-  const start = text.indexOf('Dirigeants:');
-  if (start < 0) return [];
-  const block = text.slice(start + 'Dirigeants:'.length).split(/\n(?=Finances\b|$)/)[0];
+  const block = text.split(/^Dirigeants\s*:/m)[1]?.trim().split(/\r?\n(?!-\s)/)[0];
+  if (!block) return [];
   return block.split('\n').map((line) => /^-\s+(.+?)\s+\(([^)]+)\)$/.exec(line.trim())).filter((match): match is RegExpExecArray => Boolean(match)).map((match) => ({ name: match[1].trim(), role: match[2].trim() }));
 }
 
@@ -135,6 +135,7 @@ function parseCompanyDetails(text: string, fallback: { name: string; siren: stri
     naf: nafPart?.replace(/^NAF\s*:\s*/, '') || '',
     creationDate: creationDate || '',
     category: categoryPart?.replace(/^Catégorie\s*:\s*/, '') || '',
+    capital: /^Capital(?: social)?[ \t]*:[ \t]*(.+)$/im.exec(text)?.[1].trim() || '',
     address: lineValue(text, 'Adresse du siège :'),
     directors: parseDirectors(text),
     finances: text.split('\n').filter((line) => line.startsWith('Finances ')).map((line) => line.trim()),

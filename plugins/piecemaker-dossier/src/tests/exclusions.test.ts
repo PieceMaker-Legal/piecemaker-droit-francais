@@ -6,15 +6,11 @@ const JEAN = 'entity:PERSONNE_PHYSIQUE_01';
 
 describe('deleteEntityOperations', () => {
   it('excludes the label and every alias for the case, then deletes the node', () => {
-    expect(deleteEntityOperations(JEAN, ['Jean Dupont', 'J. Dupont', ' Jean Dupont ', ''], 'dossier')).toEqual([
+    expect(deleteEntityOperations(JEAN, ['Jean Dupont', 'J. Dupont', ' Jean Dupont ', ''])).toEqual([
       { op: 'excludeTerm', term: 'Jean Dupont' },
       { op: 'excludeTerm', term: 'J. Dupont' },
       { op: 'deleteNode', nodeId: JEAN },
     ]);
-  });
-
-  it('only deletes the node when the term is excluded from every case', () => {
-    expect(deleteEntityOperations(JEAN, ['Jean Dupont', 'J. Dupont'], 'tous')).toEqual([{ op: 'deleteNode', nodeId: JEAN }]);
   });
 });
 

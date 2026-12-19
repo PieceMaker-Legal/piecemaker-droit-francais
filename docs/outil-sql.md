@@ -124,7 +124,7 @@ Deux niveaux d'exclusion :
   Posées par l'éditeur (« Exclure de ce dossier ») et par les `DELETE` de l'IA.
 - **Pour tous les dossiers** : termes institutionnels
   (`piecemaker_institutional_terms`, `PUT /institutional-terms`), choisis par
-  l'avocat (« Exclure de tous les dossiers »). L'IA ne le fait pas.
+  l'avocat. Ces termes restent en base avec leurs liens et citations. Seul le texte envoyé au modèle est concerné.
 
 `.piecemaker/document-index.json` ne sert plus qu'à transmettre le résultat du
 scan Python au serveur. Les anciens `overrides` en attente y sont importés en

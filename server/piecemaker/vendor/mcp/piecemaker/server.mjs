@@ -163,8 +163,8 @@ const DOSSIER_SCHEMA = z.string()
 const SQL_DESCRIPTION = [
   'SQL libre (SQLite) sur la base PieceMaker ; noms réels masqués.',
   "dossier() = dossier courant ; dossier('nom ou début d'id') = un autre.",
-  "piecemaker_nodes(project_id, id, kind, label, doc_date, aliases_json, data_json) : kind 'document' = pièce (doc_date AAAA-MM-JJ ; data_json.nature, .localisation) ; sinon personne, société, coordonnée (data_json.partySide, .position, .legalForm).",
-  "piecemaker_links(project_id, from_node_id, to_node_id, relation) : 'mentions' = la pièce cite l'entité.",
+  "piecemaker_nodes(project_id, id, kind, label, doc_date, aliases_json, data_json) : kind 'document' = pièce (doc_date AAAA-MM-JJ ; data_json.nature, .localisation) ; sinon personne, société, coordonnée (data_json.partySide, .position, .legalForm, .capital).",
+  "piecemaker_links(project_id, from_node_id, to_node_id, relation) : 'mentions' = la pièce cite l'entité. Pour une adresse établie par une source, relier la personne ou société (from_node_id) à l’adresse existante (to_node_id, kind 'address') avec la relation 'adresse' et citer la source dans piecemaker_citations. Une simple mention ne suffit pas.",
   'piecemaker_citations(project_id, from_node_id, to_node_id, relation, texte, piece_id, source) : extraits qui justifient un lien, autant que voulu ; source = pièce (piece_id) ou référence libre.',
   'Dates automatiques. Renommer une pièce = UPDATE de son label (AAAA-MM-JJ_titre).',
   "Suivi du dossier (lecture seule) : pm_suivi(project_id, fichier, revision, code, snapshot_json) = fichier .piecemaker/<nom>-suivi.json vérifié, échéances calculées et alertes ; pm_suivi_faits(project_id, fichier, echeance, date, piece, at) = échéances marquées faites par l'avocat.",

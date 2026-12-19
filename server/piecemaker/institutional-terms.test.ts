@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,7 +10,8 @@ import Database from 'better-sqlite3';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
 import { openInstitutionalTerms } from './institutional-terms.js';
-import { isInstitutionalEntity } from '../../plugins/piecemaker-dossier/src/institutional-terms.js';
+
+const { isInstitutionalEntity } = createRequire(import.meta.url)('./vendor/piecemaker-plugin/scripts/lib/institutional-terms.cjs');
 
 const applicationRoot = findApplicationRoot(getModuleDirectory(import.meta.url));
 

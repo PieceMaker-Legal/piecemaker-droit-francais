@@ -3,7 +3,7 @@ import { knowledgeApi } from './api.js';
 import { pieceStatements, partyEntities } from './okf.js';
 import { askChat } from './chat-pick.js';
 import type { CompanySearchResult } from './api.js';
-import { buildCompanyValidationOperations } from './company-search.js';
+import { buildCompanyValidationOperations, matchingAddress } from './company-search.js';
 import { citableEntities, citationSource, citationsOfEntity, citationsOfMention, pieceMentionOperations } from './citations.js';
 import type { PendingCitation } from './citations.js';
 import { deleteEntityOperations, removedAliasOperations } from './exclusions.js';
@@ -71,10 +71,10 @@ export function askDeleteEntity(root: HTMLElement, label: string): Promise<Delet
   return new Promise((resolve) => {
     const layer = overlay(root, `
       <div class="pmd-confirm">
-        <h2 class="pmd-title piecemaker-display">Supprimer cet élément et ses relations ?</h2>
+        <h2 class="pmd-title piecemaker-display">Que faire de cet élément ?</h2>
         <div class="pmd-confirm-choices">
           <button type="button" class="pmd-confirm-choice" data-delete-scope="dossier"><strong>Exclure de ce dossier</strong><small>« ${escapeHtml(label)} » est supprimé et l’analyse ne le recréera plus dans ce dossier.</small></button>
-          <button type="button" class="pmd-confirm-choice" data-delete-scope="tous"><strong>Ajouter à la liste des exclusions</strong><small>« ${escapeHtml(label)} » n’est plus jamais pseudonymisé, dans aucun dossier.</small></button>
+          <button type="button" class="pmd-confirm-choice" data-delete-scope="tous"><strong>Ne plus pseudonymiser pour l’IA</strong><small>La fiche et ses liens sont conservés. Dans tous les dossiers, l’IA recevra « ${escapeHtml(label)} » en clair.</small></button>
         </div>
         <div class="pmd-form-actions">
           <button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-close>Annuler</button>
@@ -103,8 +103,9 @@ export async function deleteEntity(root: HTMLElement, node: KnowledgeNode, varia
   if (scope === 'tous') {
     const { terms } = await knowledgeApi.institutionalTerms();
     if (!terms.includes(node.label)) await knowledgeApi.saveInstitutionalTerms([...terms, node.label]);
+  } else {
+    await save(deleteEntityOperations(node.id, [node.label, ...variants]));
   }
-  await save(deleteEntityOperations(node.id, [node.label, ...variants], scope));
   return true;
 }
 
@@ -563,7 +564,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     if (address !== cleanSelection(linkedAddressNode?.label || '')) {
       if (linkedAddress) operations.push({ op: 'unlink', link: { fromNodeId: nodeId, toNodeId: linkedAddress.toNodeId, relation: linkedAddress.relation } });
       if (address) {
-        const existingAddress = data.graph.nodes.find((entry) => entry.kind === 'address' && [entry.label, ...entry.aliases].some((value) => cleanSelection(value).toLocaleLowerCase('fr-FR') === address.toLocaleLowerCase('fr-FR')));
+        const existingAddress = matchingAddress(data.graph.nodes, address);
         let addressId = existingAddress?.id;
         if (!addressId) {
           const addressCode = codeRegistry([code, ...data.graph.nodes.map(nodeCode), ...data.graph.mappings.map((entry) => entry.masked), ...(data.graph.reservedCodes || [])]).next('ADRESSE');

@@ -85,3 +85,21 @@ test('un code fusionné dans un autre se ré-identifie toujours vers le nom du s
   loader.close();
   database.close();
 });
+
+test('une exclusion ne change que le texte sortant et conserve les adresses complètes protégées', () => {
+  const { database, file } = databaseFixture();
+  const address = '12 rue des Lilas, Paris';
+  insertMapping(database, 'dossier-1', 'ville', 'Paris', 'LOCATION_01');
+  insertMapping(database, 'dossier-1', 'adresse', address, 'ADRESSE_01');
+  const loader = createSqliteDictionaryLoader({ databasePath: file });
+  assert.equal(anonymize('Paris', loader.getForOutbound()), 'LOCATION_01');
+  database.exec("CREATE TABLE piecemaker_institutional_terms(term TEXT PRIMARY KEY); INSERT INTO piecemaker_institutional_terms VALUES ('Paris')");
+  const dictionary = loader.getForOutbound();
+  assert.equal(anonymize('Paris', dictionary), 'Paris');
+  assert.equal(anonymize(address, dictionary), 'ADRESSE_01');
+  assert.equal(deanonymize('LOCATION_01', dictionary), 'Paris');
+  database.exec('DELETE FROM piecemaker_institutional_terms');
+  assert.equal(anonymize('Paris', loader.getForOutbound()), 'LOCATION_01');
+  loader.close();
+  database.close();
+});

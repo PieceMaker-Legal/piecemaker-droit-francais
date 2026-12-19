@@ -61,17 +61,16 @@ describe('entity editor', () => {
     expect(terms).not.toHaveBeenCalled();
   });
 
-  it('adds the stored name to the global exclusions before deleting', async () => {
+  it('keeps the entity and links when excluding its name from outgoing pseudonymization', async () => {
     vi.spyOn(knowledgeApi, 'institutionalTerms').mockResolvedValue({ file: '/exclusions-fictives.txt', terms: ['Mot exclu'] });
     const exclude = vi.spyOn(knowledgeApi, 'saveInstitutionalTerms').mockResolvedValue({ file: '/exclusions-fictives.txt', terms: ['Mot exclu', company.label] });
-    const save = vi.fn().mockImplementation(async () => {
-      expect(exclude).toHaveBeenCalledExactlyOnceWith(['Mot exclu', company.label]);
-    });
+    const save = vi.fn();
     nodeEditor(root, { graph: graph() }, company, save);
     root.querySelector<HTMLButtonElement>('[data-delete-entity]')!.click();
-    expect(root.querySelector('[data-delete-scope="tous"]')!.textContent).toContain('Ajouter à la liste des exclusions');
+    expect(root.querySelector('[data-delete-scope="tous"]')!.textContent).toContain('Ne plus pseudonymiser pour l’IA');
     root.querySelector<HTMLButtonElement>('[data-delete-scope="tous"]')!.click();
-    await vi.waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith([{ op: 'deleteNode', nodeId: company.id }]));
+    await vi.waitFor(() => expect(exclude).toHaveBeenCalledExactlyOnceWith(['Mot exclu', company.label]));
+    expect(save).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(root.querySelector('[data-node-form]')).toBeNull());
   });
 
