@@ -20,7 +20,12 @@ function projectId(value: unknown): string {
   return value.trim();
 }
 
-export function createKnowledgeService(store: KnowledgeStore, projects: ProjectLookup, pipeline: ReturnType<typeof createKnowledgePipeline>) {
+export type ReviewHooks = {
+  before(projectId: string): Promise<void>;
+  completed(projectId: string, userId?: number): void;
+};
+
+export function createKnowledgeService(store: KnowledgeStore, projects: ProjectLookup, pipeline: ReturnType<typeof createKnowledgePipeline>, review?: ReviewHooks) {
   const scanJobs = createKnowledgeScanJobs();
   const renaming = new Set<string>();
   const ensureProject = (value: unknown): string => {
@@ -51,14 +56,20 @@ export function createKnowledgeService(store: KnowledgeStore, projects: ProjectL
         })),
       };
     },
-    scan(value: unknown, files?: unknown, ocrMissing?: unknown) {
+    scan(value: unknown, files?: unknown, ocrMissing?: unknown, userId?: number) {
       const id = ensureProject(value);
       if (renaming.has(id)) throw new Error(RENAME_RUNNING);
       const ocrChoice = ocrMissing === 'ask' ? 'ask' : 'continue';
       return {
         job: scanJobs.start(id, async (report, signal) => {
+          const ready = review && await review.before(id).then(() => true, () => {
+            console.warn('[piecemaker] Revue automatique suspendue. Validations antérieures inaccessibles.');
+            return false;
+          });
+          signal.throwIfAborted();
           const result = await pipeline.scan(id, files, report, signal, ocrChoice);
           store.markAnonymizationComplete(id);
+          if (ready) setImmediate(() => { if (!signal.aborted) review.completed(id, userId); });
           return result;
         }),
       };

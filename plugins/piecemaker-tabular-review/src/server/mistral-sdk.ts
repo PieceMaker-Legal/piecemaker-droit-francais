@@ -14,7 +14,7 @@ export function mistralConversation(request: SessionRequest): Conversation {
           method: 'POST', headers: { 'content-type': 'application/json' }, signal, redirect: 'error',
           body: JSON.stringify({ project: request.readableDirectory }),
         });
-        const payload = await response.json();
+        const payload = await response.json() as { origin: string; token: string; error?: { message?: string } };
         if (!response.ok) throw new Error(payload.error?.message || 'Connectez votre compte Mistral depuis les paramètres PieceMaker.');
         if (payload.origin !== `${localOrigin}/tabular` || typeof payload.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token)) throw new Error('Autorisation SDK Mistral invalide.');
         delegation = payload;
@@ -26,7 +26,7 @@ export function mistralConversation(request: SessionRequest): Conversation {
           headers: { 'content-type': 'application/json', Authorization: `Bearer ${delegation!.token}` },
           body: JSON.stringify({ model: request.model, mode: request.mode, system: request.system, readableDirectory: request.readableDirectory, messages }),
         });
-        const payload = await response.json();
+        const payload = await response.json() as { response?: unknown; error?: { message?: string } };
         if (!response.ok) throw new Error(payload.error?.message || 'La session SDK Mistral a échoué.');
         if (typeof payload.response !== 'string') throw new Error('Réponse SDK Mistral invalide.');
         messages.push({ role: 'assistant', content: payload.response });

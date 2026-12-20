@@ -29,7 +29,7 @@ const scanOcrChoices: unknown[] = [];
 let completionMarks = 0;
 let scanFailure: Error | null = null;
 
-function service() {
+function service(review?: Parameters<typeof createKnowledgeService>[3]) {
   scanCalls.length = 0;
   renameCalls.length = 0;
   scanSignals.length = 0;
@@ -65,7 +65,7 @@ function service() {
       return { previous: 'piece.pdf', current: '2024-01-09_Jugement.pdf', markdown: null };
     },
   } as unknown as ReturnType<typeof createKnowledgePipeline>;
-  return createKnowledgeService(store, projects, pipeline);
+  return createKnowledgeService(store, projects, pipeline, review);
 }
 
 test('knowledge service rejects unknown projects before accessing storage', () => {
@@ -156,4 +156,25 @@ test('knowledge service refuses a conversion while a rename is in flight', async
   current.scan('project-1');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(scanCalls.length, 1);
+});
+
+test('la revue suit les conversions initiale et partielle réussies, une seule fois par tâche', async () => {
+  const events: string[] = [];
+  const current = service({
+    before: async id => { events.push(id); },
+    completed: (id, user) => events.push([id, user, completionMarks, current.scanJob('', id).job?.state ?? 'terminé'].join('/')),
+  });
+  const flush = async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  current.scan('project-1', undefined, undefined, 7);
+  current.scan('project-1');
+  await flush();
+  current.scan('project-1', ['piece.pdf']);
+  await flush();
+  scanFailure = new Error('Conversion interrompue');
+  current.scan('project-1');
+  await flush();
+  assert.deepEqual(events, ['project-1', 'project-1/7/1/terminé', 'project-1', 'project-1//2/terminé', 'project-1']);
 });

@@ -149,6 +149,12 @@ function requestJson({ method, path, body, timeout = 30_000 }) {
   });
 }
 
+export async function reviewMapping(folder) {
+  await adoptRunningServerPort();
+  const result = await requestJson({ method: 'POST', path: `${LOCAL_BASE}/review-mapping`, body: { folder } });
+  return result.message;
+}
+
 export function startLocalScan({ folder, files }) {
   return requestJson({
     method: 'POST',

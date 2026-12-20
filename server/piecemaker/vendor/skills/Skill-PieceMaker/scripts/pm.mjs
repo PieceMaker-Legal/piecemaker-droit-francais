@@ -13,7 +13,7 @@ const TAB_COMMANDS = ['lister', 'afficher', 'fermer'];
 const TAB_TARGETS = ['dossier', 'index', 'tabular_review', 'bordereau', 'suivi_dossiers', 'catala', 'artifacts', 'fichier'];
 // `index` : ancien nom de `case-index`, gardé comme alias.
 const CASE_INDEX_COMMAND = 'case-index';
-const DOSSIER_COMMANDS = ['sql', 'conversion', 'arborescence', 'classer', CASE_INDEX_COMMAND, 'index'];
+const DOSSIER_COMMANDS = ['sql', 'conversion', 'verifier-mapping', 'arborescence', 'classer', CASE_INDEX_COMMAND, 'index'];
 const INDEX_ACTIONS = ['lancer', 'lire', 'colonnes'];
 const REVIEW_ACTIONS = ['lister', 'modeles', 'create_template', 'preparer', 'lancer', 'lire', 'colonnes', 'relancer', 'verifier'];
 const REVIEW_FOLLOWED = ['colonnes', 'relancer'];
@@ -74,6 +74,8 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
 
   dossier sql "REQUÊTE"
       seul accès à la base du dossier ; données masquées par le serveur
+  dossier verifier-mapping
+      lance la revue IA des termes non validés du mapping. L’avocat valide dans Dossier.
   dossier conversion [--force] [pièce…]
       sans pièce : tout le dossier (pièces pas encore prêtes) ;
       attend 90 s au plus, puis renvoie l’avancée : relancez pour suivre
@@ -324,6 +326,7 @@ async function defaultDeps(cwd) {
     stampFn: client.runStamping,
     execFn: (args, dir, signal) => spawnPiecemaker(cliPath, args, dir, signal),
     conversionJob: client.readConversionJob,
+    reviewMapping: client.reviewMapping,
     piecesFn: client.readLocalPieces,
     caseState: (dir) => {
       const found = caseFolders.locateProjectCase(dir);
@@ -749,6 +752,7 @@ async function dossier(api, positional, flags, resolved) {
   const commande = positional[1];
   if (!DOSSIER_COMMANDS.includes(commande)) usage(`dossier attend ${DOSSIER_COMMANDS.join(', ')}.`);
   const project = path.resolve(resolved);
+  if (commande === 'verifier-mapping') return api.reviewMapping(project);
   if (commande === 'conversion') return conversion(api, resolved, positional.slice(2), flags.force === true);
   if (commande === 'sql') {
     const requete = positional.slice(2).join(' ').trim();

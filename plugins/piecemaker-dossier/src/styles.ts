@@ -394,7 +394,29 @@ button.pmd-fact-pill:hover{filter:brightness(.95)}
 .pmd-mapping-header,.pmd-mapping-footer{display:flex;flex-shrink:0;align-items:center;gap:10px;padding:16px 20px}
 .pmd-mapping-header{border-bottom:1px solid var(--pmd-border)}
 .pmd-mapping-header h2{flex:1;margin:0;font-size:1.3rem;font-weight:500;letter-spacing:-.02em;color:var(--pmd-ink)}
-.pmd-mapping-footer{justify-content:flex-end;border-top:1px solid var(--pmd-border)}
+.pmd-review{margin:0 0 16px;padding:14px 16px;background:var(--pmd-soft);border-radius:var(--pmd-radius)}
+.pmd-review-top,.pmd-review-item,.pmd-review-filters{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pmd-review [role=status]:not(:empty){font-size:12px;color:var(--pmd-muted);margin-top:8px}
+.pmd-review [data-tone="0"]{--tone:#e3a133}
+.pmd-review [data-tone="1"]{--tone:#cd7171}
+.pmd-review [data-tone="2"]{--tone:var(--pmd-accent)}
+.pmd-review [data-tone="3"]{--tone:#47a482}
+.pmd-review [data-tone="4"]{--tone:var(--pmd-muted)}
+.pmd-review-chart{display:flex;gap:2px;height:9px;overflow:hidden;border-radius:20px;margin:14px 0 9px}
+.pmd-review-chart span{background:var(--tone)}
+.pmd-review-filters{justify-content:flex-start;margin-bottom:10px;gap:4px}
+.pmd-review-filters button{display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:20px;padding:4px 8px;cursor:pointer;background:var(--pmd-surface);color:var(--pmd-text);font-size:12px}
+.pmd-review-filters button:before{content:'';background:var(--tone);height:8px;width:8px;border-radius:50%}
+.pmd-review-filters [aria-pressed=true]{border-color:var(--tone)}
+.pmd-review-items{max-height:34vh;overflow:auto;border-radius:10px}
+.pmd-review-item{background:var(--pmd-surface);border-left:3px solid var(--tone);padding:10px 12px;font-size:12px;margin-bottom:2px}
+.pmd-review-item details{flex:1;min-width:min(100%,210px);overflow-wrap:anywhere}
+.pmd-review-item summary{cursor:pointer}
+.pmd-review-item summary span{margin-left:8px;color:var(--pmd-muted)}
+.pmd-review-item select{background:var(--pmd-bg);color:var(--pmd-ink);font:inherit;border:1px solid var(--pmd-border);padding:5px;border-radius:8px}
+.pmd-mapping-dialog [hidden]{display:none!important}
+.pmd-mapping-row.pmd-uncertain{border-left:3px solid #e3a133}
+.pmd-mapping-footer{flex-wrap:wrap;justify-content:flex-end;border-top:1px solid var(--pmd-border)}
 .pmd-mapping-body{min-height:0;flex:1;overflow:auto;padding:18px 20px}
 .pmd-mapping-body>p{margin:0 0 20px;color:var(--pmd-muted);font-size:12px;line-height:1.55}
 .pmd-mapping-category+.pmd-mapping-category{margin-top:22px}
@@ -402,8 +424,10 @@ button.pmd-fact-pill:hover{filter:brightness(.95)}
 .pmd-mapping-category h3{margin:0;font-size:13px;font-weight:600;color:var(--pmd-ink)}
 .pmd-mapping-category h3 span{margin-left:7px;color:var(--pmd-muted);font-size:12px;font-weight:400}
 .pmd-mapping-category>div{display:grid;gap:8px}
-.pmd-mapping-legend{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1fr) minmax(0,1.5fr) 32px;gap:8px;padding:0 8px 6px;color:var(--pmd-muted);font-size:10px;letter-spacing:.04em;text-transform:uppercase}
-.pmd-mapping-row{display:grid!important;grid-template-columns:minmax(0,.9fr) minmax(0,1fr) minmax(0,1.5fr) 32px;gap:8px;align-items:start;width:100%;border:1px solid var(--pmd-border);border-radius:10px;background:var(--pmd-surface);color:var(--pmd-text);padding:8px;text-align:left;cursor:default}
+.pmd-mapping-category{--pmd-mapping-columns:minmax(0,1fr) minmax(0,1.5fr) 32px}
+.pmd-mapping-category[data-kind=company]{--pmd-mapping-columns:minmax(0,1fr) minmax(0,.7fr) minmax(0,1.5fr) 32px}
+.pmd-mapping-legend{display:grid;grid-template-columns:var(--pmd-mapping-columns);gap:8px;padding:0 8px 6px;color:var(--pmd-muted);font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+.pmd-mapping-row{display:grid!important;grid-template-columns:var(--pmd-mapping-columns);gap:8px;align-items:start;width:100%;border:1px solid var(--pmd-border);border-radius:10px;background:var(--pmd-surface);color:var(--pmd-text);padding:8px;text-align:left;cursor:default}
 .pmd-mapping-row .pmd-alias-editor{min-height:0;padding:4px;background:var(--pmd-bg)}
 .pmd-mapping-input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--pmd-border);border-radius:8px;background:var(--pmd-bg);color:var(--pmd-text);padding:7px 9px;font:12px inherit}
 .pmd-mapping-actions{position:relative;display:flex;align-items:center;justify-content:flex-end;min-width:32px;width:32px;border:0!important;background:transparent!important;padding:0!important;overflow:visible!important}
