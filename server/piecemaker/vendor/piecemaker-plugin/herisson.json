@@ -309,7 +309,8 @@
             "ontologie",
             "proposer"
           ],
-          "role": "Propose the folder tree to the lawyer.",
+          "role": "This stores a proposal for all cases. Send the full revised list from features.case.read_folder_tree in ontology.arborescence. Each folder requires nom. Optional keys are explication and type. Use reason to explain the change. Only the lawyer can accept, edit or reject the proposal. Sending the unchanged tree clears any pending proposal.",
+          "required": ["ontology"],
           "parametres": {
             "ontology": "--json",
             "reason": "--motif"

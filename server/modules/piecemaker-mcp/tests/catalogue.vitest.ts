@@ -227,3 +227,41 @@ it('marks ontology reads as read-only', () => {
   const result = describeOperations('dossier', { operations: ['features.index.read_ontology'] });
   expect(result.ok && result.operations[0]).toMatchObject({ annotations: { readOnlyHint: true } });
 });
+
+const proposalOperation = 'features.index.propose_ontology';
+
+it('describes the complete folder list and lawyer review', () => {
+  const result = describeOperations('dossier', { operations: [proposalOperation] });
+  expect(result).toMatchObject({ operations: [{
+    description: expect.stringMatching(/stores a proposal.*lawyer.*clears any pending proposal/),
+    inputSchema: { required: ['ontology'], properties: { ontology: {
+      additionalProperties: false, required: ['arborescence'], properties: { arborescence: {
+        minItems: 1, maxItems: 30, items: { additionalProperties: false, required: ['nom'],
+          properties: { nom: { type: 'string' }, explication: { type: 'string' }, type: { type: 'string' } } },
+      } },
+    } } },
+  }] });
+});
+
+it('gives the required ontology shape without pm usage', async () => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', proposalOperation, {})).toMatchObject({
+      refused: true, message: expect.stringMatching(/ontology: required.*arborescence.*nom/),
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+it.each(['motif', 'sceau', 'date'])('rejects ontology.%s', async key => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    const ontology = { arborescence: [{ nom: 'Exemple' }], [key]: 'Example' };
+    expect(await session.call('act', proposalOperation, { ontology })).toMatchObject({
+      refused: true, message: expect.stringContaining('ontology.' + key),
+    });
+  } finally {
+    await session.close();
+  }
+});

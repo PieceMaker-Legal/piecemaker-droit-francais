@@ -738,3 +738,28 @@ test('okf ontologie ends with three commands for MCP to map', async () => {
   const output = await run(['okf', 'ontologie'], { deps: { okfFn: async () => ({}) } });
   assert.match(output.split('\n').at(-1), /^Next: .*pm dossier arborescence.*pm okf ontologie proposer.*pm okf verify\.$/);
 });
+
+test('okf proposes the read tree in English with a separate reason', async () => {
+  const ontologie = { arborescence: [{ nom: 'Pièces', explication: 'Exemple' }, { nom: 'Baux' }] };
+  const okfFn = async input => {
+    assert.equal(input.language, 'en');
+    assert.equal(input.reason, 'Add leases');
+    assert.deepEqual(input.ontologie, ontologie);
+    return ontologie;
+  };
+  const output = await run(['okf', 'ontologie', 'proposer', '--json', JSON.stringify(ontologie), '--motif', 'Add leases'], { deps: { okfFn } });
+  assert.match(output, /^Proposal saved.*lawyer/);
+});
+
+test('okf reports that the current tree clears a pending proposal', async () => {
+  const output = await run(['okf', 'ontologie', 'proposer', '--json', '{"arborescence":[{"nom":"Exemple"}]}'], { deps: { okfFn: async () => ({}) } });
+  assert.match(output, /unchanged.*clears any pending proposal/);
+});
+
+test('okf accepts the internal folder format from the edit hook', async () => {
+  const okfFn = async ({ ontologie }) => {
+    assert.deepEqual(ontologie.arborescence, [{ nom: 'Baux', explication: 'Exemple' }]);
+    return ontologie;
+  };
+  await run(['okf', 'ontologie', 'proposer', '--json', '{"arborescence":[{"name":"Baux","explanation":"Exemple"}]}'], { deps: { okfFn } });
+});

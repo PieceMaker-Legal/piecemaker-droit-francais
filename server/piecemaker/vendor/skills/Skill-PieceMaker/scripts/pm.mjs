@@ -128,8 +128,8 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       Use --compact for counts, errors grouped by message and lints by kind. Each error group shows up to 3 example files.
   okf ontologie
       Read the six LOF patterns and main folder types before you assign types to concepts or propose a folder tree.
-  okf ontologie proposer --json '{"arborescence":[...]}' [--motif "raison"]
-      propose à l'avocat l'arborescence complète ; rien ne change avant sa décision (onglet Case index › Classement)
+  okf ontologie proposer --json '{"arborescence":[{"nom":"Example"}]}' [--motif "reason"]
+      Store a proposal for the lawyer. The current tree clears any pending proposal.
 
   catala verifier [--au today|AAAA-MM-JJ] [--programme NOM]
       programme Catala : .piecemaker/catala/NOM/ (clerk.toml, *.catala_fr) ;
@@ -871,11 +871,20 @@ async function okf(api, positional, flags, resolved) {
     ].join('\n');
   }
   if (action === 'ontologie' && positional[2] === 'proposer') {
-    if (!value(flags.json)) usage('okf ontologie proposer attend --json \'{"arborescence":[...]}\'.');
-    let proposee;
-    try { proposee = JSON.parse(String(flags.json)); } catch { usage('--json : JSON illisible.'); }
-    const proposition = await api.okfFn({ action: 'proposer', folder, ontologie: { ...proposee, ...(value(flags.motif) ? { motif: String(flags.motif) } : {}) } });
-    return proposition.arborescence ? `Proposition enregistrée (${proposition.arborescence.length} dossier(s)) : l’avocat l’accepte, la refuse ou la modifie dans l’onglet Case index › Classement.` : 'Aucun changement par rapport à l’arborescence actuelle : aucune proposition en attente.';
+    if (!value(flags.json)) throw new Error('ontology is required. Use {"arborescence":[{"nom":"Example"}]}.');
+    let ontologie;
+    try { ontologie = JSON.parse(String(flags.json)); } catch { throw new Error('Use valid JSON for ontology.'); }
+    if (Array.isArray(ontologie?.arborescence)) {
+      ontologie.arborescence = ontologie.arborescence.map(entry => {
+        if (typeof entry?.name !== 'string') return entry;
+        const { name, explanation, ...rest } = entry;
+        return { nom: name, ...(explanation === undefined ? {} : { explication: explanation }), ...rest };
+      });
+    }
+    const proposal = await api.okfFn({ action: 'proposer', folder, language: 'en', ontologie, reason: value(flags.motif) });
+    return proposal.arborescence
+      ? `Proposal saved for the lawyer. Folders: ${proposal.arborescence.length}. Only the lawyer can accept it.`
+      : 'The tree is unchanged. This clears any pending proposal.';
   }
   const { patterns = [], erreur, proposition, types = [] } = await api.okfFn({ action, folder, language: 'en' });
   return [

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { proposeOntology, readProposal } from '../ontology-proposal.js';
 import { bundleRoot, linksOf, readTypes } from '../bundle.js';
 import { createOkfBackend, parseValidation, premiseDate } from '../index.js';
 import { renderPersons } from '../persons.js';
@@ -266,4 +267,22 @@ test('ontology uses English LOF sources only on request', () => {
     assert.ok(pattern.description);
   }
   assert.match(okf.ontology('p').patterns[0].description, /^Sépare/);
+});
+
+test('a proposal preserves the read folder fields until lawyer review', () => {
+  const current = [{ name: 'Pièces', explanation: 'Exemple', type: 'Actes' }];
+  saveOntology('', { arborescence: current });
+  const dossiers = [{ nom: 'Pièces', explication: 'Exemple', type: 'Actes' }];
+  proposeOntology('', { arborescence: [...dossiers, { nom: 'Baux' }] }, true, 'Add leases');
+  assert.deepEqual(readProposal()?.arborescence, [...current, { name: 'Baux', explanation: '' }]);
+  assert.equal(readProposal()?.motif, 'Add leases');
+  assert.deepEqual(readOntology('').arborescence, current);
+  proposeOntology('', { arborescence: dossiers }, true);
+  assert.equal(readProposal(), null);
+});
+
+test('agent proposal errors give an English correction', () => {
+  assert.throws(() => proposeOntology('', { arborescence: {} }, true), /Use .*arborescence.*nom/);
+  assert.throws(() => proposeOntology('', { arborescence: [{ nom: 'Exemple', extra: true }] }, true), /Remove extra from folder 1/);
+  assert.throws(() => proposeOntology('', { arborescence: [], motif: 'Example' }, true), /Remove ontology.motif/);
 });

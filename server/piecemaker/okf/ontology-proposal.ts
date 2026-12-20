@@ -32,8 +32,29 @@ export function readProposal(): OntologyProposal | null {
   }
 }
 
-export function proposeOntology(_projectPath: string, value: unknown): OntologyProposal {
+function agentProposal(value: unknown, reason: unknown) {
+  if (!value || typeof value !== 'object' || !('arborescence' in value) || !Array.isArray(value.arborescence)) {
+    throw new TypeError('Use {"arborescence":[{"nom":"Example"}]} for ontology.');
+  }
+  const extra = Object.keys(value).find(key => key !== 'arborescence');
+  if (extra !== undefined) throw new TypeError(`Remove ontology.${extra}.`);
+  if (reason !== undefined && (typeof reason !== 'string' || reason.length > 1000)) {
+    throw new TypeError('Use up to 1000 characters for reason.');
+  }
+  if (!value.arborescence.length || value.arborescence.length > 30) throw new TypeError('Give 1 to 30 folders in ontology.arborescence.');
+  const arborescence = value.arborescence.map((folder, index) => {
+    if (!folder || typeof folder.nom !== 'string') throw new TypeError(`Set nom to a string for folder ${index + 1}.`);
+    const key = Object.keys(folder).find(key => !['nom', 'explication', 'type'].includes(key) || typeof folder[key] !== 'string');
+    if (key !== undefined) throw new TypeError(`Remove ${key} from folder ${index + 1}.`);
+    return { name: folder.nom, explanation: folder.explication, type: folder.type };
+  });
+  return { arborescence, motif: reason };
+}
+
+export function proposeOntology(_projectPath: string, value: unknown, english = false, reason?: unknown): OntologyProposal {
+  if (english) value = agentProposal(value, reason);
   const errors = ontologyErrors(value);
+  if (english && errors.length) throw new TypeError('Use unique folder paths and valid document types.');
   if (errors.length) throw new TypeError(errors.join('\n'));
   const supplied = value as { arborescence: unknown; motif?: unknown };
   const arborescence = normalizeArborescence(supplied.arborescence);

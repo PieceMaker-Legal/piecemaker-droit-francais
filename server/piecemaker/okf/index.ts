@@ -119,7 +119,7 @@ export function createOkfBackend(options: OkfOptions) {
     return { ...readOntology(projectPath, english), patterns: patterns(english), types: readTypes(projectPath), fichier: ontologyFile(), proposition: readProposal() };
   };
 
-  const propose = (projectId: string, body: { ontologie?: unknown }) => proposeOntology(projectPathOf(projectId), body.ontologie);
+  const propose = (projectId: string, body: Record<string, unknown>) => proposeOntology(projectPathOf(projectId), body.ontologie, body.language === 'en', body.reason);
 
   const saveOntologyOf = (projectId: string, value: unknown) => {
     saveOntology(projectPathOf(projectId), value);

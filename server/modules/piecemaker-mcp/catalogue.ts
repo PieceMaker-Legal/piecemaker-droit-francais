@@ -199,23 +199,27 @@ const folderName = z.string().regex(/^[^:*?"<>|]*$/, 'Do not use : * ? " < > |')
   if (message) ctx.addIssue({ code: 'custom', message });
 });
 
+const proposalFolders = z.array(z.strictObject({
+  nom: folderName.describe('Use "/" for subfolders. No folder name can start with a dot.'),
+  explication: z.string().optional().describe('Folder purpose.'),
+  type: z.string().optional().describe('Document type. The default is the first-level folder name.'),
+})).min(1).max(30).refine(folders => {
+  const names = folders.map(({ nom }) => folderPath(nom).segments.join('/').toLowerCase());
+  return new Set(names).size === names.length;
+}, 'Use each folder path only once, regardless of case').describe('Complete list of proposed folders.');
+
 const featureFields: Record<string, z.ZodType> = {
   query: z.string().regex(/\S/).describe('SQL statement to run in the case database.'),
   documents: z.array(z.string()).describe('Document paths relative to the case folder.'),
   force: z.boolean().describe('Convert previously converted documents again.'),
-  folders: z.array(z.strictObject({
-    nom: folderName.describe('Use "/" for subfolders. No folder name can start with a dot.'),
-    explication: z.string().optional().describe('Folder purpose.'),
-    type: z.string().optional().describe('Document type. The default is the first-level folder name.'),
-  })).min(1).max(30).refine(folders => {
-    const names = folders.map(({ nom }) => folderPath(nom).segments.join('/').toLowerCase());
-    return new Set(names).size === names.length;
-  }, 'Use each folder path only once, regardless of case').describe('Complete list of proposed folders.'),
+  folders: proposalFolders,
   reason: z.string().describe('Reason for the proposal.'),
   ai: z.string().describe('AI provider name.'),
   ai_model: z.string().describe('Model name.'),
   questions: z.array(z.unknown()).describe('Questions for the new columns.'),
-  ontology: z.record(z.string(), z.unknown()).describe('Proposed folder tree.'),
+  ontology: z.strictObject({ arborescence: proposalFolders }, {
+    error: issue => issue.code === 'invalid_type' ? 'required object. Use {"arborescence":[{"nom":"Example"}]}' : undefined,
+  }).describe('Complete folder tree for the lawyer to review.'),
   search: z.record(z.string(), z.unknown()).describe('Search settings.'),
   exhibits: z.array(z.string()).min(1).describe('Exhibit paths in stamping order.'),
   data: z.record(z.string(), z.unknown()).describe('Matter board document contents.'),
