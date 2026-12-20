@@ -6,6 +6,7 @@ import {
   catalogue,
   describeOperations,
   createCatalogue,
+  createDispatchSession,
   findOperation,
   getProfileOperations,
   legalCatalogueMetadata,
@@ -46,6 +47,32 @@ describe('registre MCP canonique', () => {
       { classification: 'action', inputSchema: { properties: { document: { type: 'string' }, note: { type: 'integer' }, quote: { type: 'string' } } } },
       { classification: 'read', inputSchema: { required: ['document'] } },
     ]);
+  });
+
+  it('ends a note date error with one period', async () => {
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+    try {
+      expect(await session.call('act', 'features.case.link_note_source', {
+        document: 'file.docx', note: 1, legal_id: 'LEGIARTI000000000001', quote: 'text', date: '2025-02-29',
+      })).toMatchObject({ refused: true, message: 'Invalid arguments. date: Use YYYY-MM-DD.' });
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('describes note dates without a pattern and still checks calendar dates', () => {
+    const id = 'features.case.link_note_source';
+    const result = describeOperations('dossier', { operations: [id, id + 's'] });
+    expect(result.ok).toBe(true);
+    const schema = JSON.stringify(result);
+    expect(schema).toContain('YYYY-MM-DD');
+    expect(schema).not.toContain('pattern');
+    expect(schema).toContain('separate numbers');
+    expect(schema).toContain('For piece only. A longer passage that contains the quote, copied word for word.');
+    const contract = findOperation(id)?.contract as { inputSchema: { args: { safeParse(value: unknown): { success: boolean } } } };
+    const args = { document: 'file.docx', note: 1, legal_id: 'LEGIARTI000000000001', quote: 'text' };
+    expect(contract.inputSchema.args.safeParse({ ...args, date: '2024-02-29' }).success).toBe(true);
+    expect(contract.inputSchema.args.safeParse({ ...args, date: '2025-02-29' }).success).toBe(false);
   });
 
   it('applique les permissions des trois profils et conserve les deux lecteurs dans chacun', () => {

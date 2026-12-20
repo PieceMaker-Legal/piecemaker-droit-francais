@@ -577,16 +577,54 @@ test('pm catala section transmet fichier, source, extrait et titre au wrapper Ca
 test('docx note relie une note affichée à un extrait de pièce', async () => {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-docx-note-'));
   const calls = [];
-  const deps = { docxNoteFn: async (input) => { calls.push(input); return { status: 'ambiguous', sources: [{ id: 's' }] }; } };
+  const deps = { docxNoteFn: async (input) => { calls.push(input); return { contextMiss: true, source: { reference: input.piece, documentPath: input.piece, ambiguous: true, quotes: [{}, {}] }, sources: [{}] }; } };
   const text = await run(['docx', 'note', 'Actes/acte.docx', '2', '--piece', 'Pièces/contrat.pdf', '--extrait', 'Jean Dupont livre', '--dossier', dossier], { deps });
-  assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx'), note: 2, type: 'footnote', piece: path.join('Pièces', 'contrat.pdf'), extrait: 'Jean Dupont livre' }]);
+  assert.deepEqual(calls, [{ language: 'en', folder: dossier, document: path.join('Actes', 'acte.docx'), note: 2, type: 'footnote', piece: path.join('Pièces', 'contrat.pdf'), extrait: 'Jean Dupont livre' }]);
   await run(['docx', 'note', 'acte.docx', '1', '--juridique', 'LEGIARTI000000000001', '--extrait', 'Extrait fictif', '--dossier', dossier], { deps });
   assert.equal(calls[1].juridique, 'LEGIARTI000000000001');
   assert.ok(!('piece' in calls[1]));
-  assert.match(text, /Note 2 de .*acte\.docx : 1 source\(s\), extrait présent à plusieurs endroits/);
-  await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--dossier', dossier], { deps }), /--extrait/);
-  await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--extrait', 'x', '--type', 'autre', '--dossier', dossier], { deps }), /--type/);
+  assert.ok(text.includes('context matched no place. Use a passage that contains the quote, copied word for word.'));
+  assert.match(text, /Link saved but ambiguous.*2 places/);
+  assert.ok(text.includes('Call again with context: a longer passage that contains the quote.'));
   fs.rmSync(dossier, { recursive: true, force: true });
+});
+
+test('note errors use MCP names without CLI help', async () => {
+  const args = ['docx', 'note', 'acte.docx', '1', '--dossier', os.tmpdir(), '--piece', 'p.pdf'];
+  await assert.rejects(run(args), { message: 'Specify quote.' });
+  await assert.rejects(run([...args, '--extrait', 'x', '--type', 'other']), { message: 'Set type to footnote or endnote.' });
+});
+
+test('note distinguishes conflicting and missing sources', async () => {
+  const args = ['docx', 'note', 'acte.docx', '1', '--dossier', os.tmpdir(), '--extrait', 'x'];
+  await assert.rejects(run(args), { message: 'Specify piece or legal_id.' });
+  await assert.rejects(run([...args, '--piece', 'p.txt', '--juridique', 'id']), { message: 'Do not use piece and legal_id together.' });
+});
+
+test('note reports the applicable date boundary without claiming verification', async () => {
+  const deps = { docxNoteFn: async input => ({
+    source: { reference: input.juridique, kind: 'article', requestedDate: input.date, validFrom: '2021-01-01', validTo: '2024-01-01' }, sources: [{}],
+  }) };
+  for (const [date, limit] of [['2020-01-01', 'Start date: 2021-01-01'], ['2024-01-01', 'End date: 2024-01-01']]) {
+    const text = await run(['docx', 'note', 'acte.docx', '1', '--juridique', 'LEGIARTI000000000001', '--extrait', 'x', '--date', date, '--dossier', os.tmpdir()], { deps });
+    assert.ok(text.includes(`Link saved. The article was not in force on ${date}. ${limit}`));
+    assert.doesNotMatch(text, /verified/);
+  }
+});
+
+test('note identifies a repeated endnote link and counts all sources', async () => {
+  const deps = { docxNoteFn: async () => ({ source: { reference: 'p.txt' }, sources: [{}, {}], unchanged: true }) };
+  const text = await run(['docx', 'note', 'acte.docx', '3', '--type', 'endnote', '--piece', 'p.txt', '--extrait', 'x', '--dossier', os.tmpdir()], { deps });
+  assert.equal(text, 'endnote 3 — p.txt. Source verified. Nothing changed. 2 sources linked to this note.');
+});
+
+test('notes requests English errors and keeps the batch success format', async () => {
+  const deps = { docxNoteFn: async input => {
+    assert.equal(input.language, 'en');
+    return [{ note: { type: 'footnote', id: 7 }, status: 'verified', sources: [{}] }];
+  } };
+  const text = await run(['docx', 'notes', 'acte.docx', '--liaisons', '[]', '--dossier', os.tmpdir()], { deps });
+  assert.deepEqual(JSON.parse(text), [{ type: 'footnote', id: 7, status: 'verified', sources: 1 }]);
 });
 
 test('workflows liste, écrit, teste et retire par le serveur', async () => {

@@ -237,7 +237,7 @@
             "docx",
             "note"
           ],
-          "role": "Link a Word DOCX footnote or endnote by displayed number. Provide one exact quote and either piece or legal_id. Use sheet and cell for spreadsheets.",
+          "role": "Link a Word DOCX footnote or endnote by its displayed number. Give one exact quote. Specify either piece or legal_id.",
           "keywords": "sources lier relier une note de bas de page fin à une pièce citer un article une décision extrait référence",
           "parametres": {
             "document": "#",

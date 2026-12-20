@@ -147,13 +147,13 @@ const orchestratorOperations = Object.entries(orchestratorToolContracts).map(([t
 const documentPath = z.string().min(1).describe('DOCX path relative to the case folder');
 const noteFields = {
   note: z.number().int().positive().describe('Displayed note number, starting at 1'),
-  type: z.enum(['footnote', 'endnote']).optional().describe('Note type.'),
-  piece: z.string().min(1).optional().describe('Case file path, exclusive with legal_id'),
+  type: z.enum(['footnote', 'endnote']).optional().describe('Default: footnote. Footnotes and endnotes have separate numbers.'),
+  piece: z.string().min(1).optional().describe('Path relative to the case folder. Omit legal_id.'),
   legal_id: z.string().min(1).optional().describe('Official article or decision ID, exclusive with piece'),
-  context: z.string().optional().describe('Text around the quote.'),
-  sheet: z.string().optional().describe('Worksheet name.'),
-  cell: z.string().optional().describe('Cell address.'),
-  date: z.string().date().optional().describe('Source date in YYYY-MM-DD format.'),
+  context: z.string().optional().describe('For piece only. A longer passage that contains the quote, copied word for word.'),
+  sheet: z.string().optional().describe('For an .xlsx piece, use the sheet name with cell.'),
+  cell: z.string().optional().describe('For an .xlsx piece, use the cell address with sheet.'),
+  date: z.string().refine(value => z.string().date().safeParse(value).success, 'Use YYYY-MM-DD').optional().describe('For legal_id only. The text must be in force on this date (YYYY-MM-DD).'),
 };
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {

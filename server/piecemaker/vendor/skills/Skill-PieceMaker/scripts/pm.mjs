@@ -896,20 +896,23 @@ async function docx(api, positional, flags, resolved) {
     return JSON.stringify(flags.compact ? result : { elements: result });
   }
   if (commande === 'notes') {
-    if (!document || !value(flags.liaisons)) usage('docx notes <document.docx> --liaisons JSON');
+    if (!document || !value(flags.liaisons)) throw new Error('Specify document and links.');
     let links;
-    try { links = JSON.parse(String(flags.liaisons)); } catch { usage('--liaisons : JSON illisible.'); }
+    try { links = JSON.parse(String(flags.liaisons)); } catch { throw new Error('Use valid JSON for links.'); }
     const folder = path.resolve(resolved);
-    const results = await api.docxNoteFn({ folder, document: path.relative(folder, path.resolve(folder, document)), links });
+    const results = await api.docxNoteFn({ folder, document: path.relative(folder, path.resolve(folder, document)), links, language: 'en' });
     return JSON.stringify(results.map(({ note, status, sources }) => ({ type: note.type, id: note.id, status, sources: sources.length })));
   }
   if (commande !== 'note') usage('docx attend note, notes ou sources.');
-  if (!document || !numero) usage('docx note attend <document.docx> <N>.');
-  if (Boolean(value(flags.piece)) === Boolean(value(flags.juridique)) || !value(flags.extrait)) usage('docx note attend --piece ou --juridique, et --extrait.');
-  if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) usage('--type : footnote ou endnote.');
+  if (!document || !numero) throw new Error('Specify document and note.');
+  if (value(flags.piece) && value(flags.juridique)) throw new Error('Do not use piece and legal_id together.');
+  if (!value(flags.piece) && !value(flags.juridique)) throw new Error('Specify piece or legal_id.');
+  if (!value(flags.extrait)) throw new Error('Specify quote.');
+  if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) throw new Error('Set type to footnote or endnote.');
   const folder = path.resolve(resolved);
   const relative = path.relative(folder, path.resolve(folder, document));
-  const { status, sources = [] } = await api.docxNoteFn({
+  const { source, sources, unchanged, contextMiss } = await api.docxNoteFn({
+    language: 'en',
     folder, document: relative, note: Number(numero), type: flags.type ? String(flags.type) : 'footnote',
     ...(value(flags.juridique) ? { juridique: String(flags.juridique) } : { piece: path.relative(folder, path.resolve(folder, String(flags.piece))) }),
     extrait: String(flags.extrait),
@@ -918,8 +921,23 @@ async function docx(api, positional, flags, resolved) {
     ...(value(flags.date) ? { date: String(flags.date) } : {}),
     ...(value(flags.contexte) ? { contexte: String(flags.contexte) } : {}),
   });
-  const etat = status === 'ambiguous' ? 'extrait présent à plusieurs endroits : précisez --contexte' : 'source vérifiée';
-  return `Note ${numero} de ${relative} : ${sources.length} source(s), ${etat}.`;
+  const count = sources.length;
+  const label = `${flags.type || 'footnote'} ${numero} — ${source.reference}`;
+  const messages = [];
+  if (source.ambiguous) {
+    messages.push(`Link saved but ambiguous. The quote matches ${source.quotes.length} places.`);
+    if (source.documentPath) messages.push('Call again with context: a longer passage that contains the quote.');
+    else messages.push('Call again with a longer quote.');
+  }
+  const { requestedDate, validFrom, validTo } = source;
+  if (requestedDate && source.kind === 'article') {
+    const limit = validFrom && requestedDate < validFrom ? `Start date: ${validFrom}` : validTo && requestedDate >= validTo ? `End date: ${validTo}` : '';
+    if (limit) messages.push(`Link saved. The article was not in force on ${requestedDate}. ${limit}.`);
+  }
+  if (!messages.length) messages.push('Source verified.');
+  if (contextMiss) messages.unshift('context matched no place. Use a passage that contains the quote, copied word for word.');
+  if (unchanged) messages.push('Nothing changed.');
+  return `${label}. ${messages.join(' ')} ${count} source${count === 1 ? '' : 's'} linked to this note.`;
 }
 
 async function workflows(api, positional, flags, resolved) {
