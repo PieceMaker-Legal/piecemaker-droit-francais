@@ -34,5 +34,11 @@ export function providerEnvironment(environment: NodeJS.ProcessEnv) {
       if (key === 'CLAUDE_CLI_PATH') return target.CLAUDE_CLI_PATH || providerSessions.current('claude');
       return Reflect.get(target, key);
     },
+    set(target, key, value) {
+      return Reflect.set(target, key, value);
+    },
+    deleteProperty(target, key) {
+      return Reflect.deleteProperty(target, key);
+    },
   });
 }
