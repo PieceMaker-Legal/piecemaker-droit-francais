@@ -157,6 +157,11 @@ const noteFields = {
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'read_index': return {
+      document: z.string().trim().min(1, 'Enter text').optional().describe('Text in the document title or source path. The search ignores case and uses NFC.'),
+      status: z.enum(['answered', 'unanswered']).optional().describe('Use answered for complete rows or unanswered for rows with missing answers.'),
+      offset: z.number().int().nonnegative().optional().describe('Number of matching rows to skip. The default is 0.'),
+    };
     case 'build_index': return {
       ai: z.enum(['claude', 'codex', 'mistral']).optional().describe('If you omit ai, the tool keeps the AI of the index. A change to codex requires ai_model.'),
       ai_model: z.string().trim().min(1).optional().describe('Model name. If you omit ai, this model applies to the current provider.'),

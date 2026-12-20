@@ -6,7 +6,7 @@ pm dossier conversion [--force] [pièce…]
 pm dossier verifier-mapping
 pm dossier arborescence [--dossiers JSON] [--motif "raison"]
 pm dossier case-index lancer [--ia claude|codex|mistral] [--modele-ia TEXT]
-pm dossier case-index lire
+pm dossier case-index lire [--document TEXT] [--status answered|unanswered] [--offset N]
 pm dossier case-index colonnes --questions JSON
 ```
 

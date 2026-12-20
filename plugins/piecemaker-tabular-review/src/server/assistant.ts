@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
 import type { ClassificationFolder, Draft, Provider, Review, ReviewDetail, ReviewSummary, RowRequest, Template, TemplateColumn } from '../shared.js';
-import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, emptyColumns, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
+import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, emptyColumns, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, isCellFilled, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
 import { addClassification, proposeClassification, readClassification, readClassificationProposal } from './classification.js';
 import { listMarkdownDocuments } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
@@ -170,22 +170,71 @@ function reviewName(project: string, value: unknown): string {
   return file;
 }
 
-async function readOut(project: string, file: string, launchers: AssistantLaunchers) {
+function indexRows(review: Review, documents: ReturnType<typeof listMarkdownDocuments>) {
+  const available = new Set(documents.map((document) => document.path.normalize('NFC')));
+  const incomplete = review.rows.filter((row) => emptyColumns(review, row.id).length);
+  const missingSources = new Set(incomplete.filter((row) => row.documents.some((document) => !available.has(document.source.normalize('NFC')))));
+  return { incomplete, missingSources };
+}
+
+async function readOut(project: string, file: string, launchers: AssistantLaunchers, input?: Input) {
   const review = await readReview(project, file);
-  return {
+  const running = launchers.isRunning(project, file);
+  const header = {
     fichier: file,
     nom: review.title,
     categorie: reviewCategory(review),
-    statut: deriveStatus(review, launchers.isRunning(project, file)),
+    statut: deriveStatus(review, running),
     colonnes: review.columns.map((column) => ({ colonne: column.index, ...question(column), ...(column.action ? { action: column.action } : {}) })),
-    lignes: review.rows.map((row) => ({
-      ligne: row.id,
-      document: documentTitle(review, row),
-      sources: row.documents.map((document) => document.source),
-      statut: row.status,
-      ...(row.piece ? { piece: row.piece } : {}),
-      reponses: Object.fromEntries(review.columns.map((column) => [column.index, review.cells[row.id]?.[String(column.index)]?.summary ?? ''])),
-    })),
+  };
+  const line = (row: Review['rows'][number]) => ({
+    ligne: row.id,
+    document: documentTitle(review, row),
+    sources: row.documents.map((document) => document.source),
+    statut: row.status,
+    ...(row.piece ? { piece: row.piece } : {}),
+  });
+  const answers = (row: Review['rows'][number]) => Object.fromEntries(review.columns.map((column) => [column.index, review.cells[row.id]?.[String(column.index)]?.summary ?? '']));
+  if (input?.language !== 'en' || !isCaseIndex(review)) {
+    return { ...header, lignes: review.rows.map((row) => ({ ...line(row), reponses: answers(row) })) };
+  }
+
+  const documents = listMarkdownDocuments(project);
+  const { incomplete, missingSources } = indexRows(review, documents);
+  const unanswered = new Set(incomplete);
+  const normalize = (value: string) => value.normalize('NFC').toLowerCase();
+  const search = normalize(text(input.document));
+  const matches = review.rows.filter((row) => {
+    if (input.status && input.status !== (unanswered.has(row) ? 'unanswered' : 'answered')) return false;
+    return !search || normalize(documentTitle(review, row) ?? '').includes(search)
+      || row.documents.some((document) => normalize(document.source).includes(search));
+  });
+  const offset = Number(input.offset ?? 0);
+  const next = offset + 50;
+  const total = review.rows.length;
+  const answered = total - incomplete.length;
+  const sentences: string[] = [];
+  const progress = `${answered} of ${total} index rows are complete.`;
+  if (running) sentences.push('Analysis is running.', progress, 'Check again with read_index.');
+  else if (header.statut === 'cancelled') sentences.push('At least one row was cancelled.', progress);
+  if (missingSources.size) sentences.push('Add or convert the missing source documents.', "Then get the lawyer's approval and call build_index.");
+  else if (!running && (incomplete.length || unindexedDocuments(project, review, documents).length)) {
+    sentences.push("Get the lawyer's approval before you call build_index.");
+  }
+  if (!matches.length) sentences.push('No rows match.', 'Change or remove the filters.');
+  else if (offset >= matches.length) sentences.push('Use offset 0 to see the first page.');
+  else if (next < matches.length) sentences.push(`Use offset ${next} for the next page.`);
+  return {
+    ...header, total, avec_reponse: answered, sans_reponse: incomplete.length, sans_source: missingSources.size,
+    correspondances: matches.length, ...(next < matches.length ? { offset_suivant: next } : {}),
+    lignes: matches.slice(offset, next).map((row) => {
+      if (!unanswered.has(row)) return { ...line(row), reponses: answers(row) };
+      const raison = missingSources.has(row) ? 'Source document missing from the case.'
+        : running && row.status === 'running' ? 'Analysis is running.' : row.error || 'Waiting for analysis.';
+      const reponses = Object.fromEntries(Object.entries(answers(row)).filter(([index]) => isCellFilled(review.cells[row.id]?.[index])));
+      return { ...line(row), raison, ...(Object.keys(reponses).length ? { reponses } : {}) };
+    }),
+    message: sentences.join(' ') || 'The index is complete.',
   };
 }
 
@@ -258,10 +307,9 @@ async function relaunch(project: string, input: Input, launchers: AssistantLaunc
   const running = launchers.isRunning(project, file);
   const index = isCaseIndex(review);
   const documents = listMarkdownDocuments(project);
-  const available = new Set(documents.map((document) => document.path.normalize('NFC')));
-  const incomplete = review.rows.filter((row) => emptyColumns(review, row.id).length);
-  const resume = incomplete.filter((row) => row.documents.every((document) => available.has(document.source.normalize('NFC')))).map((row) => row.id);
-  const skipped = incomplete.length - resume.length;
+  const { incomplete, missingSources } = indexRows(review, documents);
+  const resume = incomplete.filter((row) => !missingSources.has(row)).map((row) => row.id);
+  const skipped = missingSources.size;
   const rows = unindexedDocuments(project, review, documents)
     .map((document) => ({ label: path.posix.basename(document.path, '.md'), documents: [document.path] }));
   const start = !running && Boolean(rows.length || resume.length);
@@ -364,7 +412,7 @@ export async function assistant(body: Input, launchers: AssistantLaunchers): Pro
   if (action === 'preparer') return prepare(project, body, launchers);
   if (action === 'lancer') return launch(project, body, launchers);
   if (action === 'index') return caseIndex(project, launchers);
-  if (action === 'lire') return readOut(project, reviewName(project, body.fichier), launchers);
+  if (action === 'lire') return readOut(project, reviewName(project, body.fichier), launchers, body);
   if (action === 'colonnes') return editColumns(project, body, launchers);
   if (action === 'arborescence') return classificationTree(project, body);
   if (action === 'relancer') return relaunch(project, body, launchers);

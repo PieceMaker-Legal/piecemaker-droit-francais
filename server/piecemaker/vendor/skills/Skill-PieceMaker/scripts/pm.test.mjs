@@ -205,7 +205,7 @@ test('dossier case-index garde le Case index dans l’onglet Dossier, crée ou r
       return { ok: true };
     },
   };
-  await assert.rejects(() => run(['dossier', 'case-index', 'lire', '--dossier', dossier], { deps }), /pm dossier case-index lancer/);
+  await assert.rejects(() => run(['dossier', 'case-index', 'lire', '--dossier', dossier], { deps }), /No index exists\. Get the lawyer's approval before you call build_index\./);
   await run(['dossier', 'index', 'lancer', '--ia', 'mistral', '--dossier', dossier], { deps });
   assert.deepEqual(calls.filter((call) => call.action !== 'index').map((call) => [call.action, call.projet, call.ia]), [['preparer', 'p-index', 'mistral'], ['lancer', 'p-index', 'mistral']]);
   found = { fichier: 'index.json', absentes: 2 };

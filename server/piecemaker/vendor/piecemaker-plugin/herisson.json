@@ -212,7 +212,12 @@
             "index",
             "lire"
           ],
-          "role": "Read the document index."
+          "role": "Check analysis progress and read index counts, columns and answers for up to 50 rows per page. Filter by document or answer status and use offset for the next page.",
+          "parametres": {
+            "document": "--document",
+            "status": "--status",
+            "offset": "--offset"
+          }
         },
         {
           "nom": "add_index_columns",

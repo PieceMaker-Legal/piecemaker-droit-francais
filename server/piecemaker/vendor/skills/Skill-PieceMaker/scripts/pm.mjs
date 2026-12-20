@@ -85,7 +85,7 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       range le document dans un dossier de l’arborescence : il prend le type de ce dossier
   dossier case-index lancer [--ia claude|codex|mistral] [--modele-ia TEXT]
       crée le Case index s’il manque ; sinon analyse les pièces absentes du Case index
-  dossier case-index lire
+  dossier case-index lire [--document TEXT] [--status answered|unanswered] [--offset N]
   dossier case-index colonnes --questions JSON
 
   tabular_review ${REVIEW_ACTIONS.join('|')}
@@ -476,6 +476,9 @@ function reviewInput(flags) {
     description: flags.description !== true ? flags.description : undefined,
     questions: parseJson(flags.questions, 'questions'),
     dossiers: parseJson(flags.dossiers, 'dossiers'),
+    document: value(flags.document),
+    status: value(flags.status),
+    offset: value(flags.offset) === undefined ? undefined : Number(flags.offset),
     documents: flags.documents && flags.documents !== true
       ? String(flags.documents).split(',').map((item) => item.trim()).filter(Boolean)
       : undefined,
