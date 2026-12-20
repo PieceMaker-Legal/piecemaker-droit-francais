@@ -265,3 +265,19 @@ it.each(['motif', 'sceau', 'date'])('rejects ontology.%s', async key => {
     await session.close();
   }
 });
+
+const templates = describeOperations('dossier', { operations: ['features.tabular_review.list_templates'] });
+
+it('accepts only an optional template ID for read-only template lookup', () => {
+  const operation = templates.ok && templates.operations[0];
+  expect(operation).toMatchObject({ annotations: { readOnlyHint: true } });
+  if (!operation || !operation.disponible) throw new Error('Missing template operation');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['template']);
+  expect(operation.inputSchema.required ?? []).toEqual([]);
+});
+
+it('describes both template text formats and the next step', () => {
+  expect(templates.ok && templates.operations[0]).toMatchObject({
+    description: expect.stringMatching(/one line per template.*ID, name, purpose and question count.*template.*question.*name, instruction and format.*prepare_review.*create_template/i),
+  });
+});

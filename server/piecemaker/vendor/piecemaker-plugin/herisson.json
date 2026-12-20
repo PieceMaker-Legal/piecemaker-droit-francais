@@ -363,7 +363,9 @@
             "tabular_review",
             "modeles"
           ],
-          "role": "List the review templates."
+          "readOnly": true,
+          "role": "List one line per template with ID, name, purpose and question count. Set template to an ID for each question’s name, instruction and format. Use the ID with prepare_review or use create_template for a new template.",
+          "parametres": { "template": "--modele" }
         },
         {
           "nom": "create_template",

@@ -763,3 +763,35 @@ test('okf accepts the internal folder format from the edit hook', async () => {
   };
   await run(['okf', 'ontologie', 'proposer', '--json', '{"arborescence":[{"name":"Baux","explanation":"Exemple"}]}'], { deps: { okfFn } });
 });
+
+function listTemplates(tabularFn, ...args) {
+  return run(['tabular_review', 'modeles', '--dossier', TEST_HOME, ...args], { deps: { refuseIndex: volets.refuseIndex, tabularFn } });
+}
+
+test('modeles preserves template names and purposes with English labels and one next step', async () => {
+  const output = await listTemplates(async () => [
+    { id: 'm1', nom: 'Analyse de contrat', description: 'Clauses essentielles d’un contrat commercial.', questions: 9 },
+    { id: 'm2', nom: 'Essai', description: 'Vérifier  les dates.', questions: 1 },
+  ]);
+  assert.equal(output, 'ID: m1 | Name: Analyse de contrat | Purpose: Clauses essentielles d’un contrat commercial. | Questions: 9\nID: m2 | Name: Essai | Purpose: Vérifier  les dates. | Questions: 1\nUse a template ID with prepare_review.');
+});
+
+test('modeles with an ID returns question text and the selected ID', async () => {
+  const output = await listTemplates(async ({ modele }) => {
+    if (!modele) return [{ id: 'm1' }];
+    assert.equal(modele, 'm1');
+    return { id: modele, questions: [{ nom: 'Objet', consigne: 'Résume l’objet du contrat en une phrase.', format: 'text' }] };
+  }, '--modele', 'm1');
+  assert.equal(output, 'Name: Objet | Instruction: Résume l’objet du contrat en une phrase. | Format: text\nUse template ID m1 with prepare_review.');
+});
+
+test('modeles directs the agent to create a template when the list is empty', async () => {
+  assert.equal(await listTemplates(async () => []), 'No templates found.\nUse create_template to add a template.');
+});
+
+test('modeles gives one fix for an unknown ID', async () => {
+  await assert.rejects(listTemplates(async ({ modele }) => {
+    assert.equal(modele, undefined);
+    return [{ id: 'm1', nom: 'missing' }];
+  }, '--modele', 'missing'), { message: 'Template not found: missing. Call list_templates without template to list the IDs.' });
+});

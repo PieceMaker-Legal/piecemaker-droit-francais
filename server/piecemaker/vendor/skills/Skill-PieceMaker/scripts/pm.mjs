@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { listTemplates } from './review-templates.mjs';
 import { CATALA_COMMANDS, listPrograms, runCatala } from './catala.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -821,6 +822,7 @@ async function tabularReview(api, positional, flags, resolved) {
   const project = path.resolve(resolved);
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
   await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet });
+  if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));
   const result = await api.tabularFn({ ...reviewInput(flags), action, project });
   const text = JSON.stringify(result);
   if (result?.index) {
