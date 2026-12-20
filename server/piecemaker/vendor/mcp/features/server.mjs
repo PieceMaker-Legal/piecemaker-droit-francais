@@ -7,7 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { featureNamed, listFeatures, readFeature, readReference } from './catalogue.mjs';
 import { openComments, openStore } from './store.mjs';
-import { pmArgv } from '../../piecemaker-plugin/scripts/lib/herisson.mjs';
+import { CATALOGUE, commandOf, pmArgv } from '../../piecemaker-plugin/scripts/lib/herisson.mjs';
 import { featureToolContracts, INTENTS } from './contracts.mjs';
 
 export { INTENTS };
@@ -27,7 +27,33 @@ export function runPmScript(args, cwd) {
 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
 const failure = (error) => text(`${error.code ? `${error.code}: ` : ''}${error.message}`, true);
-const pmResult = (result) => text([result.stdout, result.stderr].map((part) => String(part || '').trim()).filter(Boolean).join('\n') || `exit code ${result.code}`, result.code !== 0);
+const commands = CATALOGUE.flatMap(({ nom, commandes = [] }) => commandes.map((command) => ({
+  name: 'features.' + nom + '.' + command.nom,
+  path: command.pm.join(' '),
+  parameters: Object.entries(commandOf(nom, command.nom).parametres),
+}))).sort((a, b) => b.path.length - a.path.length);
+const paths = commands.map(({ path }) => path.replace(/^dossier index /, 'dossier (?:case-)?index '));
+const option = /[ \t]+(--[\w-]+)[ \t]+(?:"([^"\n]*)"|([^\s,;)`"]+))/g;
+const instruction = new RegExp(String.raw`(?<!\d[ \t]+)\bpm (${paths.join('|')})(?![\w-])((?:${option.source})*)`, 'g');
+
+function toolNames(output) {
+  return output.replace(instruction, (original, path, flags) => {
+    const canonical = path.replace(/^dossier case-index /, 'dossier index ');
+    const values = [...flags.matchAll(option)];
+    for (const command of commands) {
+      if (command.path !== canonical) continue;
+      const args = {};
+      for (const [, flag, quoted, value] of values) {
+        const parameter = command.parameters.find(([, spec]) => spec === flag);
+        if (parameter) args[parameter[0]] = quoted ?? value;
+      }
+      if (Object.keys(args).length === values.length) return command.name + (flags ? ' ' + JSON.stringify(args) : '');
+    }
+    return original;
+  });
+}
+
+const pmResult = (result) => text(toolNames([result.stdout, result.stderr].map((part) => String(part || '').trim()).filter(Boolean).join('\n') || `exit code ${result.code}`), result.code !== 0);
 
 function required(value, name, action) {
   if (value === undefined || value === null || value === '') throw Object.assign(new Error(`${action} needs "${name}".`), { code: 'invalid_argument' });
@@ -69,10 +95,10 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       if (action === 'quickstart') {
         const feature = INTENTS[required(intent, 'intent', action)];
         const check = await pm(caseArgs(['check']), root);
-        const lines = String(check.stdout || check.stderr).trim().split('\n');
+        const lines = toolNames(String(check.stdout || check.stderr).trim()).split('\n');
         return text([
           featureText(feature, root, false),
-          `\n## Case state (pm check)\n`,
+          toolNames('\n## Case state (pm check)\n'),
           ...lines.slice(0, CHECK_LINES), ...(lines.length > CHECK_LINES ? [`… ${lines.length - CHECK_LINES} more line(s): Feature run case check_case.`] : []),
           ...(readFeature(feature).start.length ? [`\n## First calls\n`, ...readFeature(feature).start.map((call, index) => `${index + 1}. ${call}`)] : []),
         ].join('\n'));

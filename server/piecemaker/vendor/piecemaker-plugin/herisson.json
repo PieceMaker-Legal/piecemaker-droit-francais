@@ -134,7 +134,7 @@
           "pm": [
             "check"
           ],
-          "role": "Numbered state of the case, in work order; each defect names its fix."
+          "role": "List case issues and fixes in work order. This tool takes no parameters. If the case has a brain, the tool creates synthese.mjs if missing and runs it. It then writes the summary (synthese) and its UTC timestamp (synthese.le) to the case Timeline.json file."
         },
         {
           "nom": "query_database",

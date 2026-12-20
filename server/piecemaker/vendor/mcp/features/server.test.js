@@ -89,7 +89,7 @@ test('Feature run and quickstart', async () => {
     assert.match(quick.text, new RegExp(`# Feature ${feature} `));
     for (const skill of read.skills) assert.ok(quick.text.includes(`path=${skill.references[0] ?? `${skill.name}/SKILL.md`}`));
     for (const command of read.commands) assert.ok(quick.text.includes(`- ${command.name}(`));
-    assert.match(quick.text, /## Case state \(pm check\)/);
+    assert.match(quick.text, /## Case state \(features\.case\.check_case\)/);
     assert.ok(read.start.every((call, index) => quick.text.includes(`${index + 1}. ${call}`)));
   }
   assert.deepEqual(calls.at(-1), ['check', '--dossier', root]);
@@ -110,3 +110,34 @@ test('Feature read projects lists the case files, Word documents first', async (
   assert.match(files[0], /\(1 KiB, \d{4}-\d{2}-\d{2}\)$/);
 });
 
+
+test('Feature results and quickstart use registered tool names and parameters', async () => {
+  const examples = [
+    ['→ pm okf verify', '→ features.index.verify_index'],
+    ['→ pm catala verifier --programme rupture', '→ features.catala.verify_program {"program":"rupture"}'],
+    ['→ pm suivi_dossiers verifier --suivi exemple-suivi.json', '→ features.deadlines.verify_deadlines {"deadlines":"exemple-suivi.json"}'],
+    ['Fix: pm dossier conversion.', 'Fix: features.case.convert_documents.'],
+    ['pm dossier case-index lancer', 'features.case.build_index'],
+    ['pm dossier index lire', 'features.case.read_index'],
+    ['pm tabular_review lister', 'features.tabular_review.list_reviews'],
+    ['pm okf ontologie proposer', 'features.index.propose_ontology'],
+    ['pm catala exec', 'pm catala exec'],
+    ['at 3 pm check the lease', 'at 3 pm check the lease'],
+    ['Run pm check.', 'Run features.case.check_case.'],
+    ['pm check-in', 'pm check-in'],
+  ];
+  const stdout = examples.map(([input]) => input).join('\n');
+  const expected = examples.map(([, output]) => output).join('\n');
+  const { call } = await connect({ pm: async () => ({ code: 1, stdout, stderr: 'pm okf verify' }) });
+  const result = await call('Feature', { action: 'run', name: 'index', command: 'verify_index' });
+  assert.equal(result.text, expected + '\nfeatures.index.verify_index');
+  assert.equal(result.error, true);
+  assert.ok((await call('Feature', { action: 'quickstart', intent: 'draft' })).text.includes(expected));
+});
+
+test('check_case describes its inputs and brain writes', async () => {
+  const { readFeature } = await import('./catalogue.mjs');
+  const check = readFeature('case').commands.find(({ name }) => name === 'check_case');
+  assert.deepEqual(check.parameters, []);
+  assert.match(check.role, /no parameters.*brain.*synthese\.mjs.*synthese.*le.*Timeline\.json/i);
+});
