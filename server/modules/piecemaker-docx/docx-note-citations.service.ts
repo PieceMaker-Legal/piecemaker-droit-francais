@@ -246,15 +246,15 @@ export async function sourcesVersionAt(target: Pick<NoteLocation, 'directory' | 
   }
 }
 
-type PreparedSourceLink = { type: NoteType; id: number; fingerprint?: string; sources: DocxNoteCitationSource[] };
+type PreparedSourceLink = { type: NoteType; id: number; fingerprint?: string; sources: DocxNoteCitationSource[]; contextMiss?: boolean };
 
 async function saveLinks(target: NoteLocation, links: PreparedSourceLink[], report = false) {
   return withDocxReviewLock(target.directory, async () => {
     const fingerprints = await noteFingerprints(await loadArchive(target.file), ['footnote', 'endnote']);
     const entries = (await readRecord(target))?.notes ?? [];
-    const results: Array<DocxNoteCitation & { unchanged?: boolean }> = [];
+    const results: Array<DocxNoteCitation & { unchanged?: boolean; replaced?: boolean; source?: DocxNoteCitation['sources'][number]; contextMiss?: boolean }> = [];
     const checked = new Map<string, string>();
-    for (const { type, id, fingerprint: expected, sources } of links) {
+    for (const { type, id, fingerprint: expected, sources, contextMiss } of links) {
       if (!Number.isSafeInteger(id) || id < 0) throw new DocxNoteCitationError('Identifiant de note invalide.');
       const fingerprint = fingerprints.get(`${type}:${id}`);
       if (expected && fingerprint !== expected) throw new DocxNoteCitationError('La note a changé pendant la vérification.', 409);
@@ -275,10 +275,17 @@ async function saveLinks(target: NoteLocation, links: PreparedSourceLink[], repo
       else entries.push(next);
       const result = output(note, sourceMetadata(merged), copies > 1 || merged.some((source) => source.ambiguous) ? 'ambiguous' : merged.length ? 'verified' : 'ordinary');
       if (report) {
-        results.push({ ...result, unchanged: JSON.stringify(existing) === JSON.stringify(next) });
+        const unchanged = JSON.stringify(existing) === JSON.stringify(next);
+        const replaced = sources.some(source => {
+          const previous = existing?.sources.find(item => item.id === source.id);
+          return previous && (previous.requestedDate !== source.requestedDate
+            || (source.documentPath && JSON.stringify(previous) !== JSON.stringify(source)));
+        });
+        const source = sources.find(item => item.ambiguous) ?? sources[0];
+        results.push({ ...result, unchanged, replaced, source: sourceMetadata([source])[0], contextMiss });
       } else results.push(result);
     }
-    if (results.length === 1 && results[0].unchanged) return results;
+    if (results.every(result => result.unchanged)) return results;
     const serialized = JSON.stringify({ version: 1, documentPath: target.relativeFile, notes: entries });
     if (Buffer.byteLength(serialized) > MAX_RECORD_BYTES) throw new DocxNoteCitationError('Registre des notes trop volumineux.', 413);
     const temporary = `${target.record}.${randomUUID()}.tmp`;
@@ -352,7 +359,6 @@ export async function linkDocxNoteSources(project: string, filename: string, inp
     if (!official.has(id)) official.set(id, readSource(root, id));
     return official.get(id)!;
   });
-  let contextMiss = false;
   const links = input as DocxNoteSourceLink[];
   for (const [index, raw] of links.entries()) {
     try {
@@ -382,6 +388,7 @@ export async function linkDocxNoteSources(project: string, filename: string, inp
       const key = `${type}:${id}`;
       const fingerprint = fingerprints.get(key);
       if (!fingerprint) throw new DocxNoteCitationError(`La note ${raw.note} n’existe pas.`, 404, `${type} ${raw.note} was not found in document.`);
+      let contextMiss = false;
       let sources: DocxNoteCitationSource[];
       if (legal) sources = await prepareDocxNoteLegal(project, raw.legal_id!, quotes, lookup, raw.date);
       else if (raw.sheet) sources = await prepareDocxNoteSpreadsheet(project, { reference: raw.piece!, sheet: raw.sheet, cell: raw.cell!, quote: quotes[0] });
@@ -391,9 +398,10 @@ export async function linkDocxNoteSources(project: string, filename: string, inp
         contextMiss = results.some(result => result.contextMiss);
         sources = results.map((result) => result.source);
       }
-      const group = groups.get(key);
+      const groupKey = english ? String(index) : key;
+      const group = groups.get(groupKey);
       if (group) group.sources.push(...sources);
-      else groups.set(key, { type, id, fingerprint, sources });
+      else groups.set(groupKey, { type, id, fingerprint, sources, contextMiss });
     } catch (error) {
       const failure = error instanceof PieceLocationError ? new DocxNoteCitationError(error.message, 422, 'piece must be in the case folder.')
         : error instanceof DocxNoteCitationError ? error
@@ -401,13 +409,10 @@ export async function linkDocxNoteSources(project: string, filename: string, inp
           ? missingFile('piece', raw.piece)
           : new DocxNoteCitationError('Enregistrement de la liaison impossible.', 422);
       if (!batch) throw failure;
-      throw new DocxNoteCitationError(`Liaison ${index + 1} : ${failure.message}`, failure.status, `links[${index}]: ${failure.english}`);
+      throw new DocxNoteCitationError(`Liaison ${index + 1} : ${failure.message}`, failure.status, `links[${index}]: ${failure.english} Nothing was saved.`);
     }
   }
-  const prepared = [...groups.values()];
-  if (batch || !english) return saveLinks(target, prepared);
-  const [result] = await saveLinks(target, prepared, true);
-  return [{ ...result, source: sourceMetadata(prepared[0].sources)[0], contextMiss }];
+  return saveLinks(target, [...groups.values()], english);
 }
 
 export function recordedSource(record: NoteRecord | null, type: NoteType, fingerprint: string, sourceId: string, id: number) {

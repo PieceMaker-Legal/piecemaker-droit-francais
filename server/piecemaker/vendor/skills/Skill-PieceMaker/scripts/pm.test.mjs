@@ -618,13 +618,43 @@ test('note identifies a repeated endnote link and counts all sources', async () 
   assert.equal(text, 'endnote 3 — p.txt. Source verified. Nothing changed. 2 sources linked to this note.');
 });
 
-test('notes requests English errors and keeps the batch success format', async () => {
+function batchNotes(results) {
+  const links = results.map(() => ({ note: 1, piece: 'p.txt', quote: 'text' }));
   const deps = { docxNoteFn: async input => {
     assert.equal(input.language, 'en');
-    return [{ note: { type: 'footnote', id: 7 }, status: 'verified', sources: [{}] }];
+    return results;
   } };
-  const text = await run(['docx', 'notes', 'acte.docx', '--liaisons', '[]', '--dossier', os.tmpdir()], { deps });
-  assert.deepEqual(JSON.parse(text), [{ type: 'footnote', id: 7, status: 'verified', sources: 1 }]);
+  return run(['docx', 'notes', 'acte.docx', '--liaisons', JSON.stringify(links), '--dossier', os.tmpdir()], { deps });
+}
+
+test('notes uses the displayed number for each entry on the same note', async () => {
+  const result = { note: { type: 'footnote', id: 12 }, source: { reference: 'p.txt' }, sources: [{}] };
+  const line = 'footnote 1 — p.txt. Source verified. 1 source linked to this note.';
+  assert.equal(await batchNotes([result, result]), `links[0]: ${line}\nlinks[1]: ${line}`);
+});
+
+test('notes reports the start date for an article not yet in force', async () => {
+  const source = { reference: 'Article', kind: 'article', requestedDate: '2010-01-01', validFrom: '2016-10-01' };
+  const text = await batchNotes([{ source, sources: [source] }]);
+  assert.ok(text.includes('Link saved. The article was not in force on 2010-01-01. Start date: 2016-10-01.'));
+});
+
+test('notes identifies the ambiguous entry and asks for context', async () => {
+  const source = { reference: 'p.txt', documentPath: 'p.txt', ambiguous: true, quotes: [{}, {}] };
+  const text = await batchNotes([{ source, sources: [source] }]);
+  assert.ok(text.startsWith('links[0]: footnote 1 — p.txt. Link saved but ambiguous. The quote matches 2 places. Call again with context: a longer passage that contains the quote.'));
+});
+
+test('note and notes report a replacement', async () => {
+  const result = { source: { reference: 'p.txt' }, sources: [{}], replaced: true };
+  const single = await run(['docx', 'note', 'acte.docx', '1', '--piece', 'p.txt', '--extrait', 'text', '--dossier', os.tmpdir()], { deps: { docxNoteFn: async () => result } });
+  for (const text of [single, await batchNotes([result])]) assert.ok(text.includes('Replaced the earlier link to this source.'));
+});
+
+test('notes reports only the unchanged entry', async () => {
+  const result = { source: { reference: 'p.txt' }, sources: [{}] };
+  const lines = (await batchNotes([result, { ...result, unchanged: true }])).split('\n');
+  assert.deepEqual(lines.map(line => line.includes('Nothing changed.')), [false, true]);
 });
 
 test('workflows liste, écrit, teste et retire par le serveur', async () => {

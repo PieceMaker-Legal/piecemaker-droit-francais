@@ -901,7 +901,7 @@ async function docx(api, positional, flags, resolved) {
     try { links = JSON.parse(String(flags.liaisons)); } catch { throw new Error('Use valid JSON for links.'); }
     const folder = path.resolve(resolved);
     const results = await api.docxNoteFn({ folder, document: path.relative(folder, path.resolve(folder, document)), links, language: 'en' });
-    return JSON.stringify(results.map(({ note, status, sources }) => ({ type: note.type, id: note.id, status, sources: sources.length })));
+    return results.map((result, index) => `links[${index}]: ${noteMessage(links[index], result)}`).join('\n');
   }
   if (commande !== 'note') usage('docx attend note, notes ou sources.');
   if (!document || !numero) throw new Error('Specify document and note.');
@@ -911,7 +911,7 @@ async function docx(api, positional, flags, resolved) {
   if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) throw new Error('Set type to footnote or endnote.');
   const folder = path.resolve(resolved);
   const relative = path.relative(folder, path.resolve(folder, document));
-  const { source, sources, unchanged, contextMiss } = await api.docxNoteFn({
+  const result = await api.docxNoteFn({
     language: 'en',
     folder, document: relative, note: Number(numero), type: flags.type ? String(flags.type) : 'footnote',
     ...(value(flags.juridique) ? { juridique: String(flags.juridique) } : { piece: path.relative(folder, path.resolve(folder, String(flags.piece))) }),
@@ -921,8 +921,12 @@ async function docx(api, positional, flags, resolved) {
     ...(value(flags.date) ? { date: String(flags.date) } : {}),
     ...(value(flags.contexte) ? { contexte: String(flags.contexte) } : {}),
   });
+  return noteMessage({ type: flags.type, note: numero }, result);
+}
+
+function noteMessage({ type = 'footnote', note }, { source, sources, unchanged, replaced, contextMiss }) {
   const count = sources.length;
-  const label = `${flags.type || 'footnote'} ${numero} — ${source.reference}`;
+  const label = `${type} ${note} — ${source.reference}`;
   const messages = [];
   if (source.ambiguous) {
     messages.push(`Link saved but ambiguous. The quote matches ${source.quotes.length} places.`);
@@ -937,6 +941,7 @@ async function docx(api, positional, flags, resolved) {
   if (!messages.length) messages.push('Source verified.');
   if (contextMiss) messages.unshift('context matched no place. Use a passage that contains the quote, copied word for word.');
   if (unchanged) messages.push('Nothing changed.');
+  else if (replaced) messages.push('Replaced the earlier link to this source.');
   return `${label}. ${messages.join(' ')} ${count} source${count === 1 ? '' : 's'} linked to this note.`;
 }
 

@@ -60,6 +60,12 @@ describe('registre MCP canonique', () => {
     }
   });
 
+  it('describes both exclusive quote fields in links', () => {
+    const schema = JSON.stringify(describeOperations('dossier', { operations: ['features.case.link_note_sources'] }));
+    expect(schema).toContain('Exact quote from the source. Omit quotes.');
+    expect(schema).toContain('1 to 100 exact quotes from the same source. Omit quote.');
+  });
+
   it('describes note dates without a pattern and still checks calendar dates', () => {
     const id = 'features.case.link_note_source';
     const result = describeOperations('dossier', { operations: [id, id + 's'] });

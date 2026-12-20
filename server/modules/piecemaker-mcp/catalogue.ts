@@ -176,8 +176,8 @@ function commandArguments(id: string): Record<string, z.ZodType> | undefined {
     case 'link_note_source': return { document: documentPath, ...noteFields, quote: z.string().min(1).describe('Exact quote from the source.') };
     case 'link_note_sources': return { document: documentPath, links: z.array(z.strictObject({
       ...noteFields,
-      quote: z.string().min(1).optional(),
-      quotes: z.array(z.string().min(1)).min(1).max(100).optional(),
+      quote: z.string().min(1).optional().describe('Exact quote from the source. Omit quotes.'),
+      quotes: z.array(z.string().min(1)).min(1).max(100).optional().describe('1 to 100 exact quotes from the same source. Omit quote.'),
     })).min(1).max(100).describe('Notes and their sources.') };
   }
 }

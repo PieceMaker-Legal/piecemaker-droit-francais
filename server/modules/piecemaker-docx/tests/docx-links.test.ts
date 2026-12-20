@@ -194,7 +194,7 @@ test('only batch errors identify the original zero-based index', async t => {
   const root = await project(t);
   const link = { note: 1, piece: 'source.txt', quote: 'quote' };
   await writeFile(path.join(root, link.piece), link.quote);
-  assert.deepEqual(await post(root, { links: [link, link, { ...link, note: 2 }] }), { error: 'links[2]: footnote 2 was not found in document.' });
+  assert.deepEqual(await post(root, { links: [link, link, { ...link, note: 2 }] }), { error: 'links[2]: footnote 2 was not found in document. Nothing was saved.' });
   assert.deepEqual(await post(root, { piece: link.piece, note: 2 }), { error: 'footnote 2 was not found in document.' });
 });
 
@@ -203,7 +203,7 @@ test('reports the field outside the case without disclosing its path', async t =
   const piece = '../../Absent.docx';
   assert.deepEqual(await post(root, { piece }), { error: 'piece must be in the case folder.' });
   assert.deepEqual(await post(root, { piece: '../Absent.xlsx', feuille: 'A', cellule: 'B2' }), { error: 'piece must be in the case folder.' });
-  assert.deepEqual(await post(root, { links: [{ note: 1, piece, quote: 'quote' }] }), { error: 'links[0]: piece must be in the case folder.' });
+  assert.deepEqual(await post(root, { links: [{ note: 1, piece, quote: 'quote' }] }), { error: 'links[0]: piece must be in the case folder. Nothing was saved.' });
   assert.deepEqual(await post(root, { document: piece }), { error: 'document must be in the case folder.' });
 });
 
@@ -235,4 +235,15 @@ test('reports unchanged only when the saved source is identical', async t => {
     assert.equal(resultat.source.reference, 'file.txt');
     assert.equal(resultat.sources.length, 1);
   }
+});
+
+test('English results distinguish a date replacement from a repeat on the same note', async t => {
+  const root = await project(t);
+  const read = legalSource('Texte fictif.', { from: '2016-10-01', to: '2025-01-01' });
+  const link = { note: 1, legal_id: 'LEGIARTI000000000001', quote: 'Texte fictif', date: '2010-01-01' };
+  const updated = { ...link, date: '2020-01-01' };
+  const results = await linkDocxNoteSources(root, 'acte.docx', [link, updated, updated], read, true, true);
+  assert.deepEqual(results.map(item => [item.replaced, item.unchanged]), [[false, false], [true, false], [false, true]]);
+  const [single] = await linkDocxNoteSources(root, 'acte.docx', [link], read, false, true);
+  assert.equal(single.replaced, true);
 });
