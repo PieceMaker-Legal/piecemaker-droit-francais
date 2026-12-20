@@ -19,7 +19,7 @@ const REVIEW_ACTIONS = ['lister', 'modeles', 'create_template', 'preparer', 'lan
 const REVIEW_FOLLOWED = ['colonnes', 'relancer'];
 const SUIVI_COMMANDS = ['verifier', 'lire', 'ecrire'];
 const OKF_COMMANDS = ['verify', 'ontologie'];
-const CONVERSION_WAIT_MS = 90000;
+const CONVERSION_WAIT_MS = 45000;
 const DATA_DIRS = ['.piecemaker-droit-francais-dev', '.piecemaker-droit-francais', '.piecemaker'];
 const BOOLEAN_FLAGS = new Set(['force', 'whole_program', 'retirer', 'noms']);
 const NODE_WRITE = /\b(?:update|insert(?:\s+or\s+\w+)?\s+into|replace\s+into|delete\s+from)\s+(?:main\.)?piecemaker_nodes\b/i;
@@ -76,9 +76,9 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       seul accès à la base du dossier ; données masquées par le serveur
   dossier verifier-mapping
       lance la revue IA des termes non validés du mapping. L’avocat valide dans Dossier.
-  dossier conversion [--force] [pièce…]
-      sans pièce : tout le dossier (pièces pas encore prêtes) ;
-      attend 90 s au plus, puis renvoie l’avancée : relancez pour suivre
+  dossier conversion [--force] [document…]
+      Convert all pending documents if you omit the list.
+      Wait up to 45 seconds. Run pm dossier conversion later to check progress.
   dossier arborescence [--dossiers '[{"nom":"…","explication":"…"}]'] [--motif "raison"]
       lit l’arborescence ; avec --dossiers, propose une arborescence que l’avocat accepte, refuse ou modifie
   dossier classer <document> <dossier>
@@ -301,9 +301,13 @@ function usage(message) {
   throw error;
 }
 
+function conversionClient(vendor) {
+  return import(pathToFileURL(path.join(vendor, 'installer', 'lib', 'conversion-client.mjs')).href);
+}
+
 async function defaultDeps(cwd) {
   const vendor = findVendor({ cwd });
-  const client = await import(pathToFileURL(path.join(vendor, 'installer', 'lib', 'conversion-client.mjs')).href);
+  const client = await conversionClient(vendor);
   const volets = await import(pathToFileURL(path.join(vendor, 'mcp', 'piecemaker', 'volets.mjs')).href);
   const panels = await import(pathToFileURL(path.join(vendor, 'mcp', 'piecemaker', 'volets-ouverts.mjs')).href);
   const library = createRequire(path.join(vendor, 'piecemaker-plugin', 'scripts', 'lib', 'case-folders.cjs'));
@@ -539,35 +543,56 @@ function progress(job) {
   return `Conversion en cours : phase ${job.phase}, ${job.processed}/${job.total} (avancement global ${Math.round(job.percent)} %).`;
 }
 
-const EN_ARRIERE_PLAN = 'Le travail continue en arrière-plan dans PieceMaker. Ne relancez pas cette commande en boucle.\n'
-  + 'Traitez maintenant les points qui ne lisent pas les pièces : programme Catala et suivi.\n'
-  + 'L’index et ses liens attendent la fin du scan : il écrit les fiches OKF et pseudonymise les pièces.\n'
-  + 'Revenez à la fin avec pm dossier conversion.';
-
 const EN_COURS_CHECK = 'Ne bouclez pas sur pm dossier conversion : traitez d’abord Catala et suivi, qui ne lisent pas les pièces.';
 
-function background(job) {
-  return `${job ? progress(job) : 'Conversion en cours.'}\n${EN_ARRIERE_PLAN}`;
+async function conversionFailure(message, project) {
+  const text = message?.trim().replace(/^✗\s*/, '') || '';
+  if (/^Le serveur applicatif|\bECONNREFUSED\b/.test(text)) return 'The application server is not running. Start PieceMaker and retry.';
+  if (text.startsWith('Lancez la commande depuis un dossier juridique enregistré')) return 'This folder is not a registered case. Select a registered case and retry.';
+  const { conversionCause } = await conversionClient(findVendor({ cwd: project }));
+  const cause = conversionCause(text) || 'Document conversion failed.';
+  const missing = cause.match(/^Aucune pièce ne correspond à « (.+) »/);
+  if (missing) return `No document matches "${missing[1]}" in this case. Nothing was converted. Check the file name.`;
+  return `${cause}${/[.!?]$/.test(cause) ? '' : '.'} Run pm check before you retry.`;
 }
 
-async function followJob(api, project, deadline) {
+function background(job) {
+  const status = job ? ` Phase ${job.phase}, ${job.processed}/${job.total}.` : '';
+  return `Conversion continues in background.${status} Run pm dossier conversion later to check progress.`;
+}
+
+async function followJob(api, project, job, deadline) {
+  const id = job.id;
+  let status;
   while (Date.now() < deadline) {
-    await new Promise((resolve) => { setTimeout(resolve, api.conversionPollMs ?? 2000); });
-    if (!await runningJob(api, project)) {
-      const { job } = await api.conversionJob({ folder: project }).catch(() => ({}));
-      if (job?.state === 'done') return 'Conversion terminée. Lancez pm check.';
-      return `Conversion arrêtée : ${job?.state ?? 'état inconnu'}${job?.error ? `, ${job.error}` : ''}.`;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(api.conversionPollMs ?? 2000, deadline - Date.now())));
+    try {
+      status = await api.conversionJob({ folder: project, id });
+    } catch {
+      continue;
     }
+    job = status.job;
+    if (!job) return 'The conversion job does not exist. Run pm check.';
+    if (job.state === 'done') return JSON.stringify(job);
+    if (job.state === 'cancelled') return 'Conversion was canceled. Run pm dossier conversion to retry.';
+    if (job.state === 'ocr-required') return 'Scanned documents require OCR. Install PP-OCRv6 Small and retry.';
+    if (job.state !== 'running') return conversionFailure(job.error, project);
   }
-  return background(await runningJob(api, project));
+  if (!status) return 'Conversion status is not available. The job can continue. Run pm dossier conversion later.';
+  return background(job);
 }
 
 async function conversion(api, project, pieces, force) {
   const waitMs = api.conversionWaitMs ?? CONVERSION_WAIT_MS;
-  if (await runningJob(api, project)) return followJob(api, project, Date.now() + waitMs);
+  const deadline = Date.now() + waitMs;
+  const job = await runningJob(api, project);
+  if (job) {
+    const notice = pieces.length || force ? 'Conversion was already running. It ignored your selection and options. Submit your request again after this job ends.\n' : '';
+    return notice + await followJob(api, project, job, deadline);
+  }
   const controller = new AbortController();
   let timer;
-  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, waitMs, null); });
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, deadline - Date.now(), null); });
   const result = await Promise.race([api.execFn(conversionArgs({ dossier: project, pieces, force }), project, controller.signal), timeout]);
   clearTimeout(timer);
   if (!result) {
@@ -575,7 +600,7 @@ async function conversion(api, project, pieces, force) {
     return background(await runningJob(api, project));
   }
   if (result.code !== 0) {
-    fail((result.stderr && result.stderr.trim()) || (result.stdout && result.stdout.trim()) || `Échec de la conversion (code ${result.code}).`);
+    fail(await conversionFailure(result.stdout?.trim() || result.stderr, project));
   }
   return result.stdout;
 }

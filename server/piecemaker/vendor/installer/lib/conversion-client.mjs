@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 
 import { GIT_REPO_ROOT } from './platform.mjs';
 
@@ -267,9 +267,9 @@ export async function panelCloseCompleted({ project, id }) {
   return response.completed === true;
 }
 
-export function readLocalScanJob({ folder, id }) {
+export function readLocalScanJob({ folder, id }, timeout) {
   const query = new URLSearchParams({ folder, ...(id ? { id } : {}) });
-  return requestJson({ method: 'GET', path: `${LOCAL_BASE}/scan/job?${query}` });
+  return requestJson({ method: 'GET', path: `${LOCAL_BASE}/scan/job?${query}`, timeout });
 }
 
 export async function readLocalPieces({ folder }) {
@@ -278,9 +278,43 @@ export async function readLocalPieces({ folder }) {
   return requestJson({ method: 'GET', path: `${LOCAL_BASE}/pieces?${query}` });
 }
 
-export async function readConversionJob({ folder }) {
+export function conversionCause(message) {
+  const cause = String(message || '').trim().split(/\r?\n| · /).at(-1).trim()
+    .replace(/^.*?\.py a échoué \([^)]+\)\s*:?\s*/, '')
+    .replace(/^\w*(?:Error|Exception):\s*/, '');
+  if (/^(?:Traceback|File .*?, line \d+|raise\b|at )/.test(cause)) return '';
+  if (cause.startsWith('Scanner GLiNER indisponible')) return 'The GLiNER name detector is not available after two attempts.';
+  return cause.replace(/["'](?:[A-Za-z]:)?[\\/][^"'\n]*["']|(?:^|(?<=[\s(=:]))(?:[A-Za-z]:)?[\\/]\S+/g, '')
+    .replace(/\b[\w.-]+\.py\b/g, '').replace(/\s+([.,])/g, '$1').replace(/[:\s]+$/, '').trim();
+}
+
+export function publicConversionResult(job) {
+  const result = job?.result || {};
+  return {
+    id: job?.id || null,
+    state: job?.state || 'error',
+    phase: job?.phase || null,
+    processed: Number(job?.processed) || 0,
+    total: Number(job?.total) || 0,
+    result: {
+      documents: Number(result.documents) || 0,
+      failedDocuments: (result.failedDocuments || []).map(({ file, reason }) => {
+        const cause = conversionCause(reason);
+        return { file: isAbsolute(file) ? basename(file) : file, ...(cause ? { reason: cause } : {}) };
+      }),
+      converted: result.converted,
+      alreadyReady: result.alreadyReady,
+      markdownFolder: result.markdownFolder,
+      ...(result.markdownFiles ? { markdownFiles: result.markdownFiles } : {}),
+      ...(Number.isFinite(result.edges) ? { edges: result.edges } : {}),
+    },
+  };
+}
+
+export async function readConversionJob({ folder, id }) {
   await adoptRunningServerPort();
-  return readLocalScanJob({ folder });
+  const { job } = await readLocalScanJob({ folder, id }, 5_000);
+  return { job: job?.state === 'done' ? publicConversionResult(job) : job };
 }
 
 export async function notifyCatalaUpdated({ cwd }) {

@@ -89,6 +89,11 @@ describe('registre MCP canonique', () => {
     expect(() => createCatalogue([incomplete])).toThrow(/non classifiée/);
   });
 
+  it('describes conversion time, files and results', () => {
+    const result = describeOperations('dossier', { operations: ['features.case.convert_documents'] });
+    expect(result.ok && result.operations[0]?.disponible && result.operations[0].description).toMatch(/Markdown.*Fichiers convertis PieceMaker.*failedDocuments.*45 seconds.*without documents/);
+  });
+
   it('classe les écritures, les commandes SQL, les scripts et les lots composites comme actions', () => {
     for (const id of [
       'features.FeatureData.set',

@@ -29,6 +29,27 @@ def nouvelle_personne(nom, reserves):
 
 
 class CodesGlobauxTest(unittest.TestCase):
+    def test_second_scan_keeps_visible_date_and_variants_out_of_mapping(self):
+        date = {"original": "10 janvier 2026", "variants": ["10/01/2026"]}
+        seed = {"extracted_data": {"autres": {"DATE_01": date}}}
+        scan = {"mapping": {"10 JANVIER 2026": "DATE_01", "10/01/2026": "DATE_01"}}
+        result = pipeline.merge_with_existing_mapping(scan, seed)
+        self.assertEqual(result["extracted_data"]["autres"], {"DATE_01": date})
+        self.assertEqual(result["mapping"], {})
+
+    def test_new_date_gets_a_free_code(self):
+        seed = {"extracted_data": {"autres": {"DATE_01": {"original": "10 janvier 2026"}}}}
+        scan = {"mapping": {"11 janvier 2026": "DATE_01"}}
+        result = pipeline.merge_with_existing_mapping(scan, seed)
+        self.assertEqual(result["extracted_data"]["autres"]["DATE_02"]["original"], "11 janvier 2026")
+        self.assertEqual(result["extracted_data"]["autres"]["DATE_01"]["original"], "10 janvier 2026")
+
+    def test_masked_date_of_birth_keeps_its_mapping(self):
+        seed = {"mapping": {"10 janvier 2026": "DATE_NAISSANCE_03"}}
+        scan = {"mapping": {"10 janvier 2026": "DATE_NAISSANCE_01"}}
+        result = pipeline.merge_with_existing_mapping(scan, seed)
+        self.assertEqual(result["mapping"], seed["mapping"])
+
     def test_un_code_porte_seulement_par_data_code_reste_reserve(self):
         base = base_avec([("dossier-a", "personne-libre", json.dumps({"code": "PERSONNE_PHYSIQUE_04"}))], [])
         reserves = pipeline.load_reserved_codes(base)

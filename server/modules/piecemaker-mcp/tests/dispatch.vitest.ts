@@ -125,6 +125,15 @@ describe('dispatch des opérations Node', () => {
     try {
       const limit = await session.call('read', 'artifacts.Artifact.list', { limit: 0 });
       expect(limit).toMatchObject({ refused: true, reason: 'invalid_arguments' });
+      expect(await session.call('act', 'features.case.convert_documents', { documents: 'a.pdf' })).toMatchObject({
+        message: 'Invalid arguments. documents: must be an array of strings.',
+      });
+      expect(await session.call('act', 'features.case.add_index_columns', { questions: 'a' })).toMatchObject({
+        message: 'Invalid arguments. questions: must be an array.',
+      });
+      expect(await session.call('act', 'features.case.query_database', { query: null })).toMatchObject({
+        message: 'Invalid arguments. query: must be a string.',
+      });
       expect(await session.call('act', 'features.case.query_database', {})).toMatchObject({
         message: 'Invalid arguments. query: required string.',
       });
@@ -223,8 +232,11 @@ describe('adaptateurs Node', () => {
       const { createNodeAdapter } = await import('../node-adapters.js');
       const adapter = createNodeAdapter('features', { caseRoot: root });
       expect(createServerSpy).not.toHaveBeenCalled();
+      const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+      const call = vi.spyOn(Client.prototype, 'callTool');
       const first = await adapter.callTool('Feature', { action: 'list' });
       expect(createServerSpy).toHaveBeenCalledTimes(1);
+      expect(call.mock.calls[0]?.[2]?.timeout).toBeGreaterThan(60_000);
       expect(first.isError).not.toBe(true);
       expect(firstText(first)).toContain('"name": "case"');
       await adapter.callTool('Feature', { action: 'list' });

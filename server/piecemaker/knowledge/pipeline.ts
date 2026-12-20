@@ -43,6 +43,7 @@ type OriginalsPipeline = {
     input?: string;
     onMapping?: (mapping: unknown) => void;
     onOcrRequired?: (payload: unknown) => void;
+    onConversionReady?: (payload: { file: string; markdown: string; reused: boolean }) => void;
     onConversionFailed?: (payload: unknown) => void;
   }): Promise<unknown>;
 };
@@ -250,7 +251,8 @@ export function createKnowledgePipeline(options: PipelineOptions) {
       const files = await safeFiles(projectPath, requestedFiles);
       if (!files.length) throw new Error('No file to scan.');
       const stateFile = path.join(projectPath, '.piecemaker', 'anonymization-state.json');
-      const outputDirectory = path.join(projectPath, 'Fichiers convertis PieceMaker');
+      const markdownFolder = 'Fichiers convertis PieceMaker';
+      const outputDirectory = path.join(projectPath, markdownFolder);
       fs.mkdirSync(path.dirname(stateFile), { recursive: true });
       fs.mkdirSync(outputDirectory, { recursive: true });
       const seed = mappingSeed(projectId, options.store);
@@ -272,6 +274,9 @@ export function createKnowledgePipeline(options: PipelineOptions) {
       let received: GlinerMappingDocument | null = null;
       let ocrRequired: string[] | null = null;
       const failedDocuments: FailedDocument[] = [];
+      const markdownFiles: { file: string; markdown: string }[] = [];
+      let converted = 0;
+      let alreadyReady = 0;
       try {
         await withPythonPath(pythonExecutable(options.pythonPath), () => runManagedPythonJob({
           action: 'anonymize',
@@ -282,6 +287,13 @@ export function createKnowledgePipeline(options: PipelineOptions) {
           input: JSON.stringify(seed),
           onMapping: (value) => { received = value as GlinerMappingDocument; },
           onOcrRequired: (value) => { ocrRequired = ocrRequiredFiles(value); },
+          onConversionReady: ({ file, markdown, reused }) => {
+            if (reused) alreadyReady++;
+            else converted++;
+            if (explicitFiles && markdownFiles.length < 20) {
+              markdownFiles.push({ file, markdown: `${markdownFolder}/${markdown}` });
+            }
+          },
           onConversionFailed: (value) => {
             const failure = conversionFailure(value);
             if (failure) failedDocuments.push(failure);
@@ -302,7 +314,10 @@ export function createKnowledgePipeline(options: PipelineOptions) {
       const documents = documentsFromIndex(projectPath, files, readDocumentIndex(projectPath));
       const scanResult = { projectId, mapping, documents };
       const result = persistScanResult(scanResult, options.store, (document) => convertedMarkdown(projectPath, document));
-      return { ...result, documents: documents.length, failedDocuments };
+      return {
+        ...result, documents: documents.length, converted, alreadyReady, markdownFolder, failedDocuments,
+        ...(explicitFiles ? { markdownFiles } : {}),
+      };
     },
 
     /** Pièces originales du dossier, avec leur statut et leur Markdown converti. */

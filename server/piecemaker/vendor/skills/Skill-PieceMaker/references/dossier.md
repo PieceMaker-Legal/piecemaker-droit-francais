@@ -12,11 +12,13 @@ pm dossier case-index colonnes --questions JSON
 
 ## conversion
 
-Convertit en Markdown **et** pseudonymise (GLiNER). Sans pièce : toutes les pièces pas encore prêtes. `--force` reconvertit les pièces déjà prêtes.
+Convert and pseudonymize files as Markdown in Fichiers convertis PieceMaker. Omit documents for pending files. Return converted, alreadyReady, failedDocuments and up to 20 requested paths. After 45 seconds, check background progress without documents.
 
-La commande attend au plus 90 s, qu’elle lance la conversion ou qu’une conversion tourne déjà. Au-delà, elle renvoie l’avancée et le travail continue en arrière-plan dans PieceMaker. Ne la relancez pas en boucle : traitez d’abord le programme Catala et le suivi, qui ne lisent pas les pièces. L’index et ses liens attendent la fin du scan. Revenez ensuite à `pm dossier conversion`.
+Use `--force` to convert ready documents again.
 
-Sans MinerU, le Markdown d’un scan est vide ou presque : signalez-le, n’en concluez pas que la pièce est vide.
+Do not poll in a loop. Work on Catala and case tracking first. Wait for the scan to finish before you update the index.
+
+Without MinerU, a scan can produce little or no Markdown. Report this. Do not assume the document is empty.
 
 ## Vérifier le mapping
 

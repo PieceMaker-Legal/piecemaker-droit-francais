@@ -6,6 +6,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { publicConversionResult } from '../../../installer/lib/conversion-client.mjs';
 import * as volets from '../../../mcp/piecemaker/volets.mjs';
 import { CASSATION_MATIERES, COLUMN_FORMATS, PREMIERE_INSTANCE_TYPES, RESEARCH_SOURCES } from '../../../mcp/piecemaker/volets.mjs';
 import { etatDossier, findVendor, parseArgv, run, sessionDossier } from './pm.mjs';
@@ -376,19 +377,106 @@ test('dossier conversion lance le CLI, ou renvoie l’avancée d’un travail en
   assert.equal(calls.length, 1);
 });
 
-const ARRIERE_PLAN = 'Le travail continue en arrière-plan dans PieceMaker. Ne relancez pas cette commande en boucle.\n'
-  + 'Traitez maintenant les points qui ne lisent pas les pièces : programme Catala et suivi.\n'
-  + 'L’index et ses liens attendent la fin du scan : il écrit les fiches OKF et pseudonymise les pièces.\n'
-  + 'Revenez à la fin avec pm dossier conversion.';
+const conversionCommand = ['dossier', 'conversion', '--dossier', '/tmp/affaire'];
+const activeJob = { id: 'job-1', state: 'running', phase: 'scan', processed: 8, total: 216 };
 
-test('dossier conversion attend un travail déjà en cours sans relancer le CLI', async () => {
+function mockConversionClock(t) {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    queueMicrotask(() => {
+      now += delay;
+      callback(...args);
+    });
+  });
+}
+
+test('conversion reads the completed job by id', async (t) => {
+  mockConversionClock(t);
+  const done = { ...activeJob, state: 'done', result: { documents: 216, nodes: 320 } };
   let reads = 0;
-  const job = { state: 'running', phase: 'scan', percent: 27.25, processed: 8, total: 216 };
-  const execFn = async () => { throw new Error('inattendu'); };
-  const running = { conversionWaitMs: 30, conversionPollMs: 5, execFn, conversionJob: async () => ({ job }) };
-  assert.equal(await run(['dossier', 'conversion', '--dossier', '/tmp/affaire'], { deps: running }), `Conversion en cours : phase scan, 8/216 (avancement global 27 %).\n${ARRIERE_PLAN}`);
-  const ending = { ...running, conversionWaitMs: 1000, conversionJob: async () => ({ job: reads++ < 2 ? job : { ...job, state: 'done' } }) };
-  assert.equal(await run(['dossier', 'conversion', '--dossier', '/tmp/affaire'], { deps: ending }), 'Conversion terminée. Lancez pm check.');
+  const deps = {
+    conversionJob: async ({ id }) => ({ job: reads++ === 0 ? activeJob : id === activeJob.id ? done : null }),
+  };
+  assert.deepEqual(JSON.parse(await run(conversionCommand, { deps })), done);
+});
+
+test('conversion reports an ignored selection and the next command', async (t) => {
+  mockConversionClock(t);
+  const deps = { conversionJob: async () => ({ job: activeJob }) };
+  const text = await run([...conversionCommand, 'exemple.pdf'], { deps });
+  assert.match(text, /ignored your selection/);
+  assert.match(text, /continues in background.*scan, 8\/216.*pm dossier conversion/);
+});
+
+test('conversion exposes counts and Markdown paths without node counts', () => {
+  const markdownFolder = 'Fichiers convertis PieceMaker';
+  const markdownFiles = [{ file: 'exemple.pdf', markdown: `${markdownFolder}/exemple.md` }];
+  const summary = { documents: 1, converted: 1, alreadyReady: 0, markdownFolder, markdownFiles, failedDocuments: [] };
+  assert.deepEqual(publicConversionResult({ result: { ...summary, nodes: 42 } }).result, summary);
+});
+
+test('conversion lists failed documents without internal diagnostics', () => {
+  const failedDocuments = [
+    { file: 'exemple.pdf', reason: 'OCR failed: "/private/test folder/ocr.py"' },
+    { file: 'scan.pdf' },
+  ];
+  const output = publicConversionResult({ result: { documents: 0, failedDocuments } });
+  assert.deepEqual(output.result.failedDocuments, [{ file: 'exemple.pdf', reason: 'OCR failed' }, { file: 'scan.pdf' }]);
+});
+
+test('a missing document stops the entire conversion request', async () => {
+  const deps = {
+    conversionJob: async () => ({ job: null }),
+    execFn: async () => ({ code: 1, stdout: '  ✗ Aucune pièce ne correspond à « absent.pdf » dans ce dossier.' }),
+  };
+  await assert.rejects(run([...conversionCommand, 'exemple.pdf', 'absent.pdf'], { deps }), {
+    message: 'No document matches "absent.pdf" in this case. Nothing was converted. Check the file name.',
+  });
+});
+
+test('conversion retains actionable CLI errors from either stream', async () => {
+  for (const [result, expected] of [
+    [{ stderr: 'Le serveur applicatif doit être démarré par la commande « piecemaker » avant la conversion.' }, /Start PieceMaker/],
+    [{ stdout: "  ✗ Le serveur applicatif n'a pas démarré.\nLog /private/example.log" }, /Start PieceMaker/],
+    [{ stdout: 'Lancez la commande depuis un dossier juridique enregistré ou passez --case <chemin>.' }, /not a registered case/],
+  ]) {
+    const deps = { conversionJob: async () => ({ job: null }), execFn: async () => ({ code: 1, ...result }) };
+    await assert.rejects(run(conversionCommand, { deps }), expected);
+  }
+});
+
+test('conversion retains the final cause of a pipeline failure and the next action', async (t) => {
+  const error = 'convert_and_scan_pipeline.py a échoué (code 1) : File "/private/test.py", line 5 · raise RuntimeError( · RuntimeError: Scanner GLiNER indisponible après deux tentatives';
+  const expected = 'The GLiNER name detector is not available after two attempts. Run pm check before you retry.';
+  const deps = { conversionJob: async () => ({ job: null }), execFn: async () => ({ code: 1, stdout: error }) };
+  await assert.rejects(run(conversionCommand, { deps }), { message: expected });
+  mockConversionClock(t);
+  const running = {
+    conversionJob: async ({ id }) => ({ job: id ? { state: 'error', error: error.replaceAll(' · ', '\n') } : activeJob }),
+  };
+  assert.equal(await run(conversionCommand, { deps: running }), expected);
+});
+
+test('conversion retries a failed read and distinguishes unavailable status from a missing job', async (t) => {
+  mockConversionClock(t);
+  let reads = 0;
+  const done = { ...activeJob, state: 'done' };
+  const deps = {
+    conversionJob: async ({ id }) => {
+      if (!id) return { job: activeJob };
+      if (++reads === 1) throw new Error('Busy');
+      return { job: done };
+    },
+  };
+  assert.deepEqual(JSON.parse(await run(conversionCommand, { deps })), done);
+  deps.conversionJob = async ({ id }) => {
+    if (id) throw new Error('Busy');
+    return { job: activeJob };
+  };
+  assert.match(await run(conversionCommand, { deps }), /status is not available.*job can continue/);
+  deps.conversionJob = async ({ id }) => ({ job: id ? null : activeJob });
+  assert.match(await run(conversionCommand, { deps }), /job does not exist/);
 });
 
 test('pm sous Codex n’affiche pas l’avertissement NO_COLOR et FORCE_COLOR', () => {
@@ -397,11 +485,11 @@ test('pm sous Codex n’affiche pas l’avertissement NO_COLOR et FORCE_COLOR', 
   assert.doesNotMatch(result.stderr, /NO_COLOR/);
 });
 
-test('dossier conversion rend la main après le délai d’attente', async () => {
+test('dossier conversion rend la main après le délai d’attente', async (t) => {
+  mockConversionClock(t);
   let aborted = false;
   let job = null;
   const deps = {
-    conversionWaitMs: 20,
     conversionJob: async () => ({ job }),
     execFn: (args, cwd, signal) => new Promise((resolve) => {
       job = { state: 'running', phase: 'anonymize', percent: 70, processed: 7, total: 10 };
@@ -410,7 +498,7 @@ test('dossier conversion rend la main après le délai d’attente', async () =>
   };
   const text = await run(['dossier', 'conversion', '--dossier', '/tmp/affaire'], { deps });
   assert.equal(aborted, true);
-  assert.equal(text, `Conversion en cours : phase anonymize, 7/10 (avancement global 70 %).\n${ARRIERE_PLAN}`);
+  assert.match(text, /continues in background.*anonymize, 7\/10.*pm dossier conversion/);
 });
 
 test('SKILL.md documente toute la surface d’interface', () => {

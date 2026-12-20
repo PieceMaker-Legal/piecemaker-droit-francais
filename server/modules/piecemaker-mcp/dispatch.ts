@@ -61,6 +61,17 @@ function refusal(reason: DispatchRefusalReason, message: string): DispatchOutcom
   return { refused: true, reason, message };
 }
 
+const argumentError: z.core.$ZodErrorMap = issue => {
+  if (issue.code !== 'invalid_type') return;
+  if (issue.input === undefined) return `required ${issue.expected}`;
+  if (issue.inst instanceof z.ZodArray) {
+    const item = issue.inst.element._zod.def.type;
+    const type = item === 'record' ? 'object' : item;
+    return ['string', 'number', 'boolean', 'object', 'array'].includes(type) ? `must be an array of ${type}s` : 'must be an array';
+  }
+  return `must be ${/^[aeiou]/.test(issue.expected) ? 'an' : 'a'} ${issue.expected}`;
+};
+
 function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutcome {
   const details = error.issues.map(issue => {
     const path = (issue.path[0] === 'args' ? issue.path.slice(1) : issue.path).join('.');
@@ -69,8 +80,7 @@ function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutc
       const parameters = Object.keys(operationInputSchema(operation).properties ?? {});
       return `Unknown parameter: ${keys.join(', ')}.` + (path ? '' : ` Parameters: ${parameters.join(', ') || 'none'}.`);
     }
-    const message = issue.code === 'invalid_type' ? `required ${issue.expected}` : issue.message;
-    return `${path ? path + ': ' : ''}${message}.`;
+    return `${path ? path + ': ' : ''}${issue.message}.`;
   });
   return refusal('invalid_arguments', `Invalid arguments. ${details.join(' ')}`);
 }
@@ -146,7 +156,7 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
           return refusal('fixed_parameter', `${operationId} sets action. Omit this parameter.`);
         }
         const contract = operation.contract as CompositeToolContract;
-        const parsed = z.strictObject(contract.inputSchema).safeParse(runInput(operation, args));
+        const parsed = z.strictObject(contract.inputSchema).safeParse(runInput(operation, args), { error: argumentError });
         if (!parsed.success) return invalidArguments(parsed.error, operation);
         const identity = identityOfOperation(operation, args, identityContextOf(options));
         try {
@@ -157,7 +167,7 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
         }
       }
       const contract = operation.contract as RelayToolContract;
-      const parsed = z.strictObject({ session_key: z.string().min(1), ...contract[1] }).safeParse(args);
+      const parsed = z.strictObject({ session_key: z.string().min(1), ...contract[1] }).safeParse(args, { error: argumentError });
       if (!parsed.success) return invalidArguments(parsed.error, operation);
       const identity = identityOfOperation(operation, args, identityContextOf(options));
       try {
