@@ -157,6 +157,10 @@ const noteFields = {
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'build_index': return {
+      ai: z.enum(['claude', 'codex', 'mistral']).optional().describe('If you omit ai, the tool keeps the AI of the index. A change to codex requires ai_model.'),
+      ai_model: z.string().trim().min(1).optional().describe('Model name. If you omit ai, this model applies to the current provider.'),
+    };
     case 'file_document': return {
       document: z.string().min(1).describe('Path relative to the case folder. Include the file extension.'),
       folder: z.string().min(1).describe('Use the exact spelling of a plan folder from read_folder_tree. You can add a subfolder with "/". The tool creates the subfolder if it does not exist.'),

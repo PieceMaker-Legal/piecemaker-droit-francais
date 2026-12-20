@@ -51,6 +51,17 @@ export function assertProvider(value: unknown): Provider {
   return value;
 }
 
+export async function launchEnvironment(proxyOrigin: unknown, language?: unknown): Promise<NodeJS.ProcessEnv> {
+  try {
+    const origin = assertProxyOrigin(proxyOrigin);
+    await probeProxy(origin);
+    return sessionEnvironment(origin);
+  } catch (error) {
+    if (language === 'en' && error instanceof UserError) throw new UserError('The anonymization proxy is unavailable. The lawyer must turn on anonymization or restart PieceMaker.');
+    throw error;
+  }
+}
+
 export function assertProxyOrigin(value: unknown): string {
   let url: URL;
   try {

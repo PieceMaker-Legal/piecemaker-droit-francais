@@ -199,7 +199,7 @@
             "index",
             "lancer"
           ],
-          "role": "Build the document index, or add the missing documents.",
+          "role": "Build the case index or complete it with new documents and rows without answers. Get the lawyer's approval first because sending each document to the AI uses tokens. The analysis runs in the background, and read_index shows progress.",
           "parametres": {
             "ai": "--ia",
             "ai_model": "--modele-ia"

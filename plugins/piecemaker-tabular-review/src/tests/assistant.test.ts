@@ -90,3 +90,150 @@ describe('outil tabular_review', () => {
     await expect(assistant({ action: 'preparer', project, nom: 'X', documents: ['Absent/'] }, run)).rejects.toThrow('Aucun document Markdown pour « Absent/ »');
   });
 });
+
+const { REVIEW_FOLDER } = await import('../shared.js');
+const { appendRows, readReview, restoreMissingCopies } = await import('../server/reviews.js');
+const { launchEnvironment } = await import('../server/sessions.js');
+const relaunch = { action: 'relancer', project, fichier: 'index.json', hostOrigin: 'http://127.0.0.1:3003' };
+
+function storedIndex() {
+  const sources = ['Pièces/courrier.md', 'Pièces/Contrats/bail.md', 'absent.md'];
+  const review = {
+    title: 'Case index', templateName: 'Case index', category: 'documents', provider: 'claude', model: 'haiku',
+    columns: [{ index: 0 }],
+    rows: sources.map((source) => ({ id: source, documents: [{ source }], status: 'cancelled' })),
+    cells: { 'Pièces/Contrats/bail.md': { 0: { summary: 'Bail' } } },
+  };
+  const save = () => fs.writeFileSync(path.join(project, REVIEW_FOLDER, relaunch.fichier), JSON.stringify(review));
+  fs.mkdirSync(path.join(project, REVIEW_FOLDER), { recursive: true });
+  save();
+  return { review, save };
+}
+
+describe('build_index', () => {
+  it('reports the first launch and the next step', async () => {
+    const run = launchers();
+    const draft = await assistant({ action: 'index', project }, run) as { projet: string };
+    expect(await assistant({ action: 'lancer', project, projet: draft.projet, ia: 'claude' }, run)).toMatchObject({
+      statut: 'running', ia: 'claude', modele_ia: 'sonnet', ajoutes: 3, relancees: 0, sans_reponse: 3, message: expect.stringContaining('read_index'),
+    });
+  });
+
+  it('queues new and unfinished documents once and skips missing or answered documents', async () => {
+    storedIndex();
+    const run = launchers();
+    expect(await assistant(relaunch, run)).toMatchObject({ ajoutes: 1, relancees: 1, ignorees: 1, sans_reponse: 3, statut: 'running' });
+    expect(run.appendDocuments).toHaveBeenCalledTimes(1);
+    expect(run.appendDocuments).toHaveBeenCalledWith(expect.objectContaining({
+      hostOrigin: relaunch.hostOrigin, rows: [{ label: 'avenant', documents: ['Pièces/Contrats/avenant.md'] }],
+      resume: ['Pièces/courrier.md'],
+    }));
+  });
+
+  it('matches an NFC index path to an NFD file for resume and append', async () => {
+    const { review, save } = storedIndex();
+    const source = 'Résumé.md';
+    const disk = source.normalize('NFD');
+    fs.writeFileSync(path.join(project, disk), 'Exemple');
+    try {
+      review.rows[2].documents[0].source = source;
+      save();
+      const run = launchers();
+      const result = await assistant(relaunch, run);
+      expect(result).toMatchObject({ ajoutes: 1, relancees: 2 });
+      expect(result).not.toHaveProperty('ignorees');
+      expect(await appendRows(project, relaunch.fichier, [{ label: 'Résumé', documents: [disk] }])).toEqual([]);
+      expect((await readReview(project, relaunch.fichier)).rows[2].documents[0].source).toBe(source);
+    } finally {
+      fs.unlinkSync(path.join(project, disk));
+    }
+  });
+
+  it('restores a missing copy from the NFD source and keeps the NFC source path', async () => {
+    storedIndex();
+    const source = 'Échéance.md';
+    const disk = path.join(project, source.normalize('NFD'));
+    fs.writeFileSync(disk, 'Exemple');
+    try {
+      const { rows } = await readReview(project, relaunch.fichier);
+      const document = { source, copy: 'docs/absent.md', chars: 0 };
+      rows[0].documents = [document];
+      restoreMissingCopies(project, [rows[0]]);
+      expect(document).toMatchObject({ source, chars: 7 });
+      const copy = path.join(project, REVIEW_FOLDER, document.copy);
+      expect(fs.readFileSync(copy, 'utf8')).toBe('Exemple');
+      fs.writeFileSync(disk, 'Autre texte');
+      restoreMissingCopies(project, [rows[0]]);
+      expect(fs.readFileSync(path.join(project, REVIEW_FOLDER, document.copy), 'utf8')).toBe('Exemple');
+    } finally {
+      fs.unlinkSync(disk);
+    }
+  });
+
+  it('resumes interrupted rows even when there are no new documents', async () => {
+    const { review, save } = storedIndex();
+    review.rows[0].status = 'running';
+    review.rows[1].documents.push({ source: 'Pièces/Contrats/avenant.md' });
+    save();
+    const run = launchers();
+    expect(await assistant(relaunch, run)).toMatchObject({ ajoutes: 0, relancees: 1, statut: 'running' });
+    expect(run.appendDocuments).toHaveBeenCalledWith(expect.objectContaining({ rows: [], resume: ['Pièces/courrier.md'] }));
+  });
+
+  it('rejects unknown providers and requires a model for codex', async () => {
+    storedIndex();
+    const run = launchers();
+    await expect(assistant({ ...relaunch, ia: 'gemini' }, run)).rejects.toThrow('claude, codex or mistral');
+    await expect(assistant({ ...relaunch, ia: 'codex' }, run)).rejects.toThrow('ai_model');
+    expect(run.appendDocuments).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ ia: 'claude' }, 'claude', 'haiku'],
+    [{ modele_ia: 'opus' }, 'claude', 'opus'],
+    [{ ia: 'codex', modele_ia: 'example' }, 'codex', 'example'],
+  ] as const)('uses the requested model for %j', async (input, provider, model) => {
+    storedIndex();
+    const run = launchers();
+    expect(await assistant({ ...relaunch, ...input }, run)).toMatchObject({ ia: provider, modele_ia: model });
+    expect(run.appendDocuments).toHaveBeenCalledWith(expect.objectContaining({ provider, model }));
+  });
+
+  it('keeps the stored codex model when ai is codex', async () => {
+    const { review, save } = storedIndex();
+    review.provider = 'codex';
+    review.model = 'example';
+    save();
+    const run = launchers();
+    expect(await assistant({ ...relaunch, ia: 'codex' }, run)).toMatchObject({ ia: 'codex', modele_ia: 'example' });
+    expect(run.appendDocuments).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', model: 'example' }));
+  });
+
+  it('leaves a running analysis alone', async () => {
+    storedIndex();
+    const run = { ...launchers(), isRunning: () => true };
+    expect(await assistant({ ...relaunch, ia: 'mistral' }, run)).toMatchObject({
+      ia: 'claude', modele_ia: 'haiku', ajoutes: 0, relancees: 0, message: expect.stringMatching(/already running.*AI did not change.*read_index/),
+    });
+    expect(run.appendDocuments).not.toHaveBeenCalled();
+  });
+
+  it('explains why no rows can start', async () => {
+    const { review, save } = storedIndex();
+    const run = launchers();
+    review.rows[1].documents.push({ source: 'Pièces/Contrats/avenant.md' });
+    review.rows[1].documents.push({ source: 'Pièces/courrier.md' });
+    review.rows.shift();
+    save();
+    expect(await assistant(relaunch, run)).toMatchObject({ ignorees: 1, message: expect.stringMatching(/missing source.*1 row has no source document in the case; it was not analyzed.*Add or convert these documents, then call build_index again/) });
+    review.rows.pop();
+    save();
+    expect(await assistant(relaunch, run)).toMatchObject({ message: expect.stringMatching(/complete.*read_index/) });
+    expect(run.appendDocuments).not.toHaveBeenCalled();
+  });
+
+  it('blocks launches without the proxy in both languages', async () => {
+    await expect(launchEnvironment(null, 'en')).rejects.toThrow(/lawyer must turn on anonymization or restart PieceMaker/);
+    await expect(launchEnvironment(null)).rejects.toThrow('Proxy d’anonymisation indisponible');
+  });
+});

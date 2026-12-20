@@ -35,9 +35,10 @@ export async function tabularIndex(tabularFn, { action, project, ...input }) {
   if (action === 'arborescence') return tabularFn({ ...input, action, project });
   const found = await tabularFn({ action: 'index', project });
   if (action === 'ouvrir') return found;
+  if (action === 'lancer') input.language = 'en';
   if (action === 'lancer' && found.fichier) return tabularFn({ ...input, action: 'relancer', project, fichier: found.fichier });
   if (action === 'lancer') {
-    if (input.ia || input.modele_ia) await tabularFn({ ia: input.ia, modele_ia: input.modele_ia, action: 'preparer', project, projet: found.projet });
+    if (input.ia || input.modele_ia) await tabularFn({ ia: input.ia, modele_ia: input.modele_ia, language: 'en', action: 'preparer', project, projet: found.projet });
     return tabularFn({ ...input, action, project, projet: found.projet });
   }
   if (action === 'preparer') {

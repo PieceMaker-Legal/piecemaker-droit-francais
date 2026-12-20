@@ -16,7 +16,7 @@ import { appendRows, checkCell, createReview, deleteReview, editCell, listReview
 import { assertHostOrigin } from './classify.js';
 import { cancelJob, isRunning, pendingTasks, queueTasks, stopAllJobs } from './runner.js';
 import type { RowTask } from './runner.js';
-import { assertModel, assertProvider, assertProxyOrigin, probeProxy, sessionEnvironment } from './sessions.js';
+import { assertModel, assertProvider, launchEnvironment } from './sessions.js';
 import { deleteTemplate, findTemplate, normalizeTemplate, readTemplates, upsertTemplate } from './templates.js';
 
 const MAX_BODY = 2 * 1024 * 1024;
@@ -38,18 +38,12 @@ function concurrency(value: unknown): number {
   return Number.isInteger(parsed) ? Math.min(MAX_CONCURRENCY, Math.max(1, parsed)) : 3;
 }
 
-async function launchEnvironment(proxyOrigin: unknown): Promise<NodeJS.ProcessEnv> {
-  const origin = assertProxyOrigin(proxyOrigin);
-  await probeProxy(origin);
-  return sessionEnvironment(origin);
-}
-
 async function createAndLaunch(body: Body) {
   const request = body as unknown as CreateReviewRequest;
   const project = assertProject(request.project);
   const template = Array.isArray(request.columns) ? normalizeTemplate({ name: request.templateName || 'Questions personnalisées', columns: request.columns }) : findTemplate(request.templateId);
   const settings = { provider: assertProvider(request.provider), model: assertModel(request.model), concurrency: concurrency(request.concurrency) };
-  const environment = await launchEnvironment(request.proxyOrigin);
+  const environment = await launchEnvironment(request.proxyOrigin, body.language);
   const hostOrigin = assertHostOrigin(body.hostOrigin);
   const { file, review, created } = await createReview(project, template, request.title, request.rows, settings);
   if (!created) return reviewDetail(project, file, isRunning(project, file));
@@ -140,15 +134,17 @@ function startUpdate(body: Body) {
   return startResearchUpdate(project, file, update.since);
 }
 
-async function appendPieces(body: Body) {
+async function appendPieces(body: Body, resume?: string[]) {
   const project = assertProject(body.project);
   const file = String(body.file ?? '');
   assertReviewFile(project, file);
   const review = await readReview(project, file);
-  const environment = await launchEnvironment(body.proxyOrigin);
+  const environment = await launchEnvironment(body.proxyOrigin, body.language);
   const hostOrigin = assertHostOrigin(body.hostOrigin);
+  if (resume) await adoptModel(project, file, body);
   const rows = await appendRows(project, file, body.rows as RowRequest[]);
-  if (rows.length) await queueTasks(project, file, rows.map((rowId) => ({ rowId })), review.concurrency || 3, environment, hostOrigin);
+  const tasks = resume ? [...resume, ...rows] : rows;
+  if (tasks.length) await queueTasks(project, file, tasks.map((rowId) => ({ rowId })), review.concurrency || 3, environment, hostOrigin);
   return reviewDetail(project, file, isRunning(project, file));
 }
 
@@ -181,7 +177,7 @@ function classificationState(project: string) {
 async function route(method: string, url: URL, body: Body): Promise<unknown> {
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   if (pathname.startsWith('/research')) return researchRoute(method, pathname, url, body);
-  if (method === 'POST' && pathname === '/assistant') return assistant(body, { isRunning, launchAnalysis: createAndLaunch, launchResearch, appendDocuments: appendPieces });
+  if (method === 'POST' && pathname === '/assistant') return assistant(body, { isRunning, launchAnalysis: createAndLaunch, launchResearch, appendDocuments: (input) => appendPieces(input, input.resume) });
   if (method === 'GET' && pathname === '/classification') return classificationState(assertProject(url.searchParams.get('project')));
   if (method === 'DELETE' && pathname === '/classification/proposition') {
     const project = assertProject(url.searchParams.get('project'));

@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
 import type { ClassificationFolder, Draft, Provider, Review, ReviewDetail, ReviewSummary, RowRequest, Template, TemplateColumn } from '../shared.js';
-import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
+import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, emptyColumns, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
 import { addClassification, proposeClassification, readClassification, readClassificationProposal } from './classification.js';
 import { listMarkdownDocuments } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
@@ -17,7 +17,7 @@ export type AssistantLaunchers = {
   isRunning(project: string, file: string): boolean;
   launchAnalysis(body: Input): Promise<ReviewDetail>;
   launchResearch(body: Input): Promise<ReviewDetail>;
-  appendDocuments(body: Input): Promise<ReviewDetail>;
+  appendDocuments(body: Input & { resume: string[] }): Promise<ReviewDetail>;
 };
 
 const RESEARCH_POLL_MS = 1000;
@@ -64,6 +64,16 @@ function documentRows(project: string, value: unknown): RowRequest[] {
 function resolved(draft: Draft): { provider: Provider; model: string } {
   const provider = draft.provider ?? DEFAULT_PROVIDER;
   return { provider, model: draft.model || (isCaseIndex(draft) ? INDEX_MODEL : DEFAULT_MODEL)[provider] };
+}
+
+function indexSettings(input: Input, current: { provider?: Provider; model?: string }, running = false) {
+  const currentProvider = current.provider ?? DEFAULT_PROVIDER;
+  const provider = input.ia === undefined ? currentProvider : input.ia;
+  if (provider !== 'claude' && provider !== 'codex' && provider !== 'mistral') throw new UserError('Set ai to claude, codex or mistral.');
+  if (running) return { provider: current.provider, model: current.model };
+  const model = text(input.modele_ia) || (provider === currentProvider && current.model) || INDEX_MODEL[provider];
+  if (!model) throw new UserError(`Set ai_model. ${provider} has no default index model.`);
+  return { provider, model };
 }
 
 function missing(draft: Draft): string[] {
@@ -128,8 +138,10 @@ async function prepare(project: string, input: Input, launchers: AssistantLaunch
     rows: !mode && input.documents !== undefined ? documentRows(project, input.documents) : mode ? [] : previous?.rows ?? [],
     mode,
     research: mode ? { ...(previous?.research ?? {}), ...((input.recherche ?? {}) as Input) } : undefined,
-    provider: input.ia ?? previous?.provider,
-    model: input.modele_ia ?? previous?.model,
+    ...(indexed && input.language === 'en' ? indexSettings(input, previous) : {
+      provider: input.ia ?? previous?.provider,
+      model: input.modele_ia ?? previous?.model,
+    }),
     error: '',
   });
   return draftSummary(draft);
@@ -234,20 +246,42 @@ function classificationTree(project: string, input: Input) {
   return { dossiers, proposition: { dossiers: out(proposal.dossiers), motif: proposal.motif, date: proposal.date }, message: `${saved} ${review}` };
 }
 
-function unindexedDocuments(project: string, review: Review) {
-  const known = new Set(review.rows.flatMap((row) => row.documents.map((document) => document.source)));
-  return listMarkdownDocuments(project).filter((document) => !known.has(document.path));
+function unindexedDocuments(project: string, review: Review, documents = listMarkdownDocuments(project)) {
+  const known = new Set(review.rows.flatMap((row) => row.documents.map((document) => document.source.normalize('NFC'))));
+  return documents.filter((document) => !known.has(document.path.normalize('NFC')));
 }
 
 async function relaunch(project: string, input: Input, launchers: AssistantLaunchers) {
   const file = reviewName(project, input.fichier);
   const review = await readReview(project, file);
   if (reviewCategory(review) !== 'documents') throw new UserError('Seule une analyse de documents se relance ici : le tri et la recherche ont leur propre bouton dans le volet.');
-  const rows = unindexedDocuments(project, review)
+  const running = launchers.isRunning(project, file);
+  const index = isCaseIndex(review);
+  const documents = listMarkdownDocuments(project);
+  const available = new Set(documents.map((document) => document.path.normalize('NFC')));
+  const incomplete = review.rows.filter((row) => emptyColumns(review, row.id).length);
+  const resume = incomplete.filter((row) => row.documents.every((document) => available.has(document.source.normalize('NFC')))).map((row) => row.id);
+  const skipped = incomplete.length - resume.length;
+  const rows = unindexedDocuments(project, review, documents)
     .map((document) => ({ label: path.posix.basename(document.path, '.md'), documents: [document.path] }));
-  if (!rows.length) return { fichier: file, ajoutes: 0 };
-  const detail = await launchers.appendDocuments({ project, file, rows, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin });
-  return { fichier: file, ajoutes: rows.length, statut: detail.status };
+  const start = !running && Boolean(rows.length || resume.length);
+  const settings = index ? indexSettings(input, review, running) : { provider: review.provider, model: review.model };
+  const { provider, model } = start ? settings : review;
+  const detail = start ? await launchers.appendDocuments({ project, file, rows, resume, ...(index ? settings : {}), language: input.language, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin }) : null;
+  const result = { fichier: file, ajoutes: start ? rows.length : 0, statut: detail?.status ?? deriveStatus(review, running) };
+  if (!index) return result;
+  let message = running ? 'Analysis is already running.' : start ? 'Analysis started.' : skipped ? 'Only rows with missing source documents remain.' : 'The index is complete.';
+  if (running && (input.ia !== undefined || input.modele_ia !== undefined)) message += ' The AI did not change.';
+  if (skipped) message += skipped === 1
+    ? ' 1 row has no source document in the case; it was not analyzed.'
+    : ` ${skipped} rows have no source document in the case; they were not analyzed.`;
+  if (skipped) message += ' Add or convert these documents, then call build_index again.';
+  return {
+    ...result, ia: provider, modele_ia: model, relancees: start ? resume.length : 0,
+    sans_reponse: incomplete.length + (start ? rows.length : 0),
+    ...(skipped ? { ignorees: skipped } : {}),
+    message: `${message} Use read_index to check the index.`,
+  };
 }
 
 function saveTemplate(input: Input) {
@@ -289,10 +323,12 @@ function watchResearch(id: string, draft: Draft, launch: (body: Input) => Promis
 
 async function launch(project: string, input: Input, launchers: AssistantLaunchers) {
   const draft = findDraft(project, input.projet);
+  const index = isCaseIndex(draft);
+  if (index) Object.assign(draft, indexSettings(input, draft));
   const absent = missing(draft);
   if (absent.length) throw new UserError(`À compléter avant de lancer : ${absent.join(', ')}.`);
   const { provider, model } = resolved(draft);
-  const settings = { project, title: draft.title, columns: draft.columns, provider, model, concurrency: CONCURRENCY, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin };
+  const settings = { project, title: draft.title, columns: draft.columns, provider, model, concurrency: CONCURRENCY, language: input.language, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin };
   if (draft.mode === 'recherche') {
     const state = startResearch(draft.research);
     watchResearch(state.id, draft, (body) => launchers.launchResearch({ ...settings, ...body }));
@@ -300,6 +336,11 @@ async function launch(project: string, input: Input, launchers: AssistantLaunche
   }
   const detail = await launchers.launchAnalysis({ ...settings, templateName: draft.templateName || 'Questions personnalisées', rows: draft.rows });
   deleteDraft(draft.id);
+  if (index) return {
+    fichier: detail.file, statut: detail.status, ia: provider, modele_ia: model,
+    ajoutes: draft.rows.length, relancees: 0, sans_reponse: draft.rows.length,
+    message: 'Analysis started. Use read_index to check progress.',
+  };
   return { fichier: detail.file, statut: detail.status };
 }
 
