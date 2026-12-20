@@ -101,10 +101,12 @@ function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccS
   const showRelations = side === 'client' || side === 'adversaire';
   const nodesById = new Map(graph.nodes.map((entry) => [entry.id, entry]));
   const relations = showRelations ? graph.links.filter((link) => {
+    if (link.fromNodeId === node.id && link.relation.toLowerCase() === 'dirigeant') return false;
     if (link.fromNodeId !== node.id && link.toNodeId !== node.id) return false;
     const other = nodesById.get(link.fromNodeId === node.id ? link.toNodeId : link.fromNodeId);
     return link.relation !== 'mentions' && (other?.kind === 'person' || other?.kind === 'company');
   }) : [];
+  const history = partyHistoryMarkup(node, graph);
   const kind = profileKind(node);
   const accent = side === 'client' ? 'client' : side === 'adversaire' ? 'adverse' : 'neutral';
   return `
@@ -123,11 +125,13 @@ function nodeCard(node: KnowledgeNode, graph: KnowledgeSnapshot, state?: BodaccS
         ${relations.length ? relations.map((link) => {
           const otherId = link.fromNodeId === node.id ? link.toNodeId : link.fromNodeId;
           const other = nodesById.get(otherId);
-          return `<div class="pmd-related"><div><span>Profil lié</span><strong>${escapeHtml(other?.label || otherId)}</strong><small>${escapeHtml(link.relation)}</small></div><button data-unlink-from="${escapeHtml(link.fromNodeId)}" data-unlink-to="${escapeHtml(link.toNodeId)}" data-unlink-relation="${escapeHtml(link.relation)}" aria-label="Supprimer le lien">×</button></div>`;
+          return `<div class="pmd-related"><div><span>Profil lié</span><strong>${escapeHtml(other?.label || otherId)}</strong><small>${escapeHtml(textValue(link.data.role) || link.relation)}</small></div><button data-unlink-from="${escapeHtml(link.fromNodeId)}" data-unlink-to="${escapeHtml(link.toNodeId)}" data-unlink-relation="${escapeHtml(link.relation)}" aria-label="Supprimer le lien">×</button></div>`;
         }).join('<div class="pmd-related-separator"></div>') : '<div class="pmd-relation-empty">Glissez un profil ici<br>pour établir un lien</div>'}
         ${relations.length ? '<div class="pmd-drop-hint">Glissez un autre profil ici pour ajouter un lien</div>' : ''}
       </div>` : ''}
+      ${profileFields(node, graph, nodesById, history?.registry)}
       ${companyEnrichment(node, graph, state)}
+      ${history ? `<details class="pmd-company-enrichment pmd-party-history"><summary>Historique judiciaire${history.summary}</summary>${history.judicial}</details>` : ''}
     </article>`;
 }
 
@@ -200,6 +204,14 @@ export function generalView(data: ViewData, tiersCollapsed = false, job: ScanJob
   `;
 }
 
+export function validatedCompany(graph: KnowledgeSnapshot, id: string, result: CompanySearchResult): KnowledgeNode {
+  const name = (result.fields.legalName || result.name).trim();
+  const matches = graph.nodes.filter((node) => node.kind === 'company' && node.label === name && companyIdentifiers(node, graph).siren === result.siren);
+  const company = matches.find((node) => node.id === id) || (matches.length === 1 && matches[0]);
+  if (!company) throw new Error('La fiche a changé. Relancez la recherche.');
+  return company;
+}
+
 function companyIdentifiers(node: KnowledgeNode, graph: KnowledgeSnapshot): { siren: string; siret: string } {
   const identifiers = { siren: '', siret: '' };
   for (const link of graph.links.filter((entry) => entry.fromNodeId === node.id || entry.toNodeId === node.id)) {
@@ -233,17 +245,44 @@ function companyEnrichment(node: KnowledgeNode, graph: KnowledgeSnapshot, state?
   return `<div class="pmd-company-enrichment">
     <div class="pmd-company-enrichment-row">
       <p>${escapeHtml(identifierLabel)}</p>
-      ${identified ? '' : `<button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="company-search" data-scan-company="${escapeHtml(node.id)}" data-siren="${escapeHtml(identifiers.siren)}" data-siret="${escapeHtml(identifiers.siret)}" title="Rechercher dans le Registre Public">${companySearchIcon}<span>Identifier</span></button>`}
-      ${hasIdentifier ? `<button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="bodacc-search" data-scan-company="${escapeHtml(node.id)}" data-siren="${escapeHtml(identifiers.siren)}" data-siret="${escapeHtml(identifiers.siret)}" title="Rechercher les annonces BODACC" ${bodaccLoading ? 'disabled' : ''}>${bodaccSearchIcon}<span>${bodaccLoading ? 'Recherche…' : 'Annonces BODACC'}</span></button>` : ''}
+      <button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="company-search" data-scan-company="${escapeHtml(node.id)}" data-siren="${escapeHtml(identifiers.siren)}" data-siret="${escapeHtml(identifiers.siret)}" title="Rechercher dans le Registre Public">${companySearchIcon}<span>${identified ? 'Actualiser' : 'Identifier'}</span></button>
+      ${hasIdentifier ? `<button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-action="bodacc-search" data-scan-company="${escapeHtml(node.id)}" data-siren="${escapeHtml(identifiers.siren)}" data-siret="${escapeHtml(identifiers.siret)}" title="Actualiser le BODACC, Légifrance et Judilibre" ${bodaccLoading ? 'disabled' : ''}>${bodaccSearchIcon}<span>${bodaccLoading ? 'Recherche…' : 'BODACC et décisions'}</span></button>` : ''}
     </div>
     ${state?.status === 'error' ? `<p class="pmd-bodacc-status pmd-bodacc-error">${escapeHtml(state.error || 'Recherche impossible.')}</p>` : ''}
     ${searchOpen ? `<details class="pmd-bodacc-accordion" open><summary>Résultats Registre Public</summary><div class="pmd-bodacc-content">${companySearchStateMarkup(state || { status: 'idle' }, node.id)}</div></details>` : ''}
   </div>`;
 }
 
+function fieldList(fields: (string | undefined)[][]): string {
+  return `<dl class="pmd-company-fields">${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
+}
+
+function profileFields(node: KnowledgeNode, graph: KnowledgeSnapshot, nodes: Map<string, KnowledgeNode>, sources = ''): string {
+  const fields: string[][] = [];
+  if (node.kind === 'company') {
+    const registry = node.data.registrePublic as Record<string, unknown> | undefined;
+    fields.push(['Forme sociale', textValue(node.data.legalForm)], ['Capital social', textValue(node.data.capital) || (registry ? 'Non communiqué' : '')],
+      ['Statut', textValue(registry?.status)], ['Création', textValue(registry?.creationDate)], ['NAF', textValue(registry?.naf)], ['Catégorie', textValue(registry?.category)]);
+  }
+  for (const link of graph.links) {
+    if (link.fromNodeId !== node.id) continue;
+    const target = nodes.get(link.toNodeId);
+    if (!target) continue;
+    const relation = link.relation.toLowerCase();
+    if (relation === 'adresse' && target.kind === 'address') fields.push(['Adresse', target.label]);
+    if (relation === 'tva') fields.push(['TVA', target.label]);
+    if (!designatedCompany(node) && (relation === 'siren' || relation === 'siret')) fields.push([relation.toUpperCase(), target.label]);
+    if (relation === 'dirigeant') {
+      const start = historyDate(link.data.startDate);
+      fields.push([textValue(link.data.role) || 'Dirigeant', start ? `${target.label} · depuis le ${start}` : target.label]);
+    }
+  }
+  return sources || fields.some(([, value]) => value) ? `<div class="pmd-company-enrichment">${fieldList(fields)}${sources}</div>` : '';
+}
+
 export function companySearchResultMarkup(result: CompanySearchResult, companyId: string, index: number): string {
   const fields = [['SIREN', result.fields.siren || result.siren], ['SIRET', result.fields.siret], ['Forme sociale', result.fields.legalForm], ['Capital social', result.fields.capital], ['Siège', result.fields.address], ['Dirigeants', result.fields.directors.map((director) => director.name).join(', ')]];
-  return `<article class="pmd-company-result"><h4>${escapeHtml(result.name)}</h4><p>${escapeHtml(result.summary)}</p><dl>${fields.filter(([, value]) => value).map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>${result.url ? `<a class="pmd-company-result-link" href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer">Voir la fiche Registre Public ↗</a>` : ''}<details><summary>Voir toutes les informations</summary><pre>${escapeHtml(result.details)}</pre></details><button type="button" class="pmd-button pmd-button-primary piecemaker-button piecemaker-button--black piecemaker-button--sm pmd-company-validate" data-action="company-validate" data-scan-company="${escapeHtml(companyId)}" data-company-result="${index}">Valider cette personne morale</button></article>`;
+  return `<article class="pmd-company-result"><h4>${escapeHtml(result.name)}</h4><p>${escapeHtml(result.summary)}</p>${fieldList(fields)}${result.url ? `<a class="pmd-company-result-link" href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer">Voir la fiche Registre Public ↗</a>` : ''}<details><summary>Voir toutes les informations</summary><pre>${escapeHtml(result.details)}</pre></details><button type="button" class="pmd-button pmd-button-primary piecemaker-button piecemaker-button--black piecemaker-button--sm pmd-company-validate" data-action="company-validate" data-scan-company="${escapeHtml(companyId)}" data-company-result="${index}">Valider cette personne morale</button></article>`;
 }
 
 function companySearchStateMarkup(state: BodaccScanState, companyId: string): string {
@@ -254,7 +293,7 @@ function companySearchStateMarkup(state: BodaccScanState, companyId: string): st
 }
 
 export function mappingView(data: ViewData, mappingValidated: string | null = null): string {
-  const entries = data.graph.nodes.filter((node) => node.kind !== 'document');
+  const entries = data.graph.nodes.filter((node) => node.kind !== 'document' && !node.data.historyType);
   const categories = entityKinds.map((kind) => ({ kind, label: labels[kind], entries: entries.filter((node) => node.kind === kind) })).filter((category) => category.entries.length);
   return `<div class="pmd-mapping-dialog"><div class="pmd-mapping-header"><h2 class="piecemaker-display">Mapping de pseudonymisation</h2><button class="pmd-icon-button piecemaker-button piecemaker-button--icon" data-action="institutional-terms" aria-label="Termes institutionnels" title="Termes institutionnels jamais pseudonymisés">${gearIcon}</button><button class="pmd-icon-button piecemaker-button piecemaker-button--icon" data-close>×</button></div><div class="pmd-mapping-body"><p>Le code est ce que voit l’IA. Le nom principal et les autres écritures sont rétablis à l’affichage. Toutes les variantes détectées par GLiNER apparaissent ici.</p>${categories.map((category) => `<section class="pmd-mapping-category"><header><h3>${escapeHtml(category.label)} <span>${category.entries.length}</span></h3><button type="button" class="piecemaker-button piecemaker-button--glass piecemaker-button--xs" data-action="add-node">＋ Ajouter</button></header><div class="pmd-mapping-legend"><span>Code</span><span>Nom principal</span><span>Autres écritures</span></div><div>${category.entries.map((node) => {
     const mappings = data.graph.mappings.filter((mapping) => mapping.nodeId === node.id);
@@ -330,4 +369,61 @@ export function chronologyView(proposals?: PendingProposals, chronology = false)
       <button type="button" class="pmd-button piecemaker-button piecemaker-button--sm ${chronology ? 'piecemaker-button--black' : 'piecemaker-button--glass'}" data-action="index-chronology" aria-pressed="${chronology}" title="Afficher seulement les pièces, de la plus ancienne à la plus récente">Chronologie</button>
       <a href="#" data-action="edit-tree" title="Organiser l’arborescence du dossier (colonne Classement)">Arborescence</a>
     </div>`;
+}
+
+function historyDate(value: unknown): string {
+  const date = textValue(value).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split('-').reverse().join('/') : '';
+}
+
+function historySource(value: unknown, title: string): string {
+  const url = textValue(value);
+  if (!/^https:\/\/(?:www\.)?(?:data\.inpi\.fr|bodacc\.fr|legifrance\.gouv\.fr|courdecassation\.fr|registre-public\.com)\//i.test(url)) return '';
+  return `<a class="pmd-company-result-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)} ↗</a>`;
+}
+
+export function partyHistoryMarkup(node: KnowledgeNode | null, graph: KnowledgeSnapshot) {
+  if (node?.kind !== 'company') return null;
+  const status = node.data.historique as Record<string, unknown> | undefined;
+  const ids = new Set(graph.links.filter((link) => link.fromNodeId === node.id).map((link) => link.toNodeId));
+  const records = graph.nodes.filter((entry) => ids.has(entry.id) && entry.data.historyType)
+    .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt));
+  if (!status && !records.some((entry) => entry.data.historyType !== 'capital')) return null;
+  const judgments = records.filter((entry) => entry.data.historyType === 'jugement');
+  const decisions = records.filter((entry) => entry.data.historyType === 'decision');
+  const publications = records.filter((entry) => entry.data.historyType === 'bodacc');
+  const registers = records.filter((entry) => entry.data.historyType === 'registre');
+  const certificates = records.filter((entry) => entry.data.historyType === 'rne');
+  const warnings = Array.isArray(status?.avertissements) ? status.avertissements.map(textValue) : [];
+  if (status?.bodaccDisponible === false) warnings.unshift('Recherche BODACC indisponible.');
+  const item = (entry: KnowledgeNode) => {
+    const data = entry.data;
+    const source = data.origine === 'judilibre' ? 'Judilibre' : data.origine === 'legifrance' ? 'Légifrance' : 'BODACC';
+    const details = [data.avis, data.commercant, data.ville, data.nature, data.complement, data.acte, data.capital].map(textValue).filter(Boolean);
+    return `<li><strong>${escapeHtml(historyDate(entry.date) || 'Date non précisée')} · ${escapeHtml(entry.label)}</strong>
+      <div>${escapeHtml(data.tribunal)}${data.publication ? ` · Publié le ${historyDate(data.publication)}` : ''}</div>
+      ${details.length ? `<details><summary>Lire l’avis</summary>${details.map((value) => `<p>${escapeHtml(value)}</p>`).join('')}</details>` : ''}
+      ${Array.isArray(data.dispositif) && data.dispositif.length ? `<details><summary>Dispositif</summary>${data.dispositif.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</details>` : ''}
+      ${historySource(data.source, source)} ${historySource(data.judilibre, 'Judilibre')}</li>`;
+  };
+  const registry = `
+    ${node.data.capital && node.data.capital === node.data.capitalImporte ? historySource(node.data.capitalSource, `Capital · ${textValue(node.data.capitalOrigine)} du ${historyDate(node.data.capitalDate)}`) : ''}
+    ${status?.rneDisponible === false && /^\d{9}$/.test(textValue(status.siren)) ? `<p>Capital non vérifié au RNE lors de cette recherche. ${historySource(`https://data.inpi.fr/export/companies?format=pdf&ids=%5B${status.siren}%5D`, 'Consulter l’attestation INPI')}</p>` : ''}
+    ${registers.map((entry) => `<details><summary>Registre Public · ${historyDate(entry.data.consulteLe)}</summary><p>${escapeHtml(entry.data.summary)}</p><pre>${escapeHtml(entry.data.details)}</pre>${historySource(entry.data.source, 'Fiche du registre')}</details>`).join('')}
+    ${node.data.capitalSaisi && node.data.capitalSaisi !== node.data.capital ? `<p>Ancien montant saisi · ${escapeHtml(node.data.capitalSaisi)}</p>` : ''}
+    ${certificates.length > 1 ? `<details><summary>Attestations RNE</summary>${certificates.map((entry) => `<p>${historyDate(entry.date)} · ${escapeHtml(entry.data.capital)}</p>`).join('')}</details>` : ''}
+  `.trim();
+  const judicial = `
+    ${status?.consulteLe ? `<small>Dernière recherche le ${historyDate(status.consulteLe)}</small>` : ''}
+    ${warnings.map((warning) => `<p role="status">${escapeHtml(warning)}</p>`).join('')}
+    <h4>Procédures collectives · ${judgments.length}</h4>
+    ${judgments.length ? `<ol>${judgments.map(item).join('')}</ol>` : status?.bodaccDisponible ? '<p>Aucun jugement trouvé au BODACC.</p>' : ''}
+    <details><summary>Décisions à vérifier · ${decisions.length}</summary>
+      <p>Les résultats de Légifrance et Judilibre ne prouvent ni le rôle de la partie ni une condamnation. La couverture est partielle.</p>
+      <ol>${decisions.map(item).join('')}</ol>
+    </details>
+    <details><summary>Publications BODACC · ${publications.length}</summary><ol>${publications.map(item).join('')}</ol></details>
+  `;
+  const summary = judgments.length ? ` · ${judgments.length} jugement${judgments.length > 1 ? 's' : ''}` : '';
+  return { registry: registry ? `<div class="pmd-party-history pmd-registry">${registry}</div>` : '', judicial, summary };
 }

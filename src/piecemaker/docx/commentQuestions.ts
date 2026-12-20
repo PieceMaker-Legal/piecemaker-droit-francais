@@ -75,6 +75,31 @@ export function writeAskMode(enabled: boolean) {
   }
 }
 
+const MODEL_KEY = 'piecemaker:docx-comment-model';
+
+/** The model picked in the Commentaires tab for a provider; null follows the chat's model. */
+export function readCommentModel(provider: string): string | null {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(MODEL_KEY) ?? '{}');
+    const model = stored && typeof stored === 'object' ? (stored as Record<string, unknown>)[provider] : null;
+    return typeof model === 'string' && model ? model : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCommentModel(provider: string, model: string | null) {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(MODEL_KEY) ?? '{}');
+    const next = { ...(stored && typeof stored === 'object' ? stored as Record<string, string> : {}) };
+    if (model) next[provider] = model;
+    else delete next[provider];
+    localStorage.setItem(MODEL_KEY, JSON.stringify(next));
+  } catch {
+    return;
+  }
+}
+
 export function createQuestionToken() {
   return `commentaire-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -97,13 +122,13 @@ export function buildQuestionPrompt({ documentName, filePath, commentId, passage
   const hasContext = paragraphs.trim() && paragraphs.trim() !== passage.trim();
   return [
     thread.length > 0
-      ? `Réponse dans le fil du commentaire c${commentId} du document « ${documentName} » (${filePath}).`
-      : `Question posée en commentaire du document « ${documentName} » (${filePath}), commentaire c${commentId}.`,
-    ...(passage.trim() ? [`Passage commenté :\n${quote(passage)}`] : []),
-    ...(hasContext ? [`Paragraphe du passage :\n${quote(paragraphs)}`] : []),
-    ...(thread.length > 0 ? [`Fil du commentaire :\n${thread.map(({ author, text }) => quote(`${author} : ${text}`)).join('\n>\n')}`] : []),
+      ? `Reply to Word comment c${commentId} in « ${documentName} » (${filePath}).`
+      : `Word comment on « ${documentName} » (${filePath}), comment c${commentId}.`,
+    ...(passage.trim() ? [`Annotated passage\n${quote(passage)}`] : []),
+    ...(hasContext ? [`Surrounding paragraph\n${quote(paragraphs)}`] : []),
+    ...(thread.length > 0 ? [`Comment thread\n${thread.map(({ author, text }) => quote(`${author} : ${text}`)).join('\n>\n')}`] : []),
     question.trim(),
-    `Ta réponse dans ce chat est copiée telle quelle en réponse au commentaire : réponds directement, sans décrire ta démarche. Ne modifie le document que si la question le demande, en suivi des modifications, au passage commenté (\`docx comments list\` donne l’ancre de c${commentId}).`,
+    `Reply directly in the thread in the user's language. Do not edit the document. If you propose or refine an edit, end with the exact heading Propositions on its own line, then add one line "- replacement text" per option. Each option must replace the exact commented passage. Do not add quotation marks, explanations, or markup to an option. Put any explanation before the list. Do not add a list when the question does not ask for an edit.`,
   ].join('\n\n');
 }
 

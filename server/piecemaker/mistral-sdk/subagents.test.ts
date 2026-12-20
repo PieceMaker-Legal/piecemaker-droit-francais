@@ -9,10 +9,15 @@ import { delegateSubagents } from './subagents.js';
 const definition = (name: string) => ({ type: 'function' as const, function: { name, parameters: { type: 'object' } } });
 const allow = async (_tool: unknown, input: Record<string, unknown>) => input;
 
-function toolbox(calls: string[]) {
-  const tool = (name: string, readOnly = true) => [name, { name, readOnly, definition: definition(name), execute: async (input: Record<string, unknown>) => { calls.push(`${name}:${JSON.stringify(input)}`); return `résultat ${name}`; } }] as const;
+function toolbox(calls: string[], subagents: string[] = []) {
+  const tool = (name: string, readOnly = true) => [name, { name, readOnly, definition: definition(name), execute: async (input: Record<string, unknown>, subagent?: string | null) => {
+    calls.push(`${name}:${JSON.stringify(input)}`);
+    if (subagent) subagents.push(`${name}->${subagent}`);
+    return `résultat ${name}`;
+  } }] as const;
   return { instructions: 'Skills disponibles', close: async () => {}, turnEnd: async () => '', tools: new Map([
     tool('mcp__legifrance__Search_Jurisprudence'), tool('mcp__legifrance__consulter_article'), tool('Read'), tool('Write', false), tool('Bash', false),
+    tool('mcp__orchestrateur__post_message'), tool('mcp__orchestrateur__list_threads'),
   ]) };
 }
 
@@ -112,6 +117,58 @@ test('appends the PieceMaker check to the research-maker report in a case folder
   } finally {
     if (previous === undefined) delete process.env.PIECEMAKER_HOME;
     else process.env.PIECEMAKER_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('un sous-agent ne reçoit jamais les droits de coordination de son parent et signe ses appels de son identité', async () => {
+  const root = workspace({ 'research-maker': 'Recherche fictive.', 'index-maker': 'Index fictif.' });
+  const calls: string[] = [];
+  const signatures: string[] = [];
+  const requests: Parameters<typeof scripted>[1] = [];
+  const client = scripted([
+    { content: 'Recherche fictive rendue.' },
+    { toolCalls: [{ id: 'c1', function: { name: 'Bash', arguments: '{}' } }] },
+    { content: 'Index vérifié.' },
+  ], requests);
+  try {
+    const box = delegateSubagents(toolbox(calls, signatures), { cwd: root, userHome: root, client, fallbackModel: 'mistral-medium-latest', signal: new AbortController().signal, authorize: allow });
+    const before = requests.length;
+    assert.match(await box.tools.get('research_maker')!.execute({ task: 'Durée du bail commercial ?' }), /Recherche fictive rendue/);
+    assert.equal(await box.tools.get('index_maker')!.execute({ task: 'Vérifie l’index.' }), 'Index vérifié.');
+    const offered = (request: { tools?: Array<{ function: { name: string } }> }) => (request.tools ?? []).map(tool => tool.function.name);
+    assert.deepEqual(offered(requests[before]).sort(), ['Read', 'mcp__legifrance__Search_Jurisprudence', 'mcp__legifrance__consulter_article']);
+    assert.deepEqual(offered(requests[before + 1]).sort(), ['Bash', 'Read', 'Write', 'mcp__legifrance__consulter_article']);
+    assert.ok(offered(requests[before]).every(name => !name.startsWith('mcp__orchestrateur__')));
+    assert.ok(offered(requests[before + 1]).every(name => !name.startsWith('mcp__orchestrateur__')));
+    assert.deepEqual(signatures, ['Bash->index-maker']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('les outils compacts de coordination du coordinateur ne passent jamais à un sous-agent, les lecteurs compacts si', async () => {
+  const root = workspace({ 'research-maker': 'Recherche fictive.', 'index-maker': 'Index fictif.' });
+  const requests: Parameters<typeof scripted>[1] = [];
+  const client = scripted([{ content: 'Recherche fictive rendue.' }, { content: 'Index vérifié.' }], requests);
+  const execute = async () => 'résultat fictif';
+  const box = delegateSubagents(
+    {
+      instructions: 'Skills disponibles', close: async () => {}, turnEnd: async () => '',
+      tools: new Map([
+        ['mcp__piecebridge__pm_act', { name: 'mcp__piecebridge__pm_act', readOnly: false, coordination: true as const, definition: definition('mcp__piecebridge__pm_act'), execute }],
+        ['mcp__piecebridge__pm_read', { name: 'mcp__piecebridge__pm_read', readOnly: true, definition: definition('mcp__piecebridge__pm_read'), execute }],
+      ]),
+    },
+    { cwd: root, userHome: root, client, fallbackModel: 'mistral-medium-latest', signal: new AbortController().signal, authorize: allow },
+  );
+  try {
+    await box.tools.get('research_maker')!.execute({ task: 'Durée du bail commercial ?' });
+    await box.tools.get('index_maker')!.execute({ task: 'Vérifie l’index.' });
+    const offered = (request: { tools?: Array<{ function: { name: string } }> }) => (request.tools ?? []).map(tool => tool.function.name);
+    assert.deepEqual(offered(requests[0]).sort(), ['mcp__piecebridge__pm_read']);
+    assert.deepEqual(offered(requests[1]).sort(), ['mcp__piecebridge__pm_read']);
+  } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

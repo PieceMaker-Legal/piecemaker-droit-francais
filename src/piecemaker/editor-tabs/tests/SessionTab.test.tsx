@@ -46,7 +46,7 @@ describe('SessionTab', () => {
   });
 
   it('masque l’historique copié et garde les messages écrits après le fork', async () => {
-    vi.mocked(api.sessionDetails).mockResolvedValue(detailsResponse(true, { sessionId: 'fork-1', provider: 'claude', createdAt: '2026-01-10T10:00:00.000Z', project: { projectId: 'dossier-a' } }));
+    vi.mocked(api.sessionDetails).mockResolvedValue(detailsResponse(true, { sessionId: 'fork-1', provider: 'claude', createdAt: '2026-01-10T10:00:00.000Z', forkedFromSessionId: 'source-1', project: { projectId: 'dossier-a' } }));
     render(<SessionTab id="fork-1" />);
     const chat = await screen.findByTestId('chat');
     const addRow = (timestamp: string) => {
@@ -63,6 +63,17 @@ describe('SessionTab', () => {
     expect(stampedByFork.hidden).toBe(true);
     expect(reply.hidden).toBe(false);
     expect(optimistic.hidden).toBe(false);
+  });
+
+  it('n’en masque rien pour une session qui n’est pas un fork', async () => {
+    vi.mocked(api.sessionDetails).mockResolvedValue(detailsResponse(true, { sessionId: 'neuve', provider: 'claude', createdAt: '2026-01-10T10:00:00.000Z', forkedFromSessionId: null, project: { projectId: 'dossier-a' } }));
+    render(<SessionTab id="neuve" />);
+    const chat = await screen.findByTestId('chat');
+    const first = document.createElement('div');
+    first.dataset.messageTimestamp = '2026-01-10T10:00:00.300Z';
+    chat.appendChild(first);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(first.hidden).toBe(false);
   });
 
   it('ouvre un nouveau fork dans un onglet du volet et ne change pas de page', async () => {

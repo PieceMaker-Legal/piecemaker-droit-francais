@@ -8,11 +8,13 @@ import { HermesProviderAuth } from '@/modules/providers/list/hermes/hermes-auth.
 
 test('Hermes recognizes current OAuth stores in its active home without exposing tokens', async () => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-auth-'));
-  const previous = process.env;
+  // Edited in place: os.homedir() reads the real environment, not a replaced object.
+  const previous = { ...process.env };
   try {
     const cli = path.join(temporary, 'hermes.mjs');
     fs.writeFileSync(cli, 'process.exit(0);');
-    process.env = { PATH: previous.PATH, HOME: temporary, HERMES_HOME: temporary, HERMES_CLI_PATH: `${process.execPath} ${cli}` };
+    for (const key of Object.keys(process.env)) if (key !== 'PATH') delete process.env[key];
+    Object.assign(process.env, { HOME: temporary, HERMES_HOME: temporary, HERMES_CLI_PATH: `${process.execPath} ${cli}` });
     const auth = new HermesProviderAuth();
     for (const payload of [
       { providers: { 'openai-codex': { access_token: 'fictitious-token' } } },
@@ -27,7 +29,8 @@ test('Hermes recognizes current OAuth stores in its active home without exposing
     fs.writeFileSync(path.join(temporary, 'auth.json'), JSON.stringify({ credential_pool: { anthropic: [{ access_token: 'fictitious-token', last_status: 'dead' }] } }));
     assert.equal((await auth.getStatus()).authenticated, false);
   } finally {
-    process.env = previous;
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, previous);
     fs.rmSync(temporary, { recursive: true, force: true });
   }
 });

@@ -50,6 +50,13 @@ export async function docxReviewSnapshot(projectId: string, path: string, id: st
   return response.arrayBuffer();
 }
 
+export async function identityTerms(projectId: string): Promise<string[]> {
+  const response = await authenticatedFetch(`/api/piecemaker/knowledge/graph?${new URLSearchParams({ projectId })}`);
+  if (!response.ok) return [];
+  const snapshot = await response.json() as { mappings?: { real?: unknown; masked?: unknown }[] };
+  return [...new Set((snapshot.mappings ?? []).flatMap(({ real, masked }) => [real, masked]).filter((term): term is string => typeof term === 'string' && term.trim().length > 1))];
+}
+
 async function mistralSdkResponse<T>(response: Response): Promise<T> {
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error?.message || payload.error || 'Connexion Mistral indisponible.');

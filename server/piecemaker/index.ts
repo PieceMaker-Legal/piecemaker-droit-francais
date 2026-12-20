@@ -1,15 +1,16 @@
 import { open, stat, type FileHandle } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { createRequire } from 'module';
-import express from 'express';
 import path from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
+import express from 'express';
 import type { Router } from 'express';
 
 import { getConnection, initializeDatabase, projectsDb, sessionsDb, userPreferencesDb } from '@/modules/database/index.js';
 import { desktopAuthRoutes } from '@/modules/desktop-auth/index.js';
 import { createNotificationEvent, notifyUserIfEnabled } from '@/modules/notifications/index.js';
+import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter, createDocxReviewRouter } from '@/modules/piecemaker-docx/index.js';
 import { createOrchestratorLocalRouter, createOrchestratorRouter, createOrchestratorService, wakeDisplay, type RunnableProvider } from '@/modules/piecemaker-orchestrateur/index.js';
 import { broadcastSessionUpserted, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import { createBoardRouter, createBoardService, createEtapesRouter, createEtapesService, createSuiviLocalRouter, createSuiviRouter, createSuiviService, createTachesService } from '@/modules/piecemaker-suivi/index.js';
@@ -27,6 +28,7 @@ import { startRequiredAnonymizer } from './anonymizer/lifecycle.js';
 import { installSessionProxyRuntime } from './anonymizer/session-runtime.js';
 import { installCodexPlanRuntime } from './codex-plan.js';
 import { installOrchestratorRuntime, resolveOrchestratorTurnResult } from './orchestrator-runtime.js';
+import { createUnifiedMcpRuntime } from './unified-mcp-runtime.js';
 import { installCodexEventsRuntime } from './codex-events.js';
 import { createProviderLimits, createProviderLimitsRouter } from './provider-limits.js';
 import { createHermesRouter } from './hermes/routes.js';
@@ -39,7 +41,7 @@ import { installLegalCodeHarness } from './legal-code/legal-code-harness.js';
 import { openLibrary, installLibraryRuntime, installLibrarySkillVisibility } from './library/index.js';
 import { applyWorkspaceSkillVisibility } from './library/skill-visibility.js';
 import { createKnowledgeBackend } from './knowledge/index.js';
-import { installOrchestratorMcp, orchestratorMcp } from './orchestrator-mcp.js';
+import { installOrchestratorMcp, unifiedMcpSession } from './orchestrator-mcp.js';
 import { declarePieceMakerServer } from './mcp-declaration.js';
 import { declareBundledSkills } from './skill-declaration.js';
 import { installPmCommand } from './pm-command.js';
@@ -54,7 +56,7 @@ import { catalaScriptPath, createCatalaCitationCheck, createCatalaRouter, create
 import { createSessionDossierRouter } from './session-dossier/session-dossier-routes.js';
 import { createBodaccSearchRouter } from './bodacc-search.js';
 import { createDocxDocumentRouter } from './docx-document.js';
-import { createDocxReviewRouter } from './docx-review.js';
+import { createWorkflowsLocalRouter, createWorkflowsRouter } from './workflows.js';
 import { createArtifactFrameRouter, createArtifactsRouter } from './artifacts.js';
 import { openArtifacts } from './vendor/mcp/artifacts/artifacts.mjs';
 import { readJson } from './library/provider-connectors.js';
@@ -63,7 +65,7 @@ import { createExternalFileRouter, createFileLinksRouter } from './file-links.js
 import { createShellEnvironmentRouter, resolveDesktopShellEnvironment } from './shell-environment.js';
 import { createInstitutionalTermsRouter, openInstitutionalTerms } from './institutional-terms.js';
 import { installModelDiscovery } from './model-discovery/index.js';
-import { discoverCodexModels } from './model-discovery/codex-catalog.js';
+import { installProviderUpdates } from './provider-updates/index.js';
 import { startProjectRegistry } from './project-registry.js';
 import { createFolderHistory } from './folder-history/history.js';
 import { createQuotaHandoffRouter } from './quota-handoff.js';
@@ -73,9 +75,10 @@ import { createTelegramRouter } from './telegram/index.js';
 import { createTabularReviewLocalRouter } from './tabular-review-assistant.js';
 import { createOrchestratorProviderStatuses } from './orchestrator-providers.js';
 import { mistralSdkAuth } from './mistral-sdk/auth.service.js';
-import { createMistralHistory, createMistralSdkAuthRouter, createMistralTabularBridge, installMistralSdk, installMistralTokenUsage } from './mistral-sdk/index.js';
+import { createMistralHistory, createMistralSdkAuthRouter, createMistralTabularBridge, installMistralSdk, installMistralTokenUsage, migrateMistralCustomModels, mistralCatalog } from './mistral-sdk/index.js';
 
 await initializeDatabase();
+migrateMistralCustomModels();
 
 /**
  * Point d'entrée PieceMaker. Les modules de `server/piecemaker/vendor/` sont du
@@ -243,7 +246,11 @@ const orchestrator = createOrchestratorService({
   prepareDossier: brain.prepareCase,
   previousPostIds: async sessionId => {
     const { messages } = await providerHistory(sessionId);
-    const calls = new Set(messages.filter(m => m.kind === 'tool_use' && m.toolName === 'mcp__orchestrateur__post_message').map(m => m.toolId).filter(Boolean));
+    const calls = new Set(messages.filter(m => m.kind === 'tool_use' && (
+      m.toolName === 'mcp__orchestrateur__post_message'
+      || m.toolName === 'mcp__piecebridge__project.post_message'
+      || (m.toolName === 'mcp__piecebridge__pm_act' && readObjectRecord(m.toolInput)?.operation === 'project.post_message')
+    )).map(m => m.toolId).filter(Boolean));
     const ids = new Set<string>();
     for (const row of messages) {
       if (row.kind !== 'tool_result' || !row.toolId || !calls.has(row.toolId) || row.isError) continue;
@@ -272,15 +279,9 @@ const orchestrator = createOrchestratorService({
       disallowedTools: Array.isArray(disallowedTools) ? disallowedTools.filter(tool => typeof tool === 'string') : [],
     };
   },
-  defaultModel: async (provider, purpose) => {
-    const catalog = await providerModelsService.getProviderModels(provider);
-    if (purpose === 'lookup') {
-      const cheap = { claude: /haiku/i, codex: /nano|mini|terra/i, mistral: /small/i }[provider];
-      return catalog.OPTIONS.find(model => cheap.test(model.value))?.value ?? catalog.DEFAULT;
-    }
-    return catalog.DEFAULT;
-  },
-  models: async provider => (await providerModelsService.getProviderModels(provider)).OPTIONS.map(({ value, label }) => ({ value, label: label ?? value })),
+  modelCatalog: (provider, userId, refresh) => provider === 'mistral'
+    ? mistralCatalog(userId, refresh)
+    : providerModelsService.getProviderModels(provider),
   openSession: (provider, root, title, hidden) => sessionsService.createAppSession(provider, root, title, hidden).sessionId,
   runTurn: async (sessionId, userId, content, options) => {
     const { provider } = options;
@@ -291,7 +292,7 @@ const orchestrator = createOrchestratorService({
       options: {
         ...orchestratorTurnOptions(userId, options),
         attachments: options.attachments, model: options.model, effort: options.effort, piecemakerOrchestrator: true,
-        ...(options.orchestratorMcp ? { [orchestratorMcp]: true } : {}),
+        ...(options.unifiedSession ? { [unifiedMcpSession]: options.unifiedSession } : {}),
       },
     }, { runtime: providerRuntimeService });
     const events = result.started ? chatRunRegistry.getRun(sessionId)?.events ?? [] : [];
@@ -357,9 +358,10 @@ for (const { project_path: projectPath } of suivi.projects()) etapes.invalider(p
 installCodexPlanRuntime(providerRuntimeService);
 installCodexEventsRuntime(providerRuntimeService, sessionsService);
 const hermes = installHermesPieceMaker(providerRuntimeService, applicationRoot);
-installOrchestratorMcp(providerRegistry.resolveProvider('claude'));
-installOrchestratorMcp(providerRegistry.resolveProvider('codex'));
-installMistralSdk(providerRegistry.resolveProvider('mistral'), piecemakerHome());
+const unifiedMcp = createUnifiedMcpRuntime({ authority: orchestrator });
+installOrchestratorMcp(providerRegistry.resolveProvider('claude'), unifiedMcp);
+installOrchestratorMcp(providerRegistry.resolveProvider('codex'), unifiedMcp);
+installMistralSdk(providerRegistry.resolveProvider('mistral'), piecemakerHome(), unifiedMcp);
 installMistralTokenUsage(providerTokenUsageService, sessionId => sessionsDb.getSessionById(sessionId), createMistralHistory(piecemakerHome()));
 installChatCitationHarness({ runtime: providerRuntimeService, sessions: sessionsService, store: citations, ensureProxy, folderHistory, pieceTitle: createPieceTitleResolver(getConnection) });
 installLegalCodeHarness({ runtime: providerRuntimeService, sessions: sessionsService, applicationRoot });
@@ -368,7 +370,11 @@ installLibrarySkillVisibility(providerSkillsService, library.store);
 installLibraryRuntime(providerRuntimeService, sessionsService, library.store);
 installOrchestratorRuntime(providerRuntimeService, sessionsService, orchestrator, id => sessionsDb.getSessionById(id)?.project_path ?? null);
 installSessionProxyRuntime(providerRuntimeService, anonymizer, () => [...projectsDb.getProjectPaths(), ...projectsDb.getArchivedProjectPaths()]);
-installModelDiscovery(providerRegistry, { discoverers: { codex: discoverCodexModels } });
+installProviderUpdates(providerRuntimeService, getApplicationDataRoot(), provider => {
+  if (provider === 'mistral') mistralSdkAuth.clearCatalogs();
+  if (provider === 'codex') void refreshModels(provider);
+});
+const refreshModels = installModelDiscovery(providerRegistry);
 const timesheet = createTimesheetBackend(piecemakerHome());
 const knowledge = createKnowledgeBackend(applicationRoot);
 const remoteRouter = startRemoteAccess(applicationRoot);
@@ -397,6 +403,8 @@ startAgentInstructionsMigration(() => projectsDb.getProjectPaths().map((row) => 
 });
 
 const catalaCitations = createCatalaCitation(sourceConnectors, citations);
+const workflowsFile = path.join(piecemakerHome(), 'workflows.json');
+const pmScriptPath = fileURLToPath(pmScript);
 const localRouter = express.Router();
 localRouter.use(desktopAuthRoutes());
 localRouter.use(createMistralTabularBridge({ ensureProxy, runInProject: (id, run) => anonymizer.runInProject(id, run) }));
@@ -404,6 +412,8 @@ localRouter.use(knowledge.localRouter);
 localRouter.use(createOrchestratorLocalRouter(orchestrator, isLoopback));
 localRouter.use(createSuiviLocalRouter(suivi, isLoopback, board));
 localRouter.use(createSessionDossierRouter(sessionsDb, isLoopback));
+localRouter.use(createDocxNoteCitationsLocalRouter(projectsDb, isLoopback, sourceConnectors.source));
+localRouter.use(createWorkflowsLocalRouter(projectsDb, isLoopback, workflowsFile, pmScriptPath));
 localRouter.use(createOpenPanelRequestsRouter());
 localRouter.use(createArtifactFrameRouter());
 localRouter.use(createCatalaUpdatedRouter(isLoopback, () => projectsDb.getProjectPaths().map((row) => row.project_path), createCatalaCitationCheck(catalaScriptPath(applicationRoot), catalaCitations)));
@@ -439,6 +449,8 @@ export function createPieceMakerRouter(options: { getRuntimeStatus?: () => Piece
   router.use(createCompanySearchRouter());
   router.use(createBodaccSearchRouter());
   router.use(createDocxDocumentRouter());
+  router.use(createDocxNoteCitationsRouter(projectsDb));
+  router.use(createWorkflowsRouter(projectsDb, workflowsFile, pmScriptPath));
   router.use(createDocxReviewRouter(projectsDb));
   router.use(createFeatureCommentsRouter(projectsDb));
   router.use(createArtifactsRouter(projectsDb, {

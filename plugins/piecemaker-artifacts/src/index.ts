@@ -1,4 +1,4 @@
-import { requestJson } from '../../../src/shared/authToken.js';
+import { authenticatedFetch, requestJson } from '../../../src/shared/authToken.js';
 import { STYLES } from './styles.js';
 
 type Context = { theme: 'dark' | 'light'; project: { name: string; path: string } | null };
@@ -9,23 +9,41 @@ type Summary = {
   pinned: boolean; version: number; versions: number; created_at: string; updated_at: string; capabilities: Record<string, unknown>;
 };
 type Version = { version: number; label: string | null; published_at: string; files: number };
-type Detail = Summary & { versions: Version[]; data_stamp: number; format?: 'docx'; document_path?: string | null };
+type Detail = Summary & { versions: Version[]; data_stamp: number; format?: 'docx' | 'file'; document_path?: string | null };
 type Thread = { id: string; anchor: Record<string, unknown> | null; resolved: boolean; messages: Array<{ author: string; text: string; at: string }> };
 type Bridge = { channel?: string; id?: string; op?: string; args?: Record<string, unknown> };
-type TemplateItem = { type_url: string; name: string; title: string; description: string; intent: string; icon: string | null; source: string };
-type TemplateStatus = { repository: string; branch: string; last_sync: string | null; clone: string; cloned: boolean; head: string | null; local_changes: string[]; templates: string[] };
-type GalleryFilter = 'all' | 'pinned' | 'templates';
+type WordTemplate = { file: string; title: string };
 
 const TAB = 'plugin:piecemaker-artifacts';
 const SHOW_EVENT = 'piecemaker:artifacts-show';
 const SHOW_KEY = '__piecemakerArtifactsShow';
 const POLL_MS = 3000;
-const ICONS: Record<string, string> = { chart: '📊', dashboard: '📊', calendar: '📅', document: '📄', page: '🗒️', slides: '🖥️', checklist: '✅', tracker: '✅', map: '🗺️', table: '▦', code: '⌨️', timeline: '⏱️' };
+const ICONS: Record<string, string> = { chart: 'chart', dashboard: 'chart', calendar: 'calendar', document: 'file', page: 'file', slides: 'presentation', checklist: 'check', tracker: 'check', map: 'map', table: 'table', code: 'code', timeline: 'clock' };
+const ICON_PATHS: Record<string, string> = {
+  chart: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  presentation: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8M12 17l-4-4m4 4 4-4"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15m6-12v15"/>',
+  table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18m6-18v18"/>',
+  code: '<path d="m8 17-5-5 5-5m8 10 5-5-5-5m-2-3-4 16"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  pin: '<path d="m16 3 5 5-4 1-3 3-1 5-2 2-1-6-6-6 2-2 5 1 3-3z"/><path d="m2 22 7-7"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+};
+const icon = (name: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] ?? ICON_PATHS.file}</svg>`;
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const date = (value: string) => {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? '' : new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed);
 };
+function download(blob: Blob, name: string) {
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 const cleanups = new WeakMap<HTMLElement, () => void>();
 
 export function mount(container: HTMLElement, api: Host) {
@@ -34,16 +52,13 @@ export function mount(container: HTMLElement, api: Host) {
   style.textContent = STYLES;
   const root = document.createElement('section');
   root.className = 'pma piecemaker-ui';
-  root.setAttribute('aria-label', 'Artifacts du dossier');
+  root.setAttribute('aria-label', 'Artefacts du dossier');
   container.replaceChildren(style, root);
 
   let context = api.context;
   let items: Summary[] = [];
-  let filter: GalleryFilter = 'all';
-  let templates: TemplateItem[] = [];
-  let templateStatus: TemplateStatus | null = null;
-  let notice = '';
-  let syncing = false;
+  let wordTemplates: WordTemplate[] = [];
+  let wordMessage = 'Chargement des modèles Word…';
   let current: Detail | null = null;
   let shownVersion: number | null = null;
   let frame: HTMLIFrameElement | null = null;
@@ -65,26 +80,29 @@ export function mount(container: HTMLElement, api: Host) {
     items = await call<Summary[]>(`artifacts?${query()}`);
   }
 
-  async function loadTemplates() {
-    const [list, status] = await Promise.all([
-      call<TemplateItem[]>(`artifact-templates?${query()}`),
-      call<TemplateStatus>(`artifact-templates/status?${query()}`),
-    ]);
-    templates = list;
-    templateStatus = status;
+  async function loadWordTemplates() {
+    try {
+      const list = await call<WordTemplate[]>('legal-okf/word-templates');
+      if (!Array.isArray(list)) throw new Error();
+      wordTemplates = list;
+      wordMessage = 'Aucun modèle Word. Mettez à jour la Library de l’agent central.';
+    } catch {
+      wordMessage = 'Bibliothèque de modèles Word indisponible.';
+    }
+    if (!stopped && !current) render();
   }
 
   async function loadGallery() {
-    if (filter === 'templates') await loadTemplates();
-    else await loadList();
+    void loadWordTemplates();
+    await loadList();
   }
 
   async function open(id: string, version: number | null = null) {
     const path = project();
     const detail = await call<Detail>(`artifacts/${id}?${query()}`);
     if (stopped || project() !== path) return;
-    if (detail.format === 'docx') {
-      if (!detail.document_path) throw new Error('Le fichier Word est introuvable dans ce dossier.');
+    if (detail.format === 'docx' || detail.format === 'file') {
+      if (!detail.document_path) throw new Error('Le fichier est introuvable dans ce dossier.');
       api.openFileInEditor(detail.document_path);
       return;
     }
@@ -117,9 +135,7 @@ export function mount(container: HTMLElement, api: Host) {
     try {
       if (message.op === 'download') {
         const { name, content, type } = message.args as { name: string; content: string; type: string };
-        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([content], { type })), download: name });
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        download(new Blob([content], { type }), name);
         reply({ saved: name });
         return;
       }
@@ -132,60 +148,37 @@ export function mount(container: HTMLElement, api: Host) {
   };
   window.addEventListener('message', onMessage);
 
-  function templatesHtml() {
-    const status = templateStatus;
-    const cards = templates.map((template) => `
-      <article class="pma-card" data-template="${escape(template.name)}" tabindex="0" title="Copier le lien du template pour le donner à l’assistant">
-        <div class="pma-card-icon" aria-hidden="true">${ICONS[template.icon ?? ''] ?? '◫'}</div>
-        <div class="pma-card-body">
-          <h3>${escape(template.title)}</h3>
-          ${template.description ? `<p>${escape(template.description)}</p>` : ''}
-          <span class="pma-muted">${escape(template.name)} · ${escape(template.intent)} · ${template.source === 'repository' ? 'dépôt GitHub' : 'embarqué'}</span>
-        </div>
-      </article>`).join('');
-    const head = status?.head ? ` · ${escape(status.head.split(' ')[0] ?? '')}` : '';
-    const changes = status?.local_changes.length ? ` · ${status.local_changes.length} modification(s) locale(s)` : '';
-    const git = status ? `
-      <div class="pma-git">
-        <div class="pma-git-info">
-          <span><b>${status.cloned ? 'Dépôt GitHub connecté' : 'Dépôt non cloné'}</b> · ${escape(status.repository)} (${escape(status.branch)})</span>
-          <span class="pma-muted"${status.local_changes.length ? ` title="${escape(status.local_changes.join('\n'))}"` : ''}>${status.last_sync ? `dernière synchro ${escape(date(status.last_sync))}` : 'jamais synchronisé'}${head}${changes}</span>
-        </div>
-        <button data-sync${syncing ? ' disabled' : ''}>${syncing ? 'Synchronisation…' : 'Synchroniser'}</button>
-      </div>` : '';
-    return `${git}
-      ${templates.length ? `<div class="pma-grid">${cards}</div>` : '<p class="pma-empty">Aucun template. Synchronisez le dépôt GitHub pour charger la bibliothèque, les templates embarqués restent disponibles.</p>'}`;
+  function wordTemplatesHtml() {
+    const cards = wordTemplates.map(({ file, title }) => `
+      <button type="button" class="pma-word" data-word="${escape(file)}" aria-label="Télécharger ${escape(title)}">
+        <span class="pma-card-icon">${icon('file')}</span>
+        <span class="pma-card-body">${escape(title)}<span class="pma-muted">Télécharger · ${file.toLowerCase().endsWith('.docx') ? 'DOCX' : 'DOC'}</span></span>
+      </button>`).join('');
+    return `<section class="pma-words" aria-label="Modèles Word">
+      <h2>Modèles Word</h2>
+      ${cards ? `<div class="pma-grid">${cards}</div>` : `<p class="pma-empty">${wordMessage}</p>`}
+    </section>`;
   }
 
   function galleryHtml() {
-    const shown = filter === 'pinned' ? items.filter((item) => item.pinned) : items;
-    const cards = shown.map((item) => `
+    const cards = items.map((item) => `
       <article class="pma-card" data-open="${escape(item.id)}" tabindex="0">
-        <div class="pma-card-icon" aria-hidden="true">${ICONS[item.icon ?? ''] ?? '◫'}</div>
+        <div class="pma-card-icon">${icon(ICONS[item.icon ?? ''] ?? 'file')}</div>
         <div class="pma-card-body">
           <h3>${escape(item.title)}</h3>
           ${item.description ? `<p>${escape(item.description)}</p>` : ''}
           <span class="pma-muted">v${item.version} · ${escape(date(item.updated_at))}${item.type ? ` · ${escape(item.type.replace('piecemaker://template/', ''))}` : ''}</span>
         </div>
-        <button class="pma-pin${item.pinned ? ' on' : ''}" data-pin="${escape(item.id)}" title="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-pressed="${item.pinned}">📌</button>
+        <button class="pma-pin" data-pin="${escape(item.id)}" title="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-label="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-pressed="${item.pinned}">${icon('pin')}</button>
       </article>`).join('');
-    const body = filter === 'templates'
-      ? templatesHtml()
-      : !project() ? '<p class="pma-empty">Ouvrez un dossier.</p>'
-      : shown.length ? `<div class="pma-grid">${cards}</div>`
-      : `<p class="pma-empty">${filter === 'pinned' ? 'Aucun artifact épinglé.' : 'Aucun artifact. Demandez à l’assistant une page, un tableau de bord, un suivi ou une présentation : il la publie ici.'}</p>`;
+    const body = !project() ? '<p class="pma-empty">Ouvrez un dossier.</p>'
+      : cards ? `<div class="pma-grid">${cards}</div>`
+      : '<p class="pma-empty">Aucun artefact dans ce dossier.</p>';
     return `
-      <header class="pma-bar">
-        <h2>Artifacts</h2>
-        <div class="pma-tabs" role="tablist">
-          <button role="tab" aria-selected="${filter === 'all'}" data-filter="all">Artefacts</button>
-          <button role="tab" aria-selected="${filter === 'pinned'}" data-filter="pinned">Épinglés</button>
-          <button role="tab" aria-selected="${filter === 'templates'}" data-filter="templates">Templates</button>
-        </div>
-      </header>
+      <header class="pma-bar"><h2>Artefacts</h2></header>
       ${error ? `<p class="pma-error">${escape(error)}</p>` : ''}
-      ${notice ? `<p class="pma-notice">${escape(notice)}</p>` : ''}
-      ${body}`;
+      ${body}
+      ${wordTemplatesHtml()}`;
   }
 
   function threadsHtml() {
@@ -211,10 +204,10 @@ export function mount(container: HTMLElement, api: Host) {
     const open = threads.filter((thread) => !thread.resolved).length;
     return `
       <header class="pma-bar">
-        <button class="pma-back" data-back aria-label="Retour à la galerie">←</button>
+        <button class="pma-back" data-back aria-label="Retour à la galerie">${icon('back')}</button>
         <h2 title="${escape(detail.url)}">${escape(detail.title)}</h2>
         <select data-version aria-label="Version">${options}</select>
-        <button class="pma-pin${detail.pinned ? ' on' : ''}" data-pin="${escape(detail.id)}" aria-pressed="${detail.pinned}" title="${detail.pinned ? 'Désépingler' : 'Épingler'}">📌</button>
+        <button class="pma-pin" data-pin="${escape(detail.id)}" aria-pressed="${detail.pinned}" aria-label="${detail.pinned ? 'Désépingler' : 'Épingler'}" title="${detail.pinned ? 'Désépingler' : 'Épingler'}">${icon('pin')}</button>
         <button data-comments aria-pressed="${commentsOpen}">Commentaires${open ? ` (${open})` : ''}</button>
         <button data-copy title="Copier le lien">Lien</button>
         <button class="pma-danger" data-delete>${confirmDelete ? 'Confirmer la suppression' : 'Supprimer'}</button>
@@ -251,7 +244,6 @@ export function mount(container: HTMLElement, api: Host) {
 
   const act = async (work: () => Promise<void>) => {
     error = '';
-    notice = '';
     try { await work(); } catch (failure) { error = (failure as Error).message; }
     serialized = '';
     parts.head = '';
@@ -261,6 +253,15 @@ export function mount(container: HTMLElement, api: Host) {
   root.addEventListener('click', (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>('button, [data-open]');
     if (!target) return;
+    const file = target.dataset.word;
+    if (file) {
+      void act(async () => {
+        const response = await authenticatedFetch(`/api/piecemaker/legal-okf/word-templates/${encodeURIComponent(file)}`);
+        if (!response.ok) throw new Error('Impossible de télécharger le modèle Word.');
+        download(await response.blob(), file);
+      });
+      return;
+    }
     const pin = target.dataset.pin;
     if (pin) {
       event.stopPropagation();
@@ -272,29 +273,8 @@ export function mount(container: HTMLElement, api: Host) {
       });
       return;
     }
-    if (target.dataset.filter) { filter = target.dataset.filter as GalleryFilter; void act(loadGallery); return; }
     if (target.dataset.open) { void act(() => open(target.dataset.open!)); return; }
     if (target.hasAttribute('data-back')) { current = null; commentsOpen = false; void act(loadGallery).then(focus); return; }
-    if (target.dataset.template) {
-      const link = `piecemaker://template/${target.dataset.template}`;
-      const show = () => { notice = `Lien copié : ${link} — demandez à l’assistant de créer un artefact à partir de ce template.`; render(); };
-      void navigator.clipboard?.writeText(link).then(show, () => { notice = `Template à donner à l’assistant : ${link}`; render(); });
-      return;
-    }
-    if (target.hasAttribute('data-sync')) {
-      void (async () => {
-        syncing = true;
-        render();
-        await act(async () => {
-          await call(`artifact-templates/sync?${query()}`, {});
-          await loadTemplates();
-          notice = 'Dépôt synchronisé (aucune publication sur GitHub).';
-        });
-        syncing = false;
-        render();
-      })();
-      return;
-    }
     if (!current) return;
     const id = current.id;
     if (target.hasAttribute('data-comments')) { commentsOpen = !commentsOpen; render(); return; }
@@ -345,8 +325,7 @@ export function mount(container: HTMLElement, api: Host) {
     if (stopped || document.hidden) return;
     try {
       if (!current) {
-        if (filter === 'templates') templates = await call<TemplateItem[]>(`artifact-templates?${query()}`);
-        else await loadList();
+        await loadList();
         render(); return;
       }
       const fresh = await call<Detail>(`artifacts/${current.id}?${query()}`);

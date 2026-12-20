@@ -1,0 +1,166 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { artifactToolContracts } from '../../../piecemaker/vendor/mcp/artifacts/contracts.mjs';
+import { featureToolContracts } from '../../../piecemaker/vendor/mcp/features/contracts.mjs';
+import {
+  catalogue,
+  describeOperations,
+  createCatalogue,
+  findOperation,
+  getProfileOperations,
+  legalCatalogueMetadata,
+  resolveOperation,
+  searchOperations,
+} from '../index.js';
+import type { Operation } from '../index.js';
+
+type ActionContract = { inputSchema: { action: unknown } };
+
+function contractActionValues(contract: ActionContract): readonly string[] {
+  const schema = contract.inputSchema.action as { options: readonly string[] } | { unwrap: () => { options: readonly string[] } };
+  return 'unwrap' in schema ? schema.unwrap().options : schema.options;
+}
+
+describe('registre MCP canonique', () => {
+  it('retrouve depuis le volet Word les commandes de liaison et de contrôle des sources', () => {
+    const search = searchOperations('fil', { query: 'docx sources' });
+    expect(search.ok && search.results.map(entry => entry.id)).toEqual(expect.arrayContaining(['features.case.link_note_source', 'features.case.check_docx_sources']));
+    expect(findOperation('features.case.check_docx_sources')?.origin.fixedParameters.pm).toEqual(['docx', 'sources']);
+  });
+
+  it('dirige les demandes Word vers le guide et décrit les vrais arguments de liaison', () => {
+    for (const [query, id] of [
+      ['lier une note', 'features.case.link_note_source'],
+      ['lier une note Word', 'features.case.link_note_source'],
+      ['relier plusieurs notes Word', 'features.case.link_note_sources'],
+      ['note de bas de page', 'features.case.link_note_source'],
+      ['vérifier les sources Word', 'features.case.check_docx_sources'],
+      ...['Word', 'modifier un docx', 'ajouter un commentaire Word', 'propositions', 'révision', 'rédiger un acte'].map((term) => [term, 'features.Feature.read']),
+    ]) {
+      const result = searchOperations('dossier', { query });
+      expect(result.ok && result.results[0]?.id, query).toBe(id);
+      if (id === 'features.Feature.read') expect(result.ok && result.results[0]?.description).toContain('docx-cli');
+    }
+    const result = describeOperations('dossier', { operations: ['features.case.link_note_source', 'features.case.check_docx_sources'] });
+    expect(result.ok && result.operations).toMatchObject([
+      { classification: 'action', inputSchema: { properties: { document: { type: 'string' }, note: { type: 'integer' }, quote: { type: 'string' } } } },
+      { classification: 'read', inputSchema: { required: ['document'] } },
+    ]);
+  });
+
+  it('applique les permissions des trois profils et conserve les deux lecteurs dans chacun', () => {
+    expect(resolveOperation('dossier', 'features.FeatureData.set')).toMatchObject({ allowed: true, classification: 'action' });
+    expect(resolveOperation('dossier', 'thread.reply')).toMatchObject({ allowed: false, reason: 'profile_forbidden' });
+    expect(resolveOperation('fil', 'thread.reply')).toMatchObject({ allowed: true, classification: 'action' });
+    expect(resolveOperation('coordinateur', 'project.start_thread')).toMatchObject({ allowed: true, classification: 'action' });
+    expect(resolveOperation('coordinateur', 'features.FeatureData.set')).toMatchObject({ allowed: false, reason: 'profile_forbidden' });
+    expect(resolveOperation('coordinateur', 'artifacts.Artifact.publish')).toMatchObject({ allowed: false, reason: 'profile_forbidden' });
+    for (const profile of ['dossier', 'fil', 'coordinateur'] as const) {
+      expect(resolveOperation(profile, 'legal.consulter_article').allowed).toBe(true);
+      expect(resolveOperation(profile, 'legal.consulter_decision').allowed).toBe(true);
+    }
+  });
+
+  it('retient les dix contrats de fil et sépare les deux décisions par leur portée', () => {
+    const thread = catalogue.filter((operation) => operation.origin.server === 'fil');
+    expect(thread).toHaveLength(10);
+    for (const operation of thread) {
+      expect(resolveOperation('fil', operation.id).allowed).toBe(true);
+      expect(resolveOperation('dossier', operation.id)).toMatchObject({ allowed: false, reason: 'profile_forbidden' });
+    }
+    expect(findOperation('thread.ask_decision')?.origin).toMatchObject({ server: 'fil', tool: 'ask_decision' });
+    expect(findOperation('project.ask_decision')?.origin).toMatchObject({ server: 'orchestrateur', tool: 'ask_decision' });
+    expect(findOperation('thread.ask_decision')?.contract).not.toBe(findOperation('project.ask_decision')?.contract);
+  });
+
+  it('ne donne aucune opération Features ou Artifacts au coordinateur', () => {
+    const coordinateur = getProfileOperations('coordinateur');
+    expect(coordinateur.some(({ origin }) => origin.server === 'features' || origin.server === 'artifacts')).toBe(false);
+    expect(coordinateur.filter(({ origin }) => origin.server === 'orchestrateur')).toHaveLength(38);
+    for (const operation of catalogue.filter(({ origin }) => origin.server === 'orchestrateur')) {
+      expect(resolveOperation('coordinateur', operation.id).allowed).toBe(true);
+    }
+  });
+
+  it('refuse les identifiants inconnus, les collisions et les opérations sans classification', () => {
+    expect(resolveOperation('dossier', 'does.not.exist')).toMatchObject({ allowed: false, reason: 'unknown_operation' });
+    expect(() => createCatalogue([...catalogue, catalogue[0]])).toThrow(/collision/);
+    const incomplete = { ...catalogue[0], classification: undefined } as unknown as Operation;
+    expect(() => createCatalogue([incomplete])).toThrow(/non classifiée/);
+  });
+
+  it('classe les écritures, les commandes SQL, les scripts et les lots composites comme actions', () => {
+    for (const id of [
+      'features.FeatureData.set',
+      'features.FeatureData.batch',
+      'features.case.query_database',
+      'features.case.convert_documents',
+      'artifacts.ArtifactData.batch',
+      'artifacts.ArtifactTemplates.run',
+    ]) {
+      expect(findOperation(id)?.classification).toBe('action');
+    }
+  });
+
+  it('dérive chaque opération composite de l’énumération d’action de son contrat', () => {
+    const compositeServers: readonly { server: 'features' | 'artifacts'; contracts: Record<string, ActionContract> }[] = [
+      { server: 'features', contracts: featureToolContracts },
+      { server: 'artifacts', contracts: artifactToolContracts },
+    ];
+    for (const { server, contracts } of compositeServers) {
+      for (const [tool, contract] of Object.entries(contracts)) {
+        const values = contractActionValues(contract);
+        const expected = server === 'features' && tool === 'Feature'
+          ? values.filter((action) => action !== 'run')
+          : values;
+        const registered = catalogue
+          .filter((operation) => operation.origin.server === server
+            && operation.origin.tool === tool
+            && operation.origin.action === operation.id.split('.').at(-1))
+          .map((operation) => operation.origin.action);
+        expect(registered).toHaveLength(expected.length);
+        expect(new Set(registered)).toEqual(new Set(expected));
+        for (const action of expected) {
+          expect(findOperation(`${server}.${tool}.${action}`)).toMatchObject({
+            origin: { server, tool, action, fixedParameters: { action } },
+          });
+        }
+      }
+    }
+  });
+
+  it('classe les guides quickstart en lecture et les ouvertures de volet en action', () => {
+    expect(findOperation('features.Feature.quickstart')?.classification).toBe('read');
+    expect(findOperation('artifacts.Artifact.quickstart')?.classification).toBe('read');
+    expect(findOperation('features.Feature.open')?.classification).toBe('action');
+    expect(findOperation('artifacts.Artifact.open')?.classification).toBe('action');
+  });
+
+  it('consulte les contrats et métadonnées juridiques sans initialiser de moteur', () => {
+    expect(catalogue.length).toBeGreaterThan(0);
+    expect(findOperation('legal.consulter_article')?.contract).toBeDefined();
+    expect(legalCatalogueMetadata.initializeInstructions).toEqual(expect.any(String));
+    expect(legalCatalogueMetadata.instructionsConnexion).toEqual(expect.any(String));
+    expect(legalCatalogueMetadata.resources[0].uri).toBe('resource://dictionnaire-juridique');
+  });
+
+  it('importe le registre sans lancer de processus', async () => {
+    const processCalls = {
+      exec: vi.fn(),
+      execFile: vi.fn(),
+      fork: vi.fn(),
+      spawn: vi.fn(),
+      spawnSync: vi.fn(),
+    };
+    vi.resetModules();
+    vi.doMock('node:child_process', () => processCalls);
+    try {
+      const { catalogue: readCatalogue } = await import('../catalogue.js');
+      expect(readCatalogue.length).toBeGreaterThan(0);
+      expect(Object.values(processCalls).every((call) => call.mock.calls.length === 0)).toBe(true);
+    } finally {
+      vi.doUnmock('node:child_process');
+      vi.resetModules();
+    }
+  });
+});

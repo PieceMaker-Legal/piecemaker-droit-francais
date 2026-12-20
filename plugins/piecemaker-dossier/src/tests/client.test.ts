@@ -36,6 +36,26 @@ beforeEach(() => {
 afterEach(() => { unmount(container); dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Case index', () => {
+  it('filtre les pièces dans le même index IDE sans changer la préférence du dossier', async () => {
+    vi.mocked(mountIndexAnalysis).mockClear();
+    vi.stubGlobal('localStorage', dom.window.localStorage);
+    const preference = '1';
+    localStorage.setItem('pmd-index-chronologie', preference);
+    container.dataset.ideDossier = 'index';
+    mount(container, { context: { theme: 'light', project: { name: graph.projectId, path: '/dossier-exemple' }, session: null }, onContextChange: () => () => undefined, rpc: vi.fn(), openFileInEditor: vi.fn() } as never);
+    await vi.waitFor(() => expect(mountIndexAnalysis).toHaveBeenCalledOnce());
+    const chronology = vi.mocked(mountIndexAnalysis).mock.calls[0][3]!;
+    const toggle = () => container.querySelector<HTMLButtonElement>('[data-action="index-chronology"]')!;
+    expect(chronology.active()).toBe(false);
+    toggle().click();
+    expect(chronology.active()).toBe(true);
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    toggle().click();
+    expect(chronology.active()).toBe(false);
+    expect(mountIndexAnalysis).toHaveBeenCalledOnce();
+    expect(localStorage.getItem('pmd-index-chronologie')).toBe(preference);
+  });
+
   it('affiche la revue de l’Index dans l’onglet même, sans tableau à part ni fenêtre', async () => {
     vi.mocked(mountIndexAnalysis).mockClear();
     const shown = vi.fn();
@@ -251,4 +271,47 @@ describe('Dossier edit action', () => {
     window.dispatchEvent(new window.Event('piecemaker:mapping-show'));
     expect(container.querySelector('.pmd-mapping-dialog')).not.toBeNull();
   });
+});
+
+it('empile les parties dans le volet étroit et permet le clic et le dépôt', async () => {
+  const thirdParty = { ...graph.nodes[0], id: 'entity:TIERS_01', label: 'Société Gamma', data: { code: 'TIERS_01' } };
+  vi.mocked(knowledgeApi.graph).mockResolvedValue({ ...graph, nodes: [...graph.nodes, thirdParty] });
+  container.style.width = '310px';
+  container.parentElement!.dataset.tab = 'fiche';
+  container.dataset.ideDossier = 'parties';
+  const openFileInEditor = vi.fn();
+  const update = vi.spyOn(knowledgeApi, 'update').mockResolvedValue(graph);
+  mount(container, { context: { theme: 'light', project: { name: graph.projectId, path: '/dossier-exemple' }, session: null }, onContextChange: () => () => undefined, openFileInEditor });
+  const card = () => container.querySelector<HTMLElement>('.pmd-profile-card[draggable=true]')!;
+  await vi.waitFor(() => expect(card()).toBeTruthy());
+  expect(dom.window.getComputedStyle(container.querySelector('.pmd-party-columns')!).flexDirection).toBe('column');
+  const click = (selector: string) => container.querySelector<HTMLElement>(selector)!.click();
+  click('[data-party-picker="adversaire"] span');
+  expect(container.querySelector('.pmd-party-picker')).not.toBeNull();
+  click('[data-party-kind="person"]');
+  expect(container.querySelector<HTMLSelectElement>('[name="partySide"]')?.value).toBe('adversaire');
+  click('[data-node-form] [data-close]');
+  click('[data-node-menu]');
+  click('[data-edit-node] span');
+  expect(openFileInEditor).not.toHaveBeenCalled();
+  expect(container.querySelector<HTMLInputElement>('[data-node-form] [name="label"]')?.value).toBe(graph.nodes[0].label);
+  click('[data-node-form] [data-close]');
+  click('[data-node-menu]');
+  click('[data-delete-node]');
+  expect(container.querySelector('[data-delete-scope]')).not.toBeNull();
+  click('.pmd-modal [data-close]');
+  expect(update).not.toHaveBeenCalled();
+  const toggle = container.querySelector<HTMLButtonElement>('.pmd-tiers-toggle')!;
+  toggle.click();
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(dom.window.getComputedStyle(toggle).flexDirection).toBe('row');
+  expect(dom.window.getComputedStyle(toggle.querySelector('.pmd-tiers-label')!).display).toBe('block');
+  card().querySelector<HTMLElement>('.pmd-card-title')!.click();
+  expect(openFileInEditor).toHaveBeenCalledWith('piecemaker://identity/open/' + encodeURIComponent(graph.nodes[0].label));
+  card().dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
+  const target = container.querySelector<HTMLElement>('[data-party-drop="adversaire"]')!;
+  target.dispatchEvent(new dom.window.Event('dragover', { bubbles: true }));
+  expect(target.dataset.dropActive).toBe('true');
+  target.dispatchEvent(new dom.window.Event('drop', { bubbles: true }));
+  await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
 });

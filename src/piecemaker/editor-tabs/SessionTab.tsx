@@ -33,7 +33,8 @@ async function loadSession(id: string): Promise<SideConversation | null> {
       __provider: details.provider,
       __projectId: details.project?.projectId,
     },
-    historyEnd: Date.parse(details.createdAt) + FORK_COPY_MARGIN_MS,
+    // Only a fork starts with a copy of another session's history to hide.
+    historyEnd: details.forkedFromSessionId ? Date.parse(details.createdAt) + FORK_COPY_MARGIN_MS : 0,
   };
 }
 
@@ -41,7 +42,7 @@ function Notice({ children }: { children: string }) {
   return <div role="status" className="flex h-full items-center justify-center bg-background p-6 text-center text-sm text-muted-foreground">{children}</div>;
 }
 
-export function SessionTab({ id, fullHistory = false }: { id: string; fullHistory?: boolean }) {
+export function SessionTab({ id, fullHistory = false, onNavigateToSession = openSession }: { id: string; fullHistory?: boolean; onNavigateToSession?: (id: string) => void }) {
   const { selectedProject, openSettings } = useProjectMainState();
   const { ws, sendMessage } = useWebSocket();
   const { showRawParameters, showThinking, sendByCtrlEnter } = useUiPreferences();
@@ -85,7 +86,7 @@ export function SessionTab({ id, fullHistory = false }: { id: string; fullHistor
           ws={ws}
           sendMessage={sendMessage}
           onFileOpen={openFile}
-          onNavigateToSession={openSession}
+          onNavigateToSession={onNavigateToSession}
           onShowSettings={openSettings}
           showRawParameters={showRawParameters}
           showThinking={showThinking}

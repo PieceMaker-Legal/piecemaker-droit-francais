@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 
 import type { CitationPassage } from '@/piecemaker/citations/citationPassage';
 import '@/piecemaker/citations/citations.css';
@@ -38,7 +39,7 @@ async function findPassagePage(pdf: PdfDocument, quote: string, preferred?: numb
 }
 
 /** Used by FileDocumentEditor to show a cited PDF page with the quoted passage marked. */
-export function PdfPassageViewer({ file, projectId, passage, isSidebar }: PdfPassageViewerProps) {
+export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose }: PdfPassageViewerProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pdfRef = useRef<PdfDocument | null>(null);
@@ -130,7 +131,7 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar }: PdfPas
   return (
     <div className={`piecemaker-file-document piecemaker-pdf-passage ${isSidebar ? '' : 'fixed inset-0 z-[9999] bg-background'}`}>
       <header className="piecemaker-file-document-header">
-        <span className="truncate" title={file.path}>{file.name}</span>
+        <span className="min-w-0 truncate" title={file.path}>{file.name}</span>
         {pageCount > 1 && (
           <span className="piecemaker-pdf-passage-pager">
             <button type="button" disabled={pageNumber <= 1} onClick={() => setPageNumber((current) => current - 1)} aria-label="Page précédente">‹</button>
@@ -138,6 +139,7 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar }: PdfPas
             <button type="button" disabled={pageNumber >= pageCount} onClick={() => setPageNumber((current) => current + 1)} aria-label="Page suivante">›</button>
           </span>
         )}
+        <button type="button" onClick={onClose} aria-label="Fermer le PDF" title="Fermer"><X /></button>
       </header>
       {(error || !projectId) && <p role="alert" className="piecemaker-file-document-error">{error ?? 'Dossier indisponible.'}</p>}
       <div ref={frameRef} className="piecemaker-file-document-body piecemaker-pdf-passage-frame">

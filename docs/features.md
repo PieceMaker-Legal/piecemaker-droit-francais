@@ -75,7 +75,7 @@ Le hook PostToolUse traite `mcp__features__Feature` avec `action: run` comme la 
 
 ## Déclaration
 
-`BUNDLED_SERVERS` de `server/piecemaker/mcp-declaration.ts` déclare `features` dans chaque dossier, comme `legifrance` (`.mcp.json`, `.codex/config.toml`, `.vibe/config.toml`). Le serveur MCP prend le dossier courant comme racine.
+Les dossiers ne déclarent plus `features` seul : le serveur unifié `piecebridge` expose les opérations Features dans son profil `dossier` (`docs/mcp-unifie.md`), à côté des outils Artifacts et juridiques. Le moteur `vendor/mcp/features/` reste inchangé derrière la façade ; le serveur MCP historique prend toujours le dossier courant comme racine.
 
 ## Limites connues
 

@@ -18,11 +18,11 @@ test('builds a prompt with the document, the comment, the passage, its paragraph
     paragraphs: 'La Société Exemple SAS\nest assignée sous huit jours.',
     question: ' Ce délai est-il exact ? ',
   });
-  assert.match(prompt, /« acte\.docx » \(\/dossier\/acte\.docx\), commentaire c7\./);
+  assert.match(prompt, /« acte\.docx » \(\/dossier\/acte\.docx\), comment c7\./);
   assert.match(prompt, /> Société Exemple SAS\n> est assignée/);
-  assert.match(prompt, /Paragraphe du passage :\n> La Société Exemple SAS\n> est assignée sous huit jours\./);
-  assert.match(prompt, /\n\nCe délai est-il exact \?\n\nTa réponse dans ce chat est copiée telle quelle en réponse au commentaire/);
-  assert.match(prompt, /`docx comments list` donne l’ancre de c7/);
+  assert.match(prompt, /Surrounding paragraph\n> La Société Exemple SAS\n> est assignée sous huit jours\./);
+  assert.match(prompt, /\n\nCe délai est-il exact \?\n\nReply directly in the thread/);
+  assert.match(prompt, /exact heading Propositions.*replacement text/);
 });
 
 test('omits the paragraph when the passage already covers it', () => {
@@ -34,7 +34,7 @@ test('omits the paragraph when the passage already covers it', () => {
     paragraphs: 'Paragraphe entier.',
     question: 'Exact ?',
   });
-  assert.ok(!prompt.includes('Paragraphe du passage'));
+  assert.ok(!prompt.includes('Surrounding paragraph'));
 });
 
 test('returns null until the question reaches the transcript', () => {

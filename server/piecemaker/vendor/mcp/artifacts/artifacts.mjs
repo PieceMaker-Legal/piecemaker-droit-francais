@@ -168,7 +168,7 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
       type: meta.type ?? null, pinned: Boolean(meta.pinned), version: current?.version ?? 0, versions: meta.versions.length,
       created_at: meta.created_at, updated_at: meta.updated_at, capabilities: meta.capabilities ?? {},
       ...(meta.tag && { tag: meta.tag }),
-      ...(meta.document && { format: 'docx' }),
+      ...(meta.document && { format: /\.docx$/i.test(meta.document) ? 'docx' : 'file' }),
     };
   }
 
@@ -291,9 +291,13 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
     },
     markSeen(id) { seen.set(id, load(id).versions.at(-1)?.version ?? 0); },
 
-    publishDocument({ filePath, title, description, icon, pin }) {
+    publishDocument({ filePath, title, description, icon, pin, linkOnly = false }) {
       const document = artifactProjectFile(root, filePath);
-      if (!/\.docx$/i.test(document)) fail('invalid_argument', 'Expected a .docx document.');
+      if (linkOnly) {
+        const existing = ids().map(load).find((entry) => entry.document === document);
+        if (existing) return { ...summary(existing), created: false, published_files: [document] };
+      }
+      if (!linkOnly && !/\.docx$/i.test(document)) fail('invalid_argument', 'Expected a .docx document.');
       checkText('description', description, LIMITS.description);
       checkText('icon', icon, LIMITS.icon);
       const resolvedTitle = title || path.basename(document, path.extname(document));
@@ -362,6 +366,7 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
       const meta = load(idOf(url));
       seen.set(meta.id, meta.versions.at(-1)?.version ?? 0);
       const version = versionOf(meta, ver);
+      if (meta.document && !/\.docx$/i.test(meta.document)) fail('permission_denied', 'Open this linked file in PieceMaker.');
       if (meta.document && (!published || published === meta.document)) {
         const document = artifactProjectFile(root, meta.document);
         return { meta: summary(meta), version: version.version, path: document, file: path.resolve(root, document), type: contentTypeOf(document) };

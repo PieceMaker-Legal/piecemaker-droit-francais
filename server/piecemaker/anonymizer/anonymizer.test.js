@@ -519,6 +519,41 @@ test('le retour à l\'humain ignore la casse du code et rend la forme principale
   assert.equal(deanonymize('voir Personne_Physique_01', dictionary), 'voir Jean Dupont');
 });
 
+test('un code soudé au mot précédent par le masquage non borné revient à l\'humain', () => {
+  const dictionary = buildDictionary({
+    mapping: { Exemplon: 'PAYS_01' },
+    reverse_mapping: { PAYS_01: ['Exemplon'] },
+  }, 1);
+  const url = 'https://www.contreexemplon.gouv.fr/codes/article_lc/FAKE000000000001';
+  const coded = anonymize(url, dictionary);
+
+  assert.equal(coded, 'https://www.contrePAYS_01.gouv.fr/codes/article_lc/FAKE000000000001');
+  assert.equal(deanonymize(coded, dictionary), url);
+});
+
+test('un code soudé à un mot garde l\'orthographe d\'une entité en plusieurs mots', () => {
+  const dictionary = buildDictionary({
+    mapping: { 'Jean Dupont': 'PERSONNE_1' },
+    reverse_mapping: { PERSONNE_1: ['Jean Dupont'] },
+  }, 1);
+  const text = 'ContactJean Dupont';
+  const coded = anonymize(text, dictionary);
+
+  assert.equal(coded, 'ContactPERSONNE_1');
+  assert.equal(deanonymize(coded, dictionary), text);
+});
+
+test('un code précédé d\'un chiffre n\'est pas réidentifié, un code soudé à un soulignement l\'est', () => {
+  const dictionary = buildDictionary({
+    mapping: { 'Jean Dupont': 'PERSONNE_1', 'Anne Martin': 'PERSONNE_12' },
+    reverse_mapping: { PERSONNE_1: ['Jean Dupont'], PERSONNE_12: ['Anne Martin'] },
+  }, 1);
+
+  assert.equal(deanonymize('PERSONNE_1234', dictionary), 'PERSONNE_1234');
+  assert.equal(deanonymize('2PERSONNE_1', dictionary), '2PERSONNE_1');
+  assert.equal(deanonymize('_PERSONNE_1', dictionary), '_Jean Dupont');
+});
+
 test('le bundle de confiance garde les racines publiques et ajoute l’autorité locale', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'piecemaker-trust-'));
   try {

@@ -6,8 +6,9 @@ import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
 import { normalizeProviderConnector, opencodeConfigPath, prepareConnectorInstallation } from './library/connector-installation.js';
 import { readJson, readToml } from './library/provider-connectors.js';
+import { declareUnifiedMcpServer, removeUnifiedMcpServer } from './unified-mcp-declaration.js';
 
-export function vendorMcpServer(name: string) {
+function vendorMcpServer(name: string) {
   const applicationRoot = findApplicationRoot(getModuleDirectory(import.meta.url));
   return {
     transport: 'stdio' as const,
@@ -138,16 +139,29 @@ function retiredServersGone(workspace: string): boolean {
   });
 }
 
+function declareBundledServers(workspace: string): void {
+  for (const server of BUNDLED_SERVERS) {
+    const config = vendorMcpServer(server.name);
+    if (isDeclared(workspace, server.name, config, server.skipClaude)) continue;
+    prepareConnectorInstallation(workspace, server.name, config, true, server.skipClaude)();
+  }
+  approveCodexTools(workspace);
+}
+
 export function declarePieceMakerServer(workspace: string): void {
   try {
     if (!retiredServersGone(workspace)) removeRetiredServers(workspace);
-    for (const server of BUNDLED_SERVERS) {
-      const config = vendorMcpServer(server.name);
-      if (isDeclared(workspace, server.name, config, server.skipClaude)) continue;
-      prepareConnectorInstallation(workspace, server.name, config, true, server.skipClaude)();
-    }
-    approveCodexTools(workspace);
+    declareUnifiedMcpServer(workspace);
   } catch (error) {
     console.warn(`[piecemaker] déclaration du serveur MCP impossible dans ${workspace} : ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+export function rollbackUnifiedMcpServer(workspace: string): void {
+  try {
+    removeUnifiedMcpServer(workspace);
+    declareBundledServers(workspace);
+  } catch (error) {
+    console.warn(`[piecemaker] retour arrière du serveur MCP unifié impossible dans ${workspace} : ${error instanceof Error ? error.message : String(error)}`);
   }
 }

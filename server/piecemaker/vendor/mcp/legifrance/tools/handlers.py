@@ -469,8 +469,12 @@ def _lignes_filtres(plan: Dict[str, Any]) -> list[str]:
 
 
 def handle_recherche_jurisprudence(args: Dict[str, Any], user_id: str) -> Dict[str, Any]:
+    fiche = os.environ.get("PIECEMAKER_FICHE_PARTIE") == "1"
+    if fiche:
+        args = dict(args, juridictions=recherche.JURIDICTIONS, matiere=list(recherche.MATIERES_CASSATION),
+                    types_premiere_instance=list(recherche.FAMILLES_PREMIER_DEGRE))
     try:
-        plan = recherche.preparer(args)
+        plan = recherche.preparer(args, dates_par_defaut=False) if fiche else recherche.preparer(args)
     except recherche.RechercheInvalide as erreur:
         return create_response(f"<tool-use-error>\n{erreur}\n</tool-use-error>", is_error=True)
 
@@ -485,6 +489,22 @@ def handle_recherche_jurisprudence(args: Dict[str, Any], user_id: str) -> Dict[s
         )
 
     resultats = collecte["resultats"]
+    if fiche:
+        decisions = []
+        for resultat in resultats:
+            decision = {cle: resultat.get(cle) for cle in ("id", "titre", "date", "lien", "source", "numeros")}
+            decision["juridiction"] = recherche.LIBELLES_JURIDICTIONS[resultat["juridiction"]]
+            texte = resultat.get("decision") or {}
+            if texte:
+                decision["titre"] = recherche.titre_judilibre(texte, decision["titre"])
+                decision["juridiction"] = texte.get("location") or decision["juridiction"]
+                parties = re.split(r"(?im)^\s*par\s+ces\s+motifs\b", str(texte.get("text") or ""))
+                if len(parties) > 1:
+                    decision["dispositif"] = [ligne.strip() for ligne in parties[-1].strip(" :\n").splitlines() if ligne.strip()]
+            if resultat.get("judilibre"):
+                decision["judilibre"] = resultat["judilibre"]["lien"]
+            decisions.append(decision)
+        return create_response(json.dumps({"decisions": decisions, "avertissements": collecte["avertissements"]}, ensure_ascii=False))
     debut = (page_number - 1) * page_size
     page = resultats[debut:debut + page_size]
     parts = [

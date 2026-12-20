@@ -185,6 +185,30 @@ test('un appel MCP Feature run déclenche le même contrôle que la commande pm'
   assert.deepEqual(await call(prepare, 'mcp__autre__Feature'), []);
 });
 
+test('un appel compact pm_act ou un nom natif features.* du serveur unifié donne au Hérisson l’identité Features', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { featureReport } = await load();
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'herisson-unifie-'));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dossier, '.piecemaker'));
+  const checks = (payload) => { const pm = fakePm('Recherche « Rupture fictive » : bloquée'); return featureReport(payload, { run: pm.run }).then((report) => ({ calls: pm.calls.map((call) => call.args), report })); };
+  const compact = await checks({ tool_name: 'mcp__piecebridge__pm_act', cwd: dossier, tool_input: { operation: 'features.tabular_review.prepare_review', args: { mode: 'recherche', name: 'Rupture fictive' } } });
+  assert.deepEqual(compact.calls, [`tabular_review verifier --dossier ${dossier}`]);
+  assert.match(compact.report.hookSpecificOutput.additionalContext, /Automatic check \(revue\): pm tabular_review verifier/);
+  assert.match(compact.report.hookSpecificOutput.additionalContext, /Recherche « Rupture fictive » : bloquée/);
+  const natif = await checks({ tool_name: 'mcp__piecebridge__features.tabular_review.prepare_review', cwd: dossier, tool_input: { mode: 'recherche', name: 'Rupture fictive' } });
+  assert.deepEqual(natif.calls, [`tabular_review verifier --dossier ${dossier}`]);
+  const canonique = await checks({ tool_name: 'mcp__piecebridge__pm_act', cwd: dossier, tool_input: {}, canonical_operation: 'features.tabular_review.prepare_review', canonical_arguments: { mode: 'recherche', name: 'Rupture fictive' } });
+  assert.deepEqual(canonique.calls, [`tabular_review verifier --dossier ${dossier}`]);
+  const moteur = await checks({ tool_name: 'mcp__piecebridge__pm_act', cwd: dossier, tool_input: {}, canonical_operation: 'features.tabular_review.prepare_review', canonical_arguments: { action: 'run', name: 'tabular_review', command: 'prepare_review', args: { mode: 'recherche' } } });
+  assert.deepEqual(moteur.calls, [`tabular_review verifier --dossier ${dossier}`]);
+  const sansCommande = await checks({ tool_name: 'mcp__piecebridge__pm_read', cwd: dossier, tool_input: { operation: 'features.tabular_review.list_reviews', args: {} } });
+  assert.deepEqual(sansCommande.calls, []);
+  const lecture = await checks({ tool_name: 'mcp__piecebridge__features.Feature.list', cwd: dossier, tool_input: {} });
+  assert.deepEqual(lecture.calls, []);
+});
+
 test('une commande pm tabular_review preparer ou lancer vérifie le brouillon', async () => {
   const { featureReport } = await load();
   const dossier = require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'herisson-'));

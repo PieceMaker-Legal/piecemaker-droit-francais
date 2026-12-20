@@ -30,6 +30,22 @@ export function resolveLink(from: string, target: string): string | null {
 
 const linksOf = (id: string, body: string): string[] => [...body.matchAll(LINK)].map((match) => resolveLink(id, match[1])).filter((value): value is string => Boolean(value));
 
+export function wordTemplates(root: string) {
+  const assets = path.join(root, 'assets');
+  const templates = path.join(root, 'templates');
+  if (![assets, templates].every((folder) => fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory())) return [];
+  const files = new Set(fs.readdirSync(assets, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name));
+  return fs.readdirSync(templates, { withFileTypes: true }).flatMap((entry) => {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) return [];
+    const { frontmatter } = splitFrontmatter(fs.readFileSync(path.join(templates, entry.name), 'utf8'));
+    const resource = text(frontmatter.resource);
+    if (frontmatter.type !== 'Template' || !resource.startsWith('/assets/')) return [];
+    const file = resource.slice('/assets/'.length).replace(/\.pdf$/i, '.docx');
+    if (!/\.docx?$/i.test(file) || !files.has(file)) return [];
+    return [{ file, title: text(frontmatter.title) || file }];
+  }).sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+}
+
 /** Graphe et liste de la Library : concepts, liens, et pour chaque template ses projets attachés et ses guidelines. */
 export function readLibrary(root: string) {
   if (!fs.existsSync(path.join(root, 'index.md'))) return { concepts: [], edges: [], templates: [] };

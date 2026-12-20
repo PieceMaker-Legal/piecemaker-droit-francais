@@ -1,1 +1,1 @@
-export { DocxReviewPanel } from '@/modules/docx-review/DocxReviewPanel';
+export { DocxReviewHistory, DocxReviewPanel } from '@/modules/docx-review/DocxReviewPanel';

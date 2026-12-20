@@ -32,6 +32,7 @@ export function installModelDiscovery(registry: ProviderLookup, options: ModelDi
     warn = (message) => console.warn(message),
   } = options;
 
+  const refreshers = new Map<string, () => Promise<ProviderModelsDefinition>>();
   for (const [provider, discover] of Object.entries(discoverers)) {
     const models = registry.resolveProvider(provider).models;
     const curated = models.getSupportedModels.bind(models);
@@ -62,6 +63,11 @@ export function installModelDiscovery(registry: ProviderLookup, options: ModelDi
       return served;
     };
 
+    refreshers.set(provider, async () => {
+      if (refreshing) await refreshing;
+      return refresh();
+    });
     void models.getSupportedModels();
   }
+  return (provider: string) => refreshers.get(provider)?.();
 }

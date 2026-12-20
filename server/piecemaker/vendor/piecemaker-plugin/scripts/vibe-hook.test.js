@@ -41,6 +41,8 @@ test('traduit les noms d’outils Vibe en noms Claude', async () => {
     ['Read', 'Write', 'Edit', 'Grep', 'Bash', 'Bash', 'Bash', 'Task', 'mcp__legifrance__Search_Jurisprudence', 'autre']);
   assert.deepEqual(['file_system.read_file', 'file_system.write_file', 'file_system.search_replace', 'file_system.bash', 'process.start', 'subagent.spawn', 'mcp_legifrance.Search_Code'].map(claudeToolName),
     ['Read', 'Write', 'Edit', 'Bash', 'Bash', 'Task', 'mcp__legifrance__Search_Code']);
+  assert.deepEqual(['piecebridge_pm_act', 'piecebridge_pm_read', 'piecebridge_legal.Search_Jurisprudence', 'piecebridge_legal.consulter_article', 'piecebridge_features.tabular_review.prepare_review', 'features_Feature', 'legifrance_consulter_decision'].map(claudeToolName),
+    ['mcp__piecebridge__pm_act', 'mcp__piecebridge__pm_read', 'mcp__piecebridge__legal.Search_Jurisprudence', 'mcp__piecebridge__legal.consulter_article', 'mcp__piecebridge__features.tabular_review.prepare_review', 'mcp__features__Feature', 'mcp__legifrance__consulter_decision']);
 });
 
 test('protect-originals refuse la lecture d’une pièce protégée', () => {
@@ -63,6 +65,31 @@ test('guard-legal-search réserve Search_* au sous-agent research-maker', () => 
   fs.mkdirSync(child, { recursive: true });
   fs.writeFileSync(path.join(parent, 'meta.json'), JSON.stringify({ child_sessions: [{ session_id: 'enfant-1', agent: 'research-maker', relative_path: 'agents/enfant' }] }));
   assert.equal(hook('guard-legal-search.mjs', { ...search, session_id: 'enfant-1', parent_session_id: 'p1', transcript_path: path.join(child, 'messages.jsonl') }), null);
+});
+
+for (const name of ['mcp_legifrance.Search_Code', 'mcp_piecebridge.legal_Search_Code', 'mcp_piecebridge.pm_read', 'mcp_piecebridge.pm_act',
+  'legifrance_Search_Code', 'piecebridge_legal.Search_Code', 'piecebridge_pm_read', 'piecebridge_pm_act']) {
+  test(`guard-legal-search refuse ${name} hors research-maker`, () => {
+    const args = { query: 'bail fictif', agent_type: 'research-maker' };
+    const input = name.includes('pm_') ? { operation: 'legal.Search_Code', args } : args;
+    assert.equal(hook('guard-legal-search.mjs', pre(name, input))?.decision, 'deny');
+  });
+}
+
+test('les consultations compactes restent accessibles hors research-maker', () => {
+  assert.equal(hook('guard-legal-search.mjs', pre('mcp_piecebridge.pm_read', { operation: 'legal.consulter_article', args: { article_id: 'TEST' } })), null);
+});
+
+test('le Hérisson reconnaît les commandes Features de Vibe et ignore les lectures', async () => {
+  const { claudePayload } = await load();
+  const { commandChecks } = await import(pathToFileURL(script('herisson.mjs')).href);
+  const checks = (name, input) => commandChecks(claudePayload({ ...pre(name, input), hook_event_name: 'post_tool', tool_status: 'success' })).map(({ feature }) => feature.nom);
+  const args = { mode: 'recherche', name: 'Revue fictive' };
+  assert.deepEqual(checks('mcp_features.Feature', { action: 'run', name: 'tabular_review', command: 'prepare_review', args }), ['revue']);
+  assert.deepEqual(checks('mcp_piecebridge.features_tabular_review_prepare_review', args), ['revue']);
+  assert.deepEqual(checks('piecebridge_features.tabular_review.prepare_review', args), ['revue']);
+  assert.deepEqual(checks('mcp_piecebridge.pm_act', { operation: 'features.tabular_review.prepare_review', args }), ['revue']);
+  assert.deepEqual(checks('mcp_piecebridge.pm_read', { operation: 'features.Feature.list', args: {} }), []);
 });
 
 test('la garde des secrets refuse par code 2 et le motif passe à Vibe', () => {

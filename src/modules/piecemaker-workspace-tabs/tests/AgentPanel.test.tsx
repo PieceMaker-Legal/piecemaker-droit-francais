@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { withWorkspacePanels, WorkspaceIconTabs } from '@/modules/piecemaker-workspace-tabs';
 import { AgentChatCard } from '@/modules/piecemaker-workspace-tabs/agent/AgentCards';
@@ -131,7 +131,7 @@ it('liste les fils, les décisions à traiter et ouvre le chat du fil dans le vo
   expect(screen.getByTestId('location').textContent).toBe('/session/agent-1');
   fireEvent.click(screen.getByRole('button', { name: 'Retour aux fils de discussion' }));
   expect(screen.queryByText('Session s1 dans /dossiers/exemple-fil')).toBeNull();
-  expect(screen.getByText('Fils de discussion')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'Fils de discussion' }).getAttribute('aria-selected')).toBe('true');
 });
 
 it('limite le catalogue Auto au fournisseur effectif et envoie le choix par défaut', async () => {
@@ -240,6 +240,9 @@ const Workspace = withWorkspacePanels((props) => <>
   <WorkspaceIconTabs activeTab={props.activeTab} setActiveTab={props.setActiveTab} shouldShowTasksTab={false} shouldShowBrowserTab={false} />
   {props.selectedProject?.fullPath === CENTRAL && <AgentChatCard card={{ messageId: 'm1', decisions: [], outputs: [{ kind: 'file', ref: `${PROJECT}/note.docx`, title: 'Note Dupont' }] }} project={CENTRAL} />}
 </>);
+
+// The panel body is loaded on first use; under load that can outlast findBy's delay.
+beforeAll(async () => { await import('@/modules/piecemaker-workspace-tabs/WorkspacePanels'); });
 
 function Harness({ sessionId, project = PROJECT }: { sessionId: string; project?: string }) {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
@@ -476,6 +479,7 @@ it('liste les dossiers de l’agent central dans le contexte, en ajoute un et mo
 it('montre le titre d’une routine et, au clic, son explication, sa répétition et l’artéfact créé', async () => {
   const data = state();
   const at = '2026-01-05T08:00:00Z';
+  data.artifacts = [{ url: 'piecemaker://artifact/veille-1', title: 'Veille du lundi', updated_at: at }];
   data.threads = [{ ...thread, id: 'f2', title: 'Veille jurisprudence', replies: [{ at, text: 'Fait.', outputs: [{ kind: 'artifact', ref: 'piecemaker://artifact/veille-1', title: 'Veille du lundi' }] }] }];
   data.schedules = [{ id: 's3', kind: 'cron', text: '', at: null, nextRunAt: at, cron: '0 8 * * 1', thread: { title: 'Veille jurisprudence', instructions: 'Relever les arrêts récents.', provider: 'claude' }, lastFiredAt: null }];
   calls.state = data;
@@ -488,12 +492,8 @@ it('montre le titre d’une routine et, au clic, son explication, sa répétitio
   expect(screen.getByText(/Relever les arrêts récents\./)).toBeTruthy();
   expect(screen.getByText('Chaque lundi à 08 h 00')).toBeTruthy();
   const card = screen.getByRole('button', { name: 'Ouvrir l’artéfact : Veille du lundi' });
-  const show = vi.fn();
-  window.addEventListener('piecemaker:artifacts-show', show);
   fireEvent.click(card);
-  window.removeEventListener('piecemaker:artifacts-show', show);
-  expect(show).toHaveBeenCalled();
-  expect((window as unknown as { __piecemakerArtifactsShow: { artifact: string } }).__piecemakerArtifactsShow.artifact).toBe('veille-1');
+  expect(await screen.findByRole('dialog', { name: 'Veille du lundi' })).toBeTruthy();
 });
 
 it('range les tâches arrêtées en Inactif et ne les supprime qu’après confirmation', async () => {
@@ -539,7 +539,7 @@ it('ouvre le document Word à gauche et la session de publication à droite depu
   const workspace = screen.getByRole('dialog', { name: 'Rapport fictif' });
   await within(workspace).findByText('Éditeur Word de Artifacts/rapport-fictif.docx');
   await within(within(workspace).getByRole('complementary', { name: 'Session de création' })).findByText('Session fil-createur');
-  fireEvent.click(within(workspace).getByRole('button', { name: 'Fermer l’artifact' }));
+  fireEvent.click(within(workspace).getByRole('button', { name: 'Fermer l’artefact' }));
   expect(screen.queryByRole('dialog', { name: 'Rapport fictif' })).toBeNull();
 });
 
@@ -613,13 +613,13 @@ it.each(['recherche', 'filtre'])('affiche un fil dans un groupe replié avec le 
   expect(screen.getByText('Classer les pièces')).toBeTruthy();
 });
 
-it('envoie l’état choisi d’un livrable et l’affiche après relecture', async () => {
+it('valide un livrable sans fil et affiche son état après relecture', async () => {
   calls.state = { ...state(), deliverables: [{ id: 'livrable-fictif', kind: 'document', ref: 'note-fictive.docx', title: 'Note fictive', state: 'brouillon', threadId: null, updatedAt: '2026-01-01T00:00:00Z' }] };
   render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
   fireEvent.click(await screen.findByRole('tab', { name: 'Contexte' }));
-  fireEvent.change(await screen.findByRole('combobox', { name: 'État de Note fictive' }), { target: { value: 'a_relire' } });
-  await waitFor(() => expect((screen.getByRole('combobox', { name: 'État de Note fictive' }) as HTMLSelectElement).value).toBe('a_relire'));
-  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/deliverable', body: { project: PROJECT, id: 'livrable-fictif', state: 'a_relire' }, method: 'PUT' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Valider' }));
+  await screen.findByText('Validé');
+  expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/deliverable', body: { project: PROJECT, id: 'livrable-fictif', state: 'valide' }, method: 'PUT' });
 });
 
 it('affiche la liste de progression d’un fil une seule fois, et un fil sans liste reste lisible', async () => {

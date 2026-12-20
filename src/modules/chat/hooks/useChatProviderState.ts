@@ -245,6 +245,9 @@ export function useChatProviderState({
   // `provider:field` pairs the user picked in this new chat, with the picked
   // value (null: cleared), which a project selection arriving afterwards keeps.
   const pickedProjectFieldsRef = useRef(new Map<string, string | null>());
+  // Permission mode picked per provider in a new chat that has no selected
+  // session yet: it outranks Réglages until another chat is shown.
+  const unsentPermissionPicksRef = useRef(new Map<LLMProvider, PermissionMode>());
 
   /** Drops one project value once the user picks that field themselves. */
   const clearProjectSelectionField = useCallback((targetProvider: LLMProvider, field: ProjectSelectionField) => {
@@ -675,6 +678,7 @@ export function useChatProviderState({
   // Picks belong to one new chat; a provider switch inside it keeps them.
   useEffect(() => {
     pickedProjectFieldsRef.current = new Map();
+    unsentPermissionPicksRef.current = new Map();
   }, [newSessionTrigger, selectedProjectPath, selectedSessionId]);
 
   // A new chat starts from what the project's latest session ran with.
@@ -729,6 +733,7 @@ export function useChatProviderState({
       const sessionSavedMode = selectedSessionId
         ? (activeSessionSelection?.permissionMode ?? localStorage.getItem(`permissionMode-${selectedSessionId}`))
         : null;
+      const unsentPick = selectedSessionId ? null : unsentPermissionPicksRef.current.get(provider);
       // The mode the lawyer set as this provider's default in Réglages,
       // re-read on every apply so a settings change is honoured live.
       const settingsMode = permissionModeFromSettings(provider);
@@ -737,7 +742,7 @@ export function useChatProviderState({
       // mode chosen beforehand would snap back to the default as soon as the
       // session id appears.
       const providerSavedMode = localStorage.getItem(`permissionMode-last-${provider}`) as PermissionMode | null;
-      const savedMode = [sessionSavedMode, activeProjectSelection?.permissionMode, settingsMode, providerSavedMode].find(
+      const savedMode = [sessionSavedMode, unsentPick, activeProjectSelection?.permissionMode, settingsMode, providerSavedMode].find(
         (mode): mode is PermissionMode => Boolean(mode && validModes.includes(mode as PermissionMode)),
       );
       setPermissionMode(savedMode ?? getDefaultPermissionModeForProvider(provider));
@@ -770,6 +775,11 @@ export function useChatProviderState({
     // the real id arrives (and for future sessions of this provider).
     localStorage.setItem(lastModeKey, nextMode);
     clearProjectSelectionField(provider, 'permissionMode');
+    const unsentPicks = unsentPermissionPicksRef.current;
+    const previousUnsentPick = unsentPicks.get(provider);
+    if (newChatRef.current.sessionId === null) {
+      unsentPicks.set(provider, nextMode);
+    }
     if (!target) {
       return;
     }
@@ -793,6 +803,10 @@ export function useChatProviderState({
       // A newer pick for this session already replaced these values (A, B, A again).
       if (permissionPickRef.current.get(target.sessionId) !== pick) {
         return;
+      }
+      if (unsentPicks.get(provider) === nextMode) {
+        if (previousUnsentPick) unsentPicks.set(provider, previousUnsentPick);
+        else unsentPicks.delete(provider);
       }
       // The restore effect falls back to both keys, so both go back.
       for (const [key, previous] of [[storageKey, previousStoredMode], [lastModeKey, previousLastMode]] as const) {

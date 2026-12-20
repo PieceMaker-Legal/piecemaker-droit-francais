@@ -56,4 +56,17 @@ describe('le changement de fournisseur depuis le chat', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'codex modèle' }));
     await waitFor(() => expect(mocks.pmPost).toHaveBeenCalledWith('/quota/handoff', expect.objectContaining({ sessionId: 'session-1', provider: 'codex', model: 'codex-m', reason: 'switch' })));
   });
+
+  it('ouvre la session de relais là où vit le chat (volet Document)', async () => {
+    mocks.pmGet.mockResolvedValue({ sessionId: 'autre' });
+    mocks.pmPost.mockResolvedValue({ sessionId: 'nouvelle' });
+    const onOpenSession = vi.fn();
+    render(
+      <MemoryRouter>
+        <ProviderSwitchSection provider="claude" sessionId="session-1" projectPath="/dossiers/Dupont" onPickForNewChat={vi.fn()} onDone={vi.fn()} onOpenSession={onOpenSession} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'codex modèle' }));
+    await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith('nouvelle'));
+  });
 });

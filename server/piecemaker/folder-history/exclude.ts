@@ -2,8 +2,9 @@ const BLOCK_START = '# PieceMaker : historique du dossier (début)';
 const BLOCK_END = '# PieceMaker : historique du dossier (fin)';
 
 const IGNORED_DIRECTORIES = ['.git', '.piecemaker', '.claude', '.codex', '.cursor', '.grok', '.opencode', '.vibe', '.agents', 'node_modules'];
-const IGNORED_FILES = ['.DS_Store', '.env', '.env.*', '*.env', '~$*', '.~lock.*', '*.lock', '*.tmp', 'mapping*.json', '*_sensitive_map.json'];
-const SENSITIVE_FILES = ['.env', '.env.*', '*.env', 'mapping*.json', '*_sensitive_map.json'];
+const databaseSuffixes = ['', '-wal', '-shm', '-journal'];
+const SENSITIVE_FILES = ['.env', '.env.*', '*.env', 'mapping*.json', '*_sensitive_map.json', ...databaseSuffixes.map((suffix) => `auth.db${suffix}`)];
+const IGNORED_FILES = ['.DS_Store', ...SENSITIVE_FILES, '~$*', '.~lock.*', '*.lock', '*.tmp'];
 
 const globToRegExp = (glob: string) =>
   new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i');
@@ -46,7 +47,7 @@ export function isIgnoredPath(relativePath: string): boolean {
 
 export function isSensitivePath(relativePath: string): boolean {
   const segments = segmentsOf(relativePath);
-  if (segments.includes('.piecemaker')) return true;
   const name = segments[segments.length - 1] ?? '';
+  if (segments.includes('.piecemaker') && /\.(db|sqlite3?)(-wal|-shm|-journal)?$/i.test(name)) return true;
   return sensitiveFilePatterns.some((pattern) => pattern.test(name));
 }

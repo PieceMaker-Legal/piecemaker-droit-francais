@@ -60,6 +60,6 @@ test('sous Windows, écrit pm.cmd et pm, et inscrit le dossier dans le PATH util
   assert.equal(env.Path, `${binDir};C:\\Windows`);
   assert.deepEqual(persisted, [binDir]);
   const cmd = fs.readFileSync(path.join(binDir, 'pm.cmd'), 'utf8');
-  assert.match(cmd, /set ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\PieceMaker\\PieceMaker.exe" ".*pm\.mjs" %\*/);
+  assert.match(cmd, /set ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\PieceMaker\\PieceMaker.exe" --disable-warning=UNDICI-EHPA ".*pm\.mjs" %\*/);
   assert.match(fs.readFileSync(path.join(binDir, 'pm'), 'utf8'), /^#!\/bin\/sh\n/);
 });

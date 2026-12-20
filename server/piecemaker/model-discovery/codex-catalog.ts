@@ -2,6 +2,8 @@ import { createRequire } from 'node:module';
 
 import type { ProviderModelOption, ProviderModelsDefinition } from '@/shared/types.js';
 
+import { providerSessions } from '../provider-updates/sessions.js';
+
 import { withStdioRpcServer, type RpcCall, type StdioRpcServer } from './stdio-rpc.js';
 
 type CodexListedModel = {
@@ -21,7 +23,9 @@ type CodexModelListPage = {
 
 const MAX_PAGES = 10;
 
-function bundledCodexAppServer(): StdioRpcServer {
+export function codexAppServer(): StdioRpcServer {
+  const command = providerSessions.active.get('codex');
+  if (command) return { command, args: ['app-server'] };
   const launcher = createRequire(import.meta.url).resolve('@openai/codex/bin/codex.js');
   return { command: process.execPath, args: [launcher, 'app-server'] };
 }
@@ -63,5 +67,5 @@ export async function listCodexModels(call: RpcCall): Promise<ProviderModelsDefi
 }
 
 export function discoverCodexModels(timeoutMs: number): Promise<ProviderModelsDefinition> {
-  return withStdioRpcServer(bundledCodexAppServer(), listCodexModels, timeoutMs);
+  return withStdioRpcServer(codexAppServer(), listCodexModels, timeoutMs);
 }

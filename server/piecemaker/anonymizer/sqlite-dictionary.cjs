@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const Database = require('better-sqlite3');
 
+const { institutionalMatcher } = require('../vendor/piecemaker-plugin/scripts/lib/institutional-terms.cjs');
 const { buildDictionary, EMPTY_DICTIONARY } = require('./dictionary.cjs');
 
 function retiredCodes(nodes) {
@@ -104,18 +105,28 @@ function createSqliteDictionaryLoader({ databasePath }) {
         return current;
       }
       const stamp = target.prepare('SELECT COUNT(*) AS count, MAX(updated_at) AS updated_at, TOTAL(rowid) AS rowids FROM piecemaker_mappings').get();
-      const nextSignature = `${stamp.count}:${stamp.updated_at || ''}:${stamp.rowids}`;
+      const terms = target.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='piecemaker_institutional_terms'").get()
+        ? target.prepare('SELECT term FROM piecemaker_institutional_terms ORDER BY term').pluck().all()
+        : [];
+      const nextSignature = `${stamp.count}:${stamp.updated_at || ''}:${stamp.rowids}:${JSON.stringify(terms)}`;
       if (!force && nextSignature === mappingSignature) {
         dataVersion = nextDataVersion;
         return current;
       }
-      mappingSignature = nextSignature;
       const rows = target.prepare('SELECT m.project_id,m.node_id,m.real_value,m.masked_value,m.updated_at,n.label FROM piecemaker_mappings m JOIN piecemaker_nodes n ON n.project_id=m.project_id AND n.id=m.node_id ORDER BY m.project_id,m.masked_value,m.node_id,LENGTH(m.real_value) DESC,m.real_value').all();
       const retiredNodes = target.prepare("SELECT 1 FROM pragma_table_info('piecemaker_nodes') WHERE name='data_json'").get()
         ? target.prepare("SELECT project_id, data_json FROM piecemaker_nodes WHERE data_json LIKE '%codes_retires%' ORDER BY rowid").all()
         : [];
       generation += 1;
-      current = buildDictionary(buildMappingDocument(rows, retiredNodes), generation);
+      const document = buildMappingDocument(rows, retiredNodes);
+      if (terms.length) {
+        const excluded = institutionalMatcher(terms);
+        for (const [value, code] of Object.entries(document.mapping)) {
+          if (excluded(value, code)) delete document.mapping[value];
+        }
+      }
+      current = buildDictionary(document, generation);
+      mappingSignature = nextSignature;
       dataVersion = nextDataVersion;
       failure = null;
       return current;

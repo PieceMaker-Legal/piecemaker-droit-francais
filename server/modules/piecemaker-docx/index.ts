@@ -1,3 +1,12 @@
+export { createDocxDocumentRouter } from './docx-document.routes.js';
+export { createDocxReviewRouter } from './docx-review.routes.js';
+export { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter } from './docx-note-citations.routes.js';
+export { locateDocxDocument } from './docx-document-location.service.js';
 export { DocxDocumentConflictError, readDocxDocumentVersion, saveDocxDocument } from './docx-document.service.js';
-export { DocxReviewError, readDocxReview, readDocxSnapshot, runDocxReview, runDirectDocxReview } from './docx-review.service.js';
-export type { DirectDocxRevision, DirectDocxReason } from './docx-review.service.js';
+export { DocxNoteCitationError, linkDocxNoteLegal, linkDocxNotePiece, linkDocxNoteSources, readDocxSourcesVersion, readDocxNoteCitations, resolveDocxNoteSource, writeDocxNoteCitations } from './docx-note-citations.service.js';
+export { resolvePieceNoteSource } from './piece-note-source.js';
+export { resolveLegalNoteSource } from './legal-note-source.js';
+export { resolveSpreadsheetNoteSource } from './spreadsheet-note-source.js';
+export { DocxReviewError, saveDocxViewerDocument, readDocxReview, readDocxSnapshot, runDocxReview, runDirectDocxReview } from './docx-review.service.js';
+export { docxTarget, runDocxCli } from './docx-cli.js';
+export { checkDocxSources, summarizeDocxSources, readDocxNoteCitationOverview } from './docx-sources-check.service.js';

@@ -5,6 +5,7 @@ import type { AppTab, Project, ProjectSession, SettingsMainTab } from '@/shared/
 const WorkspacePanelsBody = lazy(() => import('@/modules/piecemaker-workspace-tabs/WorkspacePanels'));
 
 export type WorkspaceProps = {
+  newSessionTrigger?: number;
   activeTab: AppTab;
   setActiveTab: Dispatch<SetStateAction<AppTab>>;
   selectedProject: Project | null;

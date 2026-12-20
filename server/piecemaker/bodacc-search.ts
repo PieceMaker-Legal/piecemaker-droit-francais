@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import express, { type Request, type Response } from 'express';
 
+import { readRneCapital } from './rne-capital.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
 type McpContent = {
@@ -28,6 +29,7 @@ export type BodaccAnnouncement = {
   tribunal: string;
   jugement: string;
   acte: string;
+  capital?: string;
   url: string;
 };
 
@@ -59,7 +61,7 @@ const LEGIFRANCE_SERVER = path.join(findApplicationRoot(getModuleDirectory(impor
 function mcpCall(tool: string, argumentsValue: Record<string, string>): Promise<McpMessage> {
   return new Promise((resolve, reject) => {
     const processHandle = spawn(process.execPath, [LEGIFRANCE_SERVER], {
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+      env: { ...process.env, PIECEMAKER_FICHE_PARTIE: tool === 'Search_Jurisprudence' ? '1' : '0', PYTHONDONTWRITEBYTECODE: '1' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -126,8 +128,10 @@ function readHistory(content: McpContent[], siren: string): BodaccSearchResult {
     tribunal: String(annonce.tribunal || ''),
     jugement: String(annonce.jugement || ''),
     acte: String(annonce.acte || ''),
+    capital: String(annonce.capital || ''),
     url: String(annonce.url || ''),
   }));
+  if (history.siren && history.siren !== siren) throw new Error('Le SIREN des annonces diffère de la recherche.');
   return { siren: history.siren || siren, total: Number(history.total_annonces || annonces.length), alertes: history.alertes || [], annonces };
 }
 
@@ -164,6 +168,14 @@ export async function legifranceText(tool: string, argumentsValue: Record<string
   return resultContent(await mcpCall(tool, argumentsValue)).map((entry) => entry.text ?? entry.resource?.text ?? '').join('\n');
 }
 
+async function searchPartyDecisions(name: string, siren: string) {
+  const legalName = name.replace(/\s*\([^()]*\)\s*$/, '').replace(/["\r\n]/g, ' ').trim();
+  const query = [legalName, siren, siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')].filter(Boolean).map((value) => `"${value}"`).join(' OU ');
+  const result = JSON.parse(await legifranceText('Search_Jurisprudence', { query }));
+  if (!Array.isArray(result.decisions) || !Array.isArray(result.avertissements)) throw new Error('Résultats judiciaires invalides.');
+  return { decisions: result.decisions, avertissements: result.avertissements };
+}
+
 const oneLine = (value: string) => value.replace(/\s*[\r\n]+\s*/g, ' ').trim();
 
 export function bodaccReportMarkdown(result: BodaccSearchResult, generatedAt = new Date()): string {
@@ -179,6 +191,7 @@ export function bodaccReportMarkdown(result: BodaccSearchResult, generatedAt = n
       ['Entreprise', announcement.commercant],
       ['Ville', announcement.ville],
       ['Tribunal', announcement.tribunal],
+      ['Capital', announcement.capital || ''],
       ['Jugement', announcement.jugement],
       ['Acte', announcement.acte],
     ].filter((entry) => entry[1]);
@@ -204,13 +217,25 @@ export function createBodaccSearchRouter() {
     const siret = typeof request.body?.siret === 'string' ? request.body.siret : '';
     const families = Array.isArray(request.body?.families) ? request.body.families.filter((family: unknown): family is string => typeof family === 'string') : null;
     const projectPath = typeof request.body?.projectPath === 'string' ? request.body.projectPath : '';
-    if (!projectPath || !path.isAbsolute(projectPath) || !existsSync(projectPath) || !statSync(projectPath).isDirectory()) {
+    const snapshotOnly = request.body?.snapshotOnly === true;
+    if (!snapshotOnly && (!projectPath || !path.isAbsolute(projectPath) || !existsSync(projectPath) || !statSync(projectPath).isDirectory())) {
       response.status(400).json({ error: 'Le dossier du projet est introuvable.' });
       return;
     }
     try {
-      const result = await searchBodacc(siren, siret, families);
-      response.json({ ...result, reportPath: writeBodaccReport(projectPath, result) });
+      const name = typeof request.body?.companyName === 'string' ? request.body.companyName.trim().slice(0, 200) : '';
+      const normalized = normalizedSiren(siren, siret);
+      const [bodacc, justice, rne] = await Promise.allSettled([
+        searchBodacc(normalized, '', families),
+        searchPartyDecisions(name, normalized),
+        readRneCapital(normalized),
+      ]);
+      const capitalRne = rne.status === 'fulfilled' ? rne.value : null;
+      if (!capitalRne && bodacc.status === 'rejected' && justice.status === 'rejected') throw new Error('BODACC et jurisprudence indisponibles. Vérifiez la connexion PISTE.');
+      const result = bodacc.status === 'fulfilled' ? bodacc.value : { siren: normalized, total: 0, annonces: [], alertes: [] };
+      const decisions = justice.status === 'fulfilled' ? justice.value : { decisions: [], avertissements: ['Recherche Légifrance et Judilibre indisponible.'] };
+      response.json({ ...result, ...decisions, capitalRne, consulteLe: new Date().toISOString(), bodaccDisponible: bodacc.status === 'fulfilled',
+        reportPath: !snapshotOnly && bodacc.status === 'fulfilled' ? writeBodaccReport(projectPath, result) : '' });
     } catch (error) {
       response.status(502).json({ error: error instanceof Error ? error.message : 'Recherche BODACC impossible.' });
     }

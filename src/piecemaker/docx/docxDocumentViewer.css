@@ -12,20 +12,25 @@
   z-index: 0;
 }
 
-.piecemaker-docx-viewer:has(.docx-outline-nav) .docx-editor__scroll-container {
-  margin-left: 240px;
+.piecemaker-docx-viewer .paged-editor__pages .layout-paragraph-border {
+  top: 0 !important;
+  bottom: 0 !important;
 }
 
 .piecemaker-docx-viewer .docx-outline-nav {
-  left: 0 !important;
-  width: 240px !important;
-  background-color: var(--doc-bg) !important;
-  border-right: 1px solid hsl(var(--border));
+  position: fixed !important;
+  top: var(--docx-outline-top) !important;
+  left: var(--docx-outline-left) !important;
+  width: var(--docx-outline-width) !important;
+  height: var(--docx-outline-height) !important;
+  bottom: auto !important;
+  padding-top: 0 !important;
+  background-color: hsl(var(--background)) !important;
   transform: none !important;
   transition: none !important;
 }
 
-.piecemaker-docx-viewer .docx-outline-nav > div:first-child > button {
+.piecemaker-docx-viewer .docx-outline-nav > div:first-child {
   display: none !important;
 }
 
@@ -33,115 +38,45 @@
   padding-left: 16px !important;
 }
 
-.piecemaker-docx-viewer .docx-unified-sidebar {
-  left: auto !important;
-  right: 0;
-  width: 240px !important;
-  z-index: 80 !important;
-  pointer-events: auto !important;
-}
-
-.piecemaker-docx-viewer div:has(> .docx-unified-sidebar) {
-  width: 240px !important;
-  margin-left: auto;
-  pointer-events: none !important;
-}
-
-.piecemaker-docx-viewer .docx-tracked-change-card,
-.piecemaker-docx-viewer .docx-tracked-change-card button {
-  pointer-events: auto !important;
-  position: relative;
-  z-index: 81;
-}
-
-.piecemaker-docx-viewer:has(.docx-unified-sidebar) div[style*="translateX(-176px)"] {
-  translate: 52px 0;
-}
-
-.piecemaker-docx-viewer .docx-unified-sidebar textarea {
-  background-color: var(--doc-surface) !important;
-  color: var(--doc-text, inherit) !important;
-}
-
-.piecemaker-docx-viewer .docx-unified-sidebar div:has(> .docx-comment-ask) {
-  display: flex;
-  flex-direction: column;
-}
-
-.piecemaker-docx-viewer .docx-unified-sidebar div:has(> .docx-comment-ask) > div {
-  order: 2;
-}
-
-.piecemaker-docx-viewer .docx-comment-ask {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  order: 1;
-  margin-top: 8px;
-  color: var(--doc-text);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.piecemaker-docx-viewer .docx-comment-ask input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--doc-primary);
-}
-
-.piecemaker-docx-viewer .docx-comment-pending {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--doc-border-light);
-  color: var(--doc-text);
-  font-size: 13px;
-  line-height: 18px;
-}
-
-.piecemaker-docx-viewer .docx-comment-pending strong {
-  color: var(--doc-text-muted);
-  font-weight: 500;
-}
-
-.piecemaker-docx-viewer .docx-comment-pending-answer {
-  max-height: 12rem;
-  margin-top: 4px;
-  overflow-y: auto;
-}
-
-.piecemaker-docx-viewer .docx-comment-text-source {
+.piecemaker-docx-viewer .docx-unified-sidebar,
+.piecemaker-docx-viewer .docx-comment-margin-markers {
   display: none !important;
 }
 
-.piecemaker-docx-viewer :is(.docx-comment-markdown, .docx-comment-pending-answer) > * + * {
+.piecemaker-docx-viewer:has(.docx-unified-sidebar) div[style*="translateX(-176px)"] {
+  translate: 176px 0;
+}
+
+:is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown > * + * {
   margin-top: 6px;
 }
 
-.piecemaker-docx-viewer :is(.docx-comment-markdown, .docx-comment-pending-answer) :is(ul, ol) {
+:is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown :is(ul, ol) {
   padding-left: 18px;
 }
 
-.piecemaker-docx-viewer :is(.docx-comment-markdown, .docx-comment-pending-answer) ul {
+:is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown ul {
   list-style: disc;
 }
 
-.piecemaker-docx-viewer :is(.docx-comment-markdown, .docx-comment-pending-answer) ol {
+:is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown ol {
   list-style: decimal;
 }
 
-.piecemaker-docx-viewer :is(.docx-comment-markdown, .docx-comment-pending-answer) :is(h1, h2, h3, h4, strong) {
+:is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown :is(h1, h2, h3, h4, strong) {
   font-weight: 600;
 }
 
-.piecemaker-docx-viewer :is(.docx-comment-markdown, .docx-comment-pending-answer) code {
+:is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown code {
   padding: 0 3px;
   border-radius: 3px;
-  background-color: var(--doc-bg-hover);
+  background-color: var(--doc-bg-hover, hsl(var(--muted)));
   font-size: 12px;
 }
 
-.piecemaker-docx-viewer :is(.docx-comment-markdown, .docx-comment-pending-answer) a {
-  color: var(--doc-primary);
+:is(.piecemaker-docx-viewer, .piecemaker-ide-tools) .docx-comment-markdown a {
+  color: var(--doc-primary, hsl(var(--primary)));
+  overflow-wrap: anywhere;
   text-decoration: underline;
 }
 
@@ -201,33 +136,61 @@
   background-color: color-mix(in srgb, var(--docx-revision-ins) 5%, transparent) !important;
 }
 
-.piecemaker-docx-viewer .docx-revision-shortcut-hint {
-  position: absolute;
-  z-index: 60;
-  pointer-events: none;
-  max-width: 16rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.375rem;
-  background: hsl(var(--popover));
-  color: hsl(var(--popover-foreground));
-  border: 1px solid hsl(var(--border));
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
-  font-family: var(--piecemaker-font-ui);
-  font-size: 0.75rem;
-  line-height: 1.25rem;
-  white-space: nowrap;
+::highlight(piecemaker-docx-source) {
+  background-color: rgb(147 197 253 / 0.42);
+  text-decoration: underline dotted rgb(59 130 246 / 0.7);
 }
 
-.piecemaker-docx-viewer .docx-comment-avatar-ai {
-  position: relative;
-  overflow: hidden;
-  font-size: 0 !important;
-  background-color: var(--doc-surface, #fff) !important;
-  color: var(--doc-text, #000) !important;
-  box-shadow: inset 0 0 0 1px var(--doc-border-light, rgba(0, 0, 0, 0.1));
+::highlight(piecemaker-docx-identity) {
+  background-color: rgb(249 115 22 / 0.18);
+  text-decoration: underline dotted rgb(249 115 22 / 0.6);
 }
 
-.piecemaker-docx-viewer .docx-comment-avatar-logo {
-  width: 70%;
-  height: 70%;
+.piecemaker-docx-viewer .docx-outline-nav .docx-outline-heading-btn {
+  white-space: normal !important;
+}
+
+/* Bande de titre Eigenpal (menus, nom du document) masquée : la barre de mise
+   en forme porte seule, à sa droite, le bouton Volet. */
+.piecemaker-docx-viewer [data-testid="title-bar"] {
+  display: none !important;
+}
+
+.piecemaker-docx-viewer div:has(> [data-testid="formatting-bar"]) {
+  flex-direction: row !important;
+  align-items: center;
+  padding-top: 8px;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Barre de défilement horizontale de la barre de mise en forme : très fine. */
+.piecemaker-docx-viewer [data-testid="formatting-bar"] {
+  /* scrollbar-color hérité (mode sombre) ferait ignorer les règles ci-dessous. */
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"]::-webkit-scrollbar {
+  height: 3px;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.piecemaker-docx-viewer [data-testid="formatting-bar"]::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: hsl(var(--muted-foreground) / 0.35);
+}
+
+.piecemaker-docx-toolbar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin: 0 8px 4px 0;
 }

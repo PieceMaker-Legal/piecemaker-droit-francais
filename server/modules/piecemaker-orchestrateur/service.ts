@@ -18,7 +18,7 @@ import type {
 } from './types.js';
 
 const SESSION_TITLE = 'PieceMaker Agent';
-const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil'];
+const ORCHESTRATOR_DENIED = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'];
 const EMPTY_CITATION_SUFFIX = /\s*<CITATIONS>\s*\[\s*\]\s*<\/CITATIONS>\s*$/;
 
 function refuse(code: 400 | 403 | 404 | 409, message: string): never {
@@ -54,7 +54,7 @@ const settingsInput = z.strictObject({
   dream: z.strictObject({ enabled: z.boolean(), provider: choice, model: z.string().trim(), cron: z.string().trim().min(1) }).partial(),
 }).partial();
 const DREAM_DEFAULTS = { enabled: false, provider: 'auto' as const, model: '', cron: '0 3 * * *' };
-const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__fil', 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode'];
+const DREAM_DENIED = ['Bash', 'WebFetch', 'WebSearch', 'mcp__piecebridge', 'AskUserQuestion', 'ExitPlanMode'];
 const TRANSIENT_FAILURE = /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up/i;
 const MAX_TRANSIENT_RETRIES = 4;
 const RECYCLE_BURST_LIMIT = 3;
@@ -245,11 +245,29 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     return selected ? providerSuspensions[selected] ? null : selected : provider(choice);
   }
   async function knownModel(p: (typeof RUNNABLE_PROVIDERS)[number], model: string) {
-    const models = await deps.models(p);
-    if (!models.length) return model;
+    let { OPTIONS } = await deps.modelCatalog(p, orch.userId);
+    if (p !== 'mistral' && !OPTIONS.length) return model;
+    const found = matchModel(OPTIONS, model);
+    if (found) return found;
+    if (p === 'mistral') ({ OPTIONS } = await deps.modelCatalog(p, orch.userId, true));
+    return matchModel(OPTIONS, model)
+      ?? refuse(400, `Modèle « ${model} » inconnu pour ${p}. Modèles disponibles : ${OPTIONS.map(m => m.value).join(', ')}.`);
+  }
+  function matchModel(options: Awaited<ReturnType<OrchestratorDependencies['modelCatalog']>>['OPTIONS'], model: string) {
     const wanted = model.trim().toLowerCase();
-    return models.find(m => m.value.toLowerCase() === wanted || m.label.toLowerCase() === wanted)?.value
-      ?? refuse(400, `Modèle « ${model} » inconnu pour ${p}. Modèles disponibles : ${models.map(m => m.value).join(', ')}.`);
+    return options.find(option => option.value.toLowerCase() === wanted)?.value
+      ?? options.flatMap(option => option.aliases ?? []).find(alias => alias.toLowerCase() === wanted)
+      ?? options.find(option => option.label.toLowerCase() === wanted)?.value;
+  }
+  async function defaultModel(p: (typeof RUNNABLE_PROVIDERS)[number], purpose?: 'lookup') {
+    const { DEFAULT, OPTIONS } = await deps.modelCatalog(p, orch.userId);
+    if (purpose === 'lookup') {
+      const cheap = { claude: /haiku/i, codex: /nano|mini|terra/i, mistral: /small/i }[p];
+      const match = OPTIONS.find(model => cheap.test(model.value) || model.aliases?.some(alias => cheap.test(alias)));
+      if (match) return match.value;
+    }
+    if (p === 'mistral' && !DEFAULT) refuse(400, 'Aucun modèle Mistral utilisable.');
+    return DEFAULT;
   }
   let recovery: Promise<void> | undefined;
   function recoverPreviousPosts() {
@@ -335,9 +353,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const chatSessionId = ensureChat(p);
       const projectModel = state.settings.orchestratorModel;
       const chatModel = deps.sessionModel(chatSessionId);
-      const chatModels = !projectModel && chatModel ? await deps.models(p) : [];
+      const chatModels = !projectModel && chatModel && p !== 'mistral' ? (await deps.modelCatalog(p, orch.userId)).OPTIONS : [];
       const matchingChatModel = chatModel && (!chatModels.length ? chatModel : chatModels.find(model => model.value.toLowerCase() === chatModel.toLowerCase())?.value);
-      const model = projectModel ? await knownModel(p, projectModel) : matchingChatModel ?? await deps.defaultModel(p);
+      const model = projectModel ? await knownModel(p, projectModel) : matchingChatModel ?? await defaultModel(p);
       const permissions = await deps.permissions(p, orch.userId);
       const fresh = !orch.sessionId;
       orch.provider = p;
@@ -350,11 +368,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const content = [preamble, formatWake({ ...orch, events, now: deps.now() })].filter(Boolean).join('\n');
       launched = true;
       const result = await runTurn('coordinator', orch.sessionId, content, {
-        orchestratorMcp: true,
+        unifiedSession: { caseRoot: root, profile: 'coordinateur', sessionKey: orch.key },
         attachments: userMessages.flatMap(row => row.uploads ?? []),
         provider: p, model, effort: null, permissionMode: 'default',
-        allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__orchestrateur', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
-        disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__orchestrateur'), ...ORCHESTRATOR_DENIED])],
+        allowedTools: [...new Set([...permissions.allowedTools.filter(tool => !ORCHESTRATOR_DENIED.includes(tool)), 'mcp__piecebridge', 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'])],
+        disallowedTools: [...new Set([...permissions.disallowedTools.filter(tool => tool !== 'mcp__piecebridge'), ...ORCHESTRATOR_DENIED])],
       }, recap);
       turnResult = result;
       if (result.error || !result.started) throw new Error(result.error ?? 'Tour non démarré.');
@@ -508,8 +526,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const content = t.inFlight.input;
       const options: TurnOptions = {
         provider: t.provider, model: t.model, effort: t.effort, permissionMode: 'bypassPermissions',
-        allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__orchestrateur'), 'mcp__fil'],
-        disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__fil'), 'mcp__orchestrateur', 'AskUserQuestion', 'ExitPlanMode',
+        unifiedSession: { caseRoot: t.projectPath, profile: 'fil', sessionKey: t.key },
+        allowedTools: [...permissions.allowedTools.filter(v => v !== 'mcp__piecebridge'), 'mcp__piecebridge'],
+        disallowedTools: [...permissions.disallowedTools.filter(v => v !== 'mcp__piecebridge'), 'AskUserQuestion', 'ExitPlanMode',
           ...(central && t.provider === 'claude' ? fence(t.projectPath) : [])],
       };
       const result = await runTurn('thread', t.sessionId, content, options);
@@ -542,7 +561,9 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
     const args = parse(startInput, input);
     const wanted = args.provider === 'auto' || !args.provider ? state.settings.defaultProvider : args.provider;
     const p = await provider(wanted === 'chat' ? orch.chatProvider ?? state.settings.orchestratorProvider : wanted);
-    const model = args.model ? await knownModel(p, args.model) : state.settings.defaultModels[p] ?? await deps.defaultModel(p);
+    const configuredModel = state.settings.defaultModels[p];
+    const validatedModel = args.model || (p === 'mistral' ? configuredModel : undefined);
+    const model = validatedModel ? await knownModel(p, validatedModel) : configuredModel ?? await defaultModel(p);
     const t: Thread = {
       id: id('thr'), key: randomUUID(), sessionId: null, title: args.title, instructions: args.instructions,
       projectPath: central ? dossier(args.folder) : canonical(path.resolve(root, args.folder ?? '.')), provider: p, model, effort: args.effort ?? null,
@@ -721,7 +742,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       let report = 'rien à rêver : aucune activité de dossier depuis le dernier dream.';
       if (folders.length) {
         const p = await provider(settings.provider);
-        const model = settings.model ? await knownModel(p, settings.model) : await deps.defaultModel(p);
+        const model = settings.model ? await knownModel(p, settings.model) : await defaultModel(p);
         const permissions = await deps.permissions(p, orch.userId);
         const options: TurnOptions = {
           provider: p, model, effort: null, permissionMode: 'acceptEdits',
@@ -828,14 +849,14 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   async function lookup(question: string, check: () => void) {
     const p = await provider(state.settings.orchestratorProvider);
-    const model = await deps.defaultModel(p, 'lookup');
+    const model = await defaultModel(p, 'lookup');
     check();
     const sessionId = deps.openSession(p, root, 'Recherche rapide');
     const lookupId = id('lookup');
     state.lookups.push({ id: lookupId, sessionId, question, at: now() });
     const options = { provider: p, model, effort: null, permissionMode: 'plan',
       allowedTools: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
-      disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__fil', 'mcp__orchestrateur'] };
+      disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'mcp__piecebridge'] };
     async function search() {
       let answer: string;
       try {
@@ -1079,9 +1100,19 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         const names: Record<string, keyof Settings> = { orchestrator_provider: 'orchestratorProvider', orchestrator_model: 'orchestratorModel', default_provider: 'defaultProvider', default_models: 'defaultModels', recycle_after: 'recycleAfter' };
         return applySettings(Object.fromEntries(Object.entries(args).map(([key, value]) => [names[key] ?? key, value])), false);
       }
-      case 'list_providers': return Promise.all((await deps.providers(orch.userId)).map(async status => ({
-        ...status, models: (await deps.models(status.provider)).map(m => m.value), defaultModel: state.settings.defaultModels[status.provider] ?? await deps.defaultModel(status.provider),
-      })));
+      case 'list_providers': return Promise.all((await deps.providers(orch.userId)).map(async status => {
+        const { DEFAULT, OPTIONS, warning } = await deps.modelCatalog(status.provider, orch.userId);
+        const configured = state.settings.defaultModels[status.provider];
+        const defaultModel = status.provider === 'mistral'
+          ? (configured ? matchModel(OPTIONS, configured) : DEFAULT) || null
+          : configured ?? DEFAULT;
+        const modelDetails = status.provider === 'mistral' ? OPTIONS.map(({ value, label, description }) => ({ value, label, description })) : [];
+        return {
+          ...status, models: OPTIONS.map(model => model.value), defaultModel,
+          ...(modelDetails.length ? { modelDetails } : {}),
+          ...(warning ? { modelCatalogWarning: warning } : {}),
+        };
+      }));
       case 'list_devices': return (central ? dossiers() : [...new Set([root, ...state.settings.folders, ...deps.approvedFolders()].map(canonical))]).map(folder => ({ folder, allowed: allowed(folder) }));
       case 'suggest_connectors': {
         const connect = parse(z.object({ target: string, reconnect: z.boolean().default(false), reason: string.optional() }), args);
@@ -1192,6 +1223,19 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       if (orch.chatSessionId && ['post_message', 'edit_message', 'post_widget', 'update_widget', 'ask_decision', 'post_thread_card', 'close_decision'].includes(tool)) deps.chatChanged(orch.chatSessionId);
       return structuredClone(result);
     },
+    verifySessionRole(sessionKey: string, profile: 'fil' | 'coordinateur', caseRoot?: string) {
+      const threadOwner = state.threads.find(t => t.key === sessionKey);
+      if (profile === 'coordinateur') {
+        if (threadOwner) return { ok: false as const, reason: 'role_mismatch' as const };
+        if (orch.key !== sessionKey) return { ok: false as const, reason: 'invalid_session_key' as const };
+        if (!orch.running) return { ok: false as const, reason: 'inactive_session' as const };
+        return { ok: true as const };
+      }
+      if (orch.key === sessionKey) return { ok: false as const, reason: 'role_mismatch' as const };
+      if (!threadOwner) return { ok: false as const, reason: 'invalid_session_key' as const };
+      if (threadOwner.projectPath !== canonical(caseRoot ?? root)) return { ok: false as const, reason: 'wrong_folder' as const };
+      return { ok: true as const };
+    },
     chooseDecision: (decisionId: string, option: number) => close(decision(decisionId), option, 'user'),
     widgetAction(messageId: string, actionId: string, text?: string) {
       const card = message(messageId).widget ?? refuse(400, 'Carte widget requise.');
@@ -1257,7 +1301,20 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       save();
       return row;
     },
-    resolveThread,
+    resolveThread(threadId: string, resolved: boolean) {
+      resolved = parse(z.boolean(), resolved);
+      thread(threadId);
+      for (const deliverable of state.deliverables.filter(d => d.threadId === threadId)) {
+        if (resolved && deliverable.state !== 'valide') {
+          deliverable.state = 'valide';
+          deliverable.updatedAt = now();
+        } else if (!resolved && deliverable.state === 'valide') {
+          deliverable.state = 'a_relire';
+          deliverable.updatedAt = now();
+        }
+      }
+      return resolveThread(threadId, resolved);
+    },
     async stopThread(threadId: string) {
       const t = thread(threadId);
       const run = runs.get(t.id);
@@ -1335,6 +1392,13 @@ export function createOrchestratorService(deps: OrchestratorDependencies) {
       timer.unref();
     },
     stop() { clearInterval(timer); timer = undefined; },
+    verifyUnifiedSessionRole(root: string, sessionKey: string, profile: 'fil' | 'coordinateur', caseRoot?: string) {
+      const folder = canonical(root);
+      if (!projects.has(folder) && !existsSync(path.join(folder, '.piecemaker', 'orchestrateur', 'etat.json'))) {
+        return { ok: false as const, reason: 'invalid_session_key' as const };
+      }
+      return project(folder).verifySessionRole(sessionKey, profile, caseRoot);
+    },
     centralRoot,
     isCentral: (root: string) => Boolean(deps.centralRoot) && canonical(root) === centralRoot(),
     central: () => ({ project: centralRoot(), sessionId: project(centralRoot()).sessionId() }),

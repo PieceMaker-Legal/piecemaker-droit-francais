@@ -1,0 +1,47 @@
+.chat-messages-pane [data-activity] {
+  background: hsl(var(--muted) / .55);
+  border-inline: 1px solid hsl(var(--border) / .6);
+}
+.chat-messages-pane [data-activity]:has(> .pm-activity-toggle) {
+  border-radius: 12px 12px 0 0;
+  border-top: 1px solid hsl(var(--border) / .6);
+}
+.chat-messages-pane [data-activity][data-last-step],
+.chat-messages-pane [data-activity="closed"]:has(> .pm-activity-toggle) {
+  border-bottom: 1px solid hsl(var(--border) / .6);
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+.chat-messages-pane [data-activity]:not(:has(> .pm-activity-toggle)) { margin-top: 0; }
+.chat-messages-pane [data-activity="closed"] > .chat-message { display: none; }
+.chat-messages-pane [data-activity="closed"]:not(:has(> .pm-activity-toggle)) { height: 1px; margin-top: -1px; border: 0; }
+.chat-messages-pane [data-activity="open"] > .chat-message { padding: 6px 12px 10px; }
+.pm-activity-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 8px 12px;
+  font: 14px/20px var(--piecemaker-font-editorial, serif);
+  color: hsl(var(--muted-foreground));
+}
+.pm-activity-toggle:hover { color: hsl(var(--foreground)); }
+.pm-activity-toggle::after {
+  content: '';
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border-right: 1px solid;
+  border-bottom: 1px solid;
+  transform: rotate(-45deg);
+  transition: transform .2s;
+}
+.pm-activity-toggle[aria-expanded=true]::after { transform: rotate(45deg); }
+.pm-activity-toggle i { display: none; }
+.pm-activity-toggle[data-working] i { display: flex; gap: 2px; margin: 8px 0 0 4px; }
+.pm-activity-toggle b { width: 3px; height: 3px; background: currentColor; border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) {
+  .pm-activity-toggle b { animation: pm-step-bounce 1.4s infinite; }
+  .pm-activity-toggle b:nth-child(2) { animation-delay: .2s; }
+  .pm-activity-toggle b:nth-child(3) { animation-delay: .4s; }
+}
+@keyframes pm-step-bounce { 0%, 45%, 100% { transform: translateY(0); } 22% { transform: translateY(-4px); } }

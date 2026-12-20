@@ -112,6 +112,13 @@ function Viewer({ project, projectId, target, change, back, onDirty }: {
         onUnsavedChangesChange={onDirty} onClose={() => { onDirty?.(false); setEditingFile(null); }} />
     </Suspense>;
   }
+  if (detail?.document_path && projectId && detail.format !== 'docx') {
+    const path = detail.document_path;
+    return <Suspense fallback={<ArtifactState />}>
+      <TabbedCodeEditor file={{ path, name: path.split(/[\\/]/).at(-1)!, projectId }} isSidebar projectPath={project}
+        onUnsavedChangesChange={onDirty} onClose={back} />
+    </Suspense>;
+  }
   if (detail?.format === 'docx' && detail.document_path && projectId) {
     const path = detail.document_path;
     return <DocxDocumentViewer file={{ path, name: path.split(/[\\/]/).at(-1)! }} projectId={projectId} isSidebar onClose={back} />;
@@ -124,7 +131,7 @@ function Viewer({ project, projectId, target, change, back, onDirty }: {
         <Button type="button" variant="ghost" size="icon" title={backLabel} aria-label={backLabel} onClick={back}><ArrowLeft /></Button>
         {detail && <>
           <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={detail.title}>{detail.title}</h2>
-          {detail.format !== 'docx' && <>
+          {!detail.format && <>
             <select
               aria-label="Version"
               className="max-w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -161,8 +168,8 @@ function Viewer({ project, projectId, target, change, back, onDirty }: {
       {error && <ArtifactState error={error} retry={() => void refresh()} />}
       {actionError && <ArtifactState error={actionError} />}
       {!detail && !error && <ArtifactState />}
-      {detail?.format === 'docx' && <ArtifactState empty="Le fichier Word est introuvable dans ce dossier." />}
-      {detail && detail.format !== 'docx' && version !== undefined && <ReviewedPage key={version} project={project} detail={detail} version={version} reviewing={target.reviewing} />}
+      {detail?.format && <ArtifactState empty="Le fichier est introuvable dans ce dossier." />}
+      {detail && !detail.format && version !== undefined && <ReviewedPage key={version} project={project} detail={detail} version={version} reviewing={target.reviewing} />}
     </div>
   );
 }

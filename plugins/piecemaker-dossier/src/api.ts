@@ -1,5 +1,5 @@
 import { authenticatedFetch, type ApiRequestOptions } from '../../../src/shared/authToken.js';
-import type { KnowledgeSnapshot, KnowledgeUpdateOperation } from './types.js';
+import type { BodaccSearchResult, CompanySearchResult, KnowledgeSnapshot, KnowledgeUpdateOperation } from './types.js';
 
 export type KnowledgeDocumentPreview = { path: string; content: string };
 export type InstitutionalTerms = { file: string; terms: string[] };
@@ -11,51 +11,7 @@ export type ScanJob = {
   error: string | null;
   ocrRequired?: { files: string[] } | null;
 };
-export type CompanyDirector = { name: string; role: string };
-export type CompanySearchFields = {
-  legalName: string;
-  legalForm: string;
-  status: string;
-  siren: string;
-  siret: string;
-  vat: string;
-  legalFormCode: string;
-  naf: string;
-  creationDate: string;
-  category: string;
-  capital?: string;
-  address: string;
-  directors: CompanyDirector[];
-  finances: string[];
-  source: string;
-};
-export type CompanySearchResult = {
-  name: string;
-  siren: string;
-  summary: string;
-  url: string;
-  details: string;
-  fields: CompanySearchFields;
-};
-export type BodaccAnnouncement = {
-  id: string;
-  datePublication: string;
-  typeAvis: string;
-  familleAvis: string;
-  commercant: string;
-  ville: string;
-  tribunal: string;
-  jugement: string;
-  acte: string;
-  url: string;
-};
-export type BodaccSearchResult = {
-  siren: string;
-  total: number;
-  alertes: string[];
-  annonces: BodaccAnnouncement[];
-  reportPath: string;
-};
+export type { BodaccSearchResult, BodaccAnnouncement, CompanyDirector, CompanySearchFields, CompanySearchResult } from './types.js';
 export type CaseSummary = { projectId: string; name: string; mappings: number };
 type RepositoryCase = { path: string; location: string };
 type RepositoryOverview = { folders?: RepositoryCase[] };
@@ -126,7 +82,7 @@ export const knowledgeApi = {
   scanJob: (jobId: string, projectId: string) => request<{ job: ScanJob | null }>(BASE, `/scan/job?id=${encodeURIComponent(jobId)}&projectId=${encodeURIComponent(projectId)}`),
   cancelScan: (jobId: string, projectId: string) => request<{ job: ScanJob | null }>(BASE, '/scan/cancel', { method: 'POST', body: JSON.stringify({ id: jobId, projectId }) }),
   searchCompanies: (queryText: string) => request<{ query: string; results: CompanySearchResult[] }>(PIECEMAKER_BASE, '/company-search', { method: 'POST', body: JSON.stringify({ query: queryText }) }),
-  searchBodacc: (projectPath: string, siren: string, siret: string) => request<BodaccSearchResult>(PIECEMAKER_BASE, '/bodacc-search', { method: 'POST', body: JSON.stringify({ projectPath, siren, siret }) }),
+  searchBodacc: (projectPath: string, siren: string, siret: string, companyName: string) => request<BodaccSearchResult>(PIECEMAKER_BASE, '/bodacc-search', { method: 'POST', body: JSON.stringify({ projectPath, siren, siret, companyName, snapshotOnly: !projectPath }) }),
   rename: (projectId: string, path: string, name: string) => request<{ previous: string; current: string; markdown: string | null }>(BASE, '/rename', { method: 'POST', body: JSON.stringify({ projectId, path, name }) }),
   update: (projectId: string, operations: KnowledgeUpdateOperation[]) => request(BASE, '/update', { method: 'POST', body: JSON.stringify({ projectId, operations }) }),
   ensureAgentInstructions: (projectId: string) => request<{ ok: true; created: string[] }>(PIECEMAKER_BASE, '/agent-instructions', { method: 'POST', body: JSON.stringify({ projectId }) }),

@@ -6,6 +6,7 @@ import type { ChatCompletionRequest } from '@mistralai/mistralai/models/componen
 
 import { readToml } from '../library/provider-connectors.js';
 import { subagentReport } from '../vendor/piecemaker-plugin/scripts/verify-subagent.mjs';
+
 import type { createMistralTools } from './tools.js';
 
 type Toolbox = Awaited<ReturnType<typeof createMistralTools>>;
@@ -15,13 +16,14 @@ type Authorize = (tool: ToolEntry, input: Record<string, unknown>) => Promise<Re
 type Subagent = { slug: string; description: string; instructions: string; model: string | null };
 
 const SEARCH_TOOL = /^mcp__.*legifrance.*__Search_/;
-const RESEARCH_TOOL = /^mcp__.*legifrance.*__|^(Read|Grep|Glob)$/;
+const RESEARCH_TOOL = /^mcp__.*legifrance.*__|^mcp__piecebridge__(?:pm_read|consulter_article|consulter_decision)$|^(Read|Grep|Glob)$/;
+const COORDINATION_TOOL = /^mcp__orchestrateur__/;
 const LEGAL_RESEARCHER = 'research-maker';
-const MODELS: Record<string, string> = { 'mistral-small': 'mistral-small-latest', 'mistral-medium-3.5': 'mistral-medium-latest', 'glm-5.3': 'zai-glm-5-3', 'glm-5.2': 'zai-glm-5-2' };
+export const mistralModelAliases: Readonly<Record<string, string>> = { 'mistral-small': 'mistral-small-latest', 'mistral-medium-3.5': 'mistral-medium-latest', 'glm-5.3': 'zai-glm-5-3', 'glm-5.2': 'zai-glm-5-2' };
 const MAX_TURNS = 20;
 
 export function mistralModelId(selected: string) {
-  return MODELS[selected] || selected;
+  return Object.hasOwn(mistralModelAliases, selected) ? mistralModelAliases[selected] : selected;
 }
 
 function subagents(cwd: string, userHome: string) {
@@ -58,9 +60,11 @@ export function delegateSubagents(toolbox: Toolbox, { cwd, userHome = os.homedir
   const available = [...toolbox.tools.entries()];
   const reserveSearch = agents.some(agent => agent.slug === LEGAL_RESEARCHER);
   if (reserveSearch) for (const [apiName, tool] of available) if (SEARCH_TOOL.test(tool.name)) toolbox.tools.delete(apiName);
-  const toolsFor = (agent: Subagent) => new Map(agent.slug === LEGAL_RESEARCHER
-    ? available.filter(([, tool]) => tool.readOnly && RESEARCH_TOOL.test(tool.name))
-    : available.filter(([, tool]) => !(reserveSearch && SEARCH_TOOL.test(tool.name))));
+  const delegated = (agent: Subagent, entries: Array<[string, ToolEntry]>) => new Map(entries.map(([apiName, tool]) =>
+    [apiName, { ...tool, execute: (input: Record<string, unknown>) => tool.execute(input, agent.slug) }]));
+  const toolsFor = (agent: Subagent) => agent.slug === LEGAL_RESEARCHER
+    ? delegated(agent, available.filter(([, tool]) => tool.readOnly && RESEARCH_TOOL.test(tool.name)))
+    : delegated(agent, available.filter(([, tool]) => !(reserveSearch && SEARCH_TOOL.test(tool.name)) && !COORDINATION_TOOL.test(tool.name) && !tool.coordination));
   const delegates: string[] = [];
   for (const agent of agents) {
     const tools = toolsFor(agent);

@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { cachedLegifranceText, keepLegifranceText } from '../vendor/skills/Skill-PieceMaker/scripts/article-cache.mjs';
+
 const TEXT_ID = /^(JURITEXT|CETATEXT|LEGIARTI)\d{12}$/;
 const TOKEN_URL = 'https://oauth.piste.gouv.fr/api/oauth/token';
 const API_URL = 'https://api.piste.gouv.fr/dila/legifrance/lf-engine-app';
@@ -77,7 +79,27 @@ async function accessToken(credentials: PisteCredentials) {
   return body.access_token;
 }
 
-async function texteHtml(id: string, token: string) {
+type TextRecord = { id?: string; texteHtml?: string; texte?: string };
+type PisteResponse = { text?: TextRecord; article?: TextRecord };
+
+function readBlocks(id: string, body?: PisteResponse, fallback?: string) {
+  const record = id.startsWith('LEGIARTI') ? body?.article : body?.text;
+  if (record?.id && record.id !== id) return null;
+  for (const value of [record?.texteHtml, record?.texte, fallback]) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    try {
+      const blocks = blocksFromLegifranceHtml(value);
+      if (blocks.length) return blocks;
+    } catch { continue; }
+  }
+  return null;
+}
+
+async function download(id: string) {
+  const credentials = await readCredentials();
+  if (!credentials) return null;
+  const token = await accessToken(credentials);
+  if (!token) return null;
   const article = id.startsWith('LEGIARTI');
   const response = await fetch(`${API_URL}${article ? '/consult/getArticle' : '/consult/juri'}`, {
     method: 'POST',
@@ -85,23 +107,23 @@ async function texteHtml(id: string, token: string) {
     body: JSON.stringify(article ? { id } : { textId: id }),
     signal: AbortSignal.timeout(20_000),
   });
-  if (!response.ok) return '';
-  const body = await response.json() as { text?: { texteHtml?: string; texte?: string }; article?: { texteHtml?: string; texte?: string } };
-  const record = body.article ?? body.text;
-  if (typeof record?.texteHtml === 'string' && record.texteHtml) return record.texteHtml;
-  return typeof record?.texte === 'string' ? record.texte : '';
+  if (!response.ok) return null;
+  const body = await response.json() as PisteResponse;
+  const blocks = readBlocks(id, body);
+  if (blocks) keepLegifranceText(process.env, os.homedir(), id, body, 'piecemaker', blocks.join('\n'));
+  return blocks;
 }
+
+const pending = new Map<string, Promise<string[] | null>>();
 
 export async function loadLegifranceBlocks(id: string): Promise<string[] | null> {
   if (!TEXT_ID.test(id)) return null;
-  try {
-    const credentials = await readCredentials();
-    if (!credentials) return null;
-    const token = await accessToken(credentials);
-    if (!token) return null;
-    const blocks = blocksFromLegifranceHtml(await texteHtml(id, token));
-    return blocks.length ? blocks : null;
-  } catch {
-    return null;
-  }
+  const running = pending.get(id);
+  if (running) return running;
+  const cached = cachedLegifranceText(process.env, os.homedir(), id);
+  const local = readBlocks(id, cached?.reponse, cached?.texte);
+  if (local) return local;
+  const request = download(id).catch(() => null).finally(() => pending.delete(id));
+  pending.set(id, request);
+  return request;
 }

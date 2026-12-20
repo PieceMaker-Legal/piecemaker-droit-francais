@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { artifactToolContracts } from '../../../piecemaker/vendor/mcp/artifacts/contracts.mjs';
+import { threadToolContracts } from '../../../piecemaker/vendor/mcp/fil/contracts.mjs';
 import { ORCHESTRATOR_RULES, THREAD_RULES, formatPreamble, formatThreadKickoff } from '../prompt.js';
 import type { Memory, ProjectState, Thread } from '../types.js';
 
@@ -23,21 +24,29 @@ test('L04-invite : les deux invites portent la règle de confidentialité et le 
 });
 
 test('L04-artifact : la consigne nomme les outils et l’URL que les fils reçoivent réellement', () => {
-  const artifacts = readFileSync(new URL('../../../piecemaker/vendor/mcp/artifacts/server.mjs', import.meta.url), 'utf8');
-  const fil = readFileSync(new URL('../../../piecemaker/vendor/mcp/fil/server.mjs', import.meta.url), 'utf8');
-  assert.match(artifacts, /registerTool\('Artifact'/);
-  const artifact = artifacts.slice(artifacts.indexOf("registerTool('Artifact',"), artifacts.indexOf("registerTool('ArtifactData'"));
-  const actions = /action: z\.enum\(\[([^\]]*)\]\)/.exec(artifact)?.[1]?.split(',').map(action => action.trim()) ?? [];
-  assert.ok(actions.includes("'list'"), 'Artifact sans l’action list');
-  assert.ok(actions.includes("'read'"), 'Artifact sans l’action read');
-  assert.match(artifacts, /piecemaker:\/\/artifact\//);
+  assert.ok(Object.hasOwn(artifactToolContracts, 'Artifact'));
+  const artifact = artifactToolContracts.Artifact;
+  const actions = artifact.inputSchema.action.unwrap().options;
+  assert.ok(actions.includes('list'), 'Artifact sans l’action list');
+  assert.ok(actions.includes('read'), 'Artifact sans l’action read');
+  assert.match(artifact.description, /piecemaker:\/\/artifact\//);
   assert.match(THREAD_RULES, /Artifact \(action list\)/);
   assert.match(THREAD_RULES, /piecemaker:\/\/artifact\/<id>/);
   assert.match(THREAD_RULES, /Publish nothing the user has not approved/);
-  assert.match(fil, /reply: \[/);
-  assert.match(fil, /ask_decision: \[/);
-  assert.match(fil, /message_orchestrator: \[/);
+  assert.ok(Object.hasOwn(threadToolContracts, 'reply'));
+  assert.ok(Object.hasOwn(threadToolContracts, 'ask_decision'));
+  assert.ok(Object.hasOwn(threadToolContracts, 'message_orchestrator'));
   assert.doesNotMatch(THREAD_RULES, /list_project_artifacts/);
+});
+
+test('L11-piecebridge : les deux consignes nomment la surface piecebridge et la surface compacte', () => {
+  assert.match(ORCHESTRATOR_RULES, /Use the session_key in each wake for the piecebridge tools\./);
+  assert.match(ORCHESTRATOR_RULES, /operation names used in these rules \(project\.post_message, project\.start_thread/);
+  assert.match(ORCHESTRATOR_RULES, /only pm_search, pm_describe, pm_read and pm_act plus consulter_article and consulter_decision/);
+  assert.match(THREAD_RULES, /Your piecebridge tools \(session_key = the key below\)/);
+  assert.match(THREAD_RULES, /Never use the coordinator's tools \(project operations\)\./);
+  assert.match(THREAD_RULES, /call the operations named above through pm_read for read ones and pm_act for the others/);
+  assert.doesNotMatch(ORCHESTRATOR_RULES + THREAD_RULES, /orchestrateur tools|fil MCP server/);
 });
 
 test('L04-validation : la consigne de fin garde le document ouvert jusqu’à validation', () => {

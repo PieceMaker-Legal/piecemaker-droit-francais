@@ -48,6 +48,8 @@ function fixture(t, rpc) {
   return { container, change: (path) => contextListener({ ...api.context, project: { path, name: path } }) };
 }
 
+const toggleDescription = (container, name) => [...container.querySelectorAll('button.title')].find((button) => button.textContent === name).click();
+
 test('metadata list stays private until a document is explicitly opened', async (t) => {
   const calls = [];
   const { container } = fixture(t, async (method, path) => {
@@ -56,6 +58,8 @@ test('metadata list stays private until a document is explicitly opened', async 
     return { name: 'Relire', content: '# Instructions', assets: {} };
   });
   await settle();
+  assert.doesNotMatch(container.textContent, /Vérifier les dates/);
+  toggleDescription(container, 'Relire');
   assert.match(container.textContent, /Vérifier les dates/);
   assert.doesNotMatch(container.textContent, /Skills détectées/);
   assert.doesNotMatch(container.textContent, /Aucune skill détectée/);
@@ -63,7 +67,7 @@ test('metadata list stays private until a document is explicitly opened', async 
   assert.equal(calls.length, 1);
   let opened;
   window.addEventListener('piecemaker:library-document', (event) => { opened = event.detail; });
-  [...container.querySelectorAll('button')].find((button) => button.textContent === 'Relire').click();
+  [...container.querySelectorAll('button')].find((button) => button.textContent === 'Modifier').click();
   await settle();
   assert.equal(opened.name, 'Relire');
   assert.equal(opened.content, '# Instructions');
@@ -355,6 +359,7 @@ test('creating a skill from the toolbar button posts to /catalog and refreshes t
   await settle();
   await settle();
   assert.equal(calls.some(([method, path, body]) => method === 'POST' && path === '/catalog' && body.kind === 'skill' && body.name === 'Nouveau' && body.description === 'Desc'), true);
+  toggleDescription(container, 'Nouveau');
   assert.match(container.textContent, /Desc/);
 });
 

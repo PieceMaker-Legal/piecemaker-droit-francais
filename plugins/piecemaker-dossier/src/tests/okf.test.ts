@@ -51,7 +51,7 @@ describe('index OKF', () => {
     expect(isPieceRow(okf, { id: 'a', piece: 'Pièces/Contrat.pdf', documents: [] })).toBe(true);
     expect(isPieceRow(okf, { id: 'b', piece: 'Projets/Conclusions.docx', documents: [] })).toBe(false);
     expect(isPieceRow(okf, { id: 'c', documents: [{ source: 'Inconnu.md' }] })).toBe(false);
-    expect(isPieceRow(null, { id: 'd', documents: [] })).toBe(true);
+    expect(isPieceRow(null, { id: 'd', documents: [] })).toBe(false);
   });
 
   it('l’Index affiche les liens et citations de chaque pièce', () => {

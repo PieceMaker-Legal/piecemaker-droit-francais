@@ -24,7 +24,7 @@ export function SessionArtifacts({ project, sessionId, subscribe }: SessionArtif
   if (!value?.length) return null;
 
   return (
-    <div role="group" aria-label="Artifacts de la session" className="scrollbar-hide flex min-w-0 shrink-0 gap-2 overflow-x-auto border-b px-3 py-2">
+    <div role="group" aria-label="Artefacts de la session" className="scrollbar-hide flex min-w-0 shrink-0 gap-2 overflow-x-auto border-b px-3 py-2">
       {value.map(({ id, title }) => (
         <Button key={id} type="button" size="sm" variant="outline" className="shrink-0" onClick={() => openArtifactInPanel(project, id)}>
           <FileText aria-hidden="true" />

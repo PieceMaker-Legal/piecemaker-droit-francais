@@ -6,6 +6,18 @@
   overflow: hidden;
 }
 
+.piecemaker-workspace-panels[data-ide='true'] {
+  flex-direction: row-reverse;
+}
+
+.piecemaker-workspace-panels[data-ide='mobile'] {
+  flex-direction: column-reverse;
+}
+
+.piecemaker-workspace-panels[data-ide='mobile'] > .piecemaker-workspace-dock {
+  height: 55%;
+}
+
 .piecemaker-workspace-primary {
   flex: 1;
   min-width: 0;
@@ -205,6 +217,7 @@
 }
 
 .piecemaker-workspace-panel-header .piecemaker-files-tab button[role='tab'] {
+  display: block;
   min-width: 0;
   padding: 0 4px 0 10px;
   overflow: hidden;
@@ -447,4 +460,168 @@
 .pm-subagent-body {
   min-height: 0;
   flex: 1;
+}
+
+.piecemaker-workspace-panels:is([data-ide='true'], [data-ide='mobile']) > .piecemaker-workspace-dock {
+  padding: 0;
+}
+
+.piecemaker-files-panel[data-ide-files='true']:not([hidden]) {
+  display: grid;
+  grid-template-columns: min(42%, clamp(190px, 26%, 270px)) minmax(0, 1fr);
+  grid-template-rows: 42px minmax(0, 1fr);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.piecemaker-files-panel[data-ide-files='true'][data-tree-visible='false'] {
+  grid-template-columns: 41px minmax(0, 1fr);
+}
+
+[data-ide-files='true'][data-tree-visible='false'] .piecemaker-explorer-header {
+  grid-row: 1 / -1;
+  align-items: flex-start;
+}
+
+[data-ide-files='true'] .piecemaker-files-body {
+  display: contents;
+}
+
+[data-ide-files='true'] .piecemaker-workspace-panel-header {
+  grid-area: 1 / 2;
+  min-width: 0;
+  padding: 6px;
+  gap: 3px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+[data-ide-files='true'] .piecemaker-explorer-header {
+  grid-column: 1;
+  border-right: 1px solid hsl(var(--border));
+}
+
+[data-ide-files='true'] .piecemaker-files-tree:not([hidden]) {
+  grid-area: 2 / 1;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-ide-files='true'] .piecemaker-files-tree > div {
+  min-height: 0;
+  flex: 1;
+}
+
+[data-ide-files='true'] .piecemaker-files-viewer {
+  grid-area: 2 / 2;
+  overflow: hidden;
+}
+
+[data-ide-files='true'] .piecemaker-workspace-panel-header > button:last-child {
+  margin-left: auto;
+}
+
+.piecemaker-workspace-panels[data-ide='true'] > .piecemaker-workspace-primary > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe,
+[data-ide-dossier] .pmd-header,
+.piecemaker-ide-tools:not(:empty) + .piecemaker-ide-chat-header,
+.piecemaker-ide-tools :is([data-tab='chat'], [data-tab='web'], [data-tab='review']) > [role='tabpanel'],
+.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'])) ~ .piecemaker-session {
+  display: none;
+}
+
+.piecemaker-workspace-primary:not([hidden]):is(:has(> .piecemaker-ide-tools), [data-parallel='true']) {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid hsl(var(--border));
+}
+
+.piecemaker-workspace-primary > [data-ide-web]:not([hidden]) { display: flex; }
+
+.piecemaker-session:not([hidden]) {
+  display: flex;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.piecemaker-ide-tools:has([data-docx-side-panel]:not([data-tab='chat'], [data-tab='web'], [data-tab='review'])) {
+  min-height: 0;
+  flex: 1;
+}
+
+.piecemaker-ide-chat-header,
+.piecemaker-ide-tools [data-docx-side-panel] > [role='tablist'] {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.piecemaker-ide-chat-header {
+  padding: 0 14px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.piecemaker-workspace-primary { position: relative; }
+.pm-main-chat { min-width: 0; flex: 1; }
+.pm-chat-buttons {
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: hsl(var(--muted));
+  padding: 2px;
+}
+.pm-main-chat-buttons {
+  position: absolute;
+  z-index: 8;
+  top: 7px;
+  right: 8px;
+}
+[data-ide='true'] > [data-parallel='true'] { order: -1; }
+.piecemaker-workspace-panels > .pm-main-chat-buttons { z-index: 12; }
+.piecemaker-workspace-panels:has(> .pm-main-chat-buttons) > .piecemaker-workspace-dock {
+  max-width: 100%;
+  height: 100%;
+  padding-right: 46px;
+}
+.pm-main-chat-buttons:not(:empty) { max-width: 100%; }
+.pm-chat-buttons button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.pm-chat-buttons button:hover { background: hsl(var(--background)); }
+.pm-chat-buttons svg { width: 15px; height: 15px; }
+[data-ide='false'] > .piecemaker-workspace-primary:has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
+  padding-right: 98px;
+}
+[data-ide='mobile'] .piecemaker-ide-tools:empty + .piecemaker-ide-chat-header:not([role='tablist']) {
+  display: none;
+}
+
+[data-ide='mobile'] > .piecemaker-workspace-primary:has(> .piecemaker-ide-tools:empty):has(> .pm-main-chat-buttons:not(:empty)) > .piecemaker-session > .pm-main-chat > div > .pwa-header-safe {
+  padding-right: 72px;
+}
+
+.piecemaker-ide-chat-header:has(~ .pm-main-chat-buttons:not(:empty)),
+.piecemaker-ide-tools:has(~ .pm-main-chat-buttons:not(:empty)) [data-docx-side-panel] > [role='tablist'] {
+  padding-right: 98px;
+}
+
+.piecemaker-ide-chat-header:has(~ .pm-main-chat-buttons > :nth-child(2):last-child),
+.piecemaker-ide-tools:has(~ .pm-main-chat-buttons > :nth-child(2):last-child) [data-docx-side-panel] > [role='tablist'] {
+  padding-right: 68px;
+}
+
+[data-ide-files='true'] .piecemaker-workspace-panel-header :is(span, strong, button),
+[data-ide-files='true'] .piecemaker-workspace-panel-header .piecemaker-files-tab button[role='tab'],
+.piecemaker-ide-chat-header {
+  font-family: var(--piecemaker-font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
 }

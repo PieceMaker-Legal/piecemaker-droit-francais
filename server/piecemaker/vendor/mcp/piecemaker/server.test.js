@@ -7,6 +7,11 @@ const test = require('node:test');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
 
+// Aucun test ne doit joindre l’application ouverte sur le poste.
+process.env.CLOUDCLI_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-mcp-home-'));
+process.env.PIECEMAKER_APP_PORT = '9';
+test.after(() => fs.rmSync(process.env.CLOUDCLI_HOME, { recursive: true, force: true }));
+
 async function connect(options) {
   const { createServer } = await import('./server.mjs');
   const server = createServer(options);
@@ -38,7 +43,7 @@ test('les outils exposés sont afficher, conversion, sql, tabular_review et tabu
   assert.ok(sql.description.startsWith('SQL libre (SQLite) sur la base PieceMaker ; noms réels masqués.\n'));
   assert.ok(sql.description.includes('\nDates automatiques. Renommer une pièce = UPDATE de son label (AAAA-MM-JJ_titre).\n'));
   assert.ok(sql.description.endsWith('échéances marquées faites par l\'avocat.'));
-  assert.equal(sql.description.split('\n').length, 7);
+  assert.equal(sql.description.split('\n').length, 8);
   await close();
 });
 

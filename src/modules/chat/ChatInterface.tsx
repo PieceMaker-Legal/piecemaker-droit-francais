@@ -359,6 +359,7 @@ function ChatInterface({
     editingAnchorId,
     beginEditMessage,
     cancelEditMessage,
+    buildSendOptions,
   } = useChatComposerState({
     isActive,
     selectedProject,
@@ -395,7 +396,7 @@ function ChatInterface({
     routeSessionId,
   });
 
-  useDocxCommentQuestions({ sessionId: selectedSession?.id, input, setInput, queuedDraft, handleSubmit });
+  useDocxCommentQuestions({ sessionId: selectedSession?.id, input, setInput, queuedDraft, handleSubmit, buildSendOptions });
 
   const { renderInputWithCommandPills } = useSlashCommandPills({
     slashCommands,
@@ -613,8 +614,9 @@ function ChatInterface({
         setStoredProviderModel(nextProvider, model);
       }}
       onDone={close}
+      onOpenSession={onNavigateToSession}
     />
-  ), [provider, selectedProject?.fullPath, setProvider, setStoredProviderModel, switchSessionId]);
+  ), [onNavigateToSession, provider, selectedProject?.fullPath, setProvider, setStoredProviderModel, switchSessionId]);
 
   const permissionContextValue = useMemo(() => ({
     pendingPermissionRequests,

@@ -113,6 +113,7 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
   const versions = [{ version: 2, published_at: '2026-01-02' }, { version: 1, published_at: '2026-01-01' }];
   const request = vi.fn(async (input: string, options?: RequestInit) => {
     const { pathname, searchParams } = new URL(input, 'http://localhost');
+    if (pathname.endsWith('/word-templates')) return Response.json([{ title: 'Acte fictif', file: 'acte.docx' }]);
     if (pathname.endsWith('/session/fil-fictif') || pathname.endsWith('/artifacts')) return Response.json([artifact, word]);
     if (pathname.endsWith(`/artifacts/${id}`)) return Response.json({ ...artifact, versions });
     if (pathname.endsWith(`/artifacts/${wordId}`)) return Response.json(word);
@@ -137,9 +138,11 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
   try {
     const tab = within(container);
     await tab.findByRole('heading', { name: title });
-    expect(tab.getByRole('tab', { name: 'Artefacts' }).getAttribute('aria-selected')).toBe('true');
+    expect(tab.queryByRole('tablist')).toBeNull();
+    expect(tab.getByRole('heading', { name: 'Artefacts' })).toBeTruthy();
+    await tab.findByRole('button', { name: 'Télécharger Acte fictif' });
     render(<SessionArtifacts project={project} sessionId="fil-fictif" subscribe={() => () => undefined} />);
-    const threadArtifacts = within(await screen.findByRole('group', { name: 'Artifacts de la session' }));
+    const threadArtifacts = within(await screen.findByRole('group', { name: 'Artefacts de la session' }));
     fireEvent.click(threadArtifacts.getByRole('button', { name: title }));
     const frame = await waitFor(() => {
       const preview = tab.getAllByTitle(title).find((node) => node instanceof HTMLIFrameElement);
@@ -162,11 +165,28 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
     });
 
     fireEvent.click(tab.getByRole('button', { name: 'Retour à la galerie' }));
-    await tab.findByRole('tab', { name: 'Épinglés' });
+    await tab.findByRole('heading', { name: 'Modèles Word' });
     fireEvent.click(threadArtifacts.getByRole('button', { name: 'Rapport Word' }));
     await waitFor(() => expect(openFileInEditor).toHaveBeenCalledWith(documentPath));
   } finally {
     unmount(container);
     container.remove();
+  }
+});
+
+test('les modèles Word restent accessibles sans artefact dans le dossier', async () => {
+  vi.stubGlobal('fetch', async (input: string) => Response.json(input.endsWith('/word-templates')
+    ? [{ file: 'acte.docx', title: 'Acte fictif' }] : []));
+  const container = document.createElement('div');
+  mount(container, {
+    context: { theme: 'light', project: { name: 'Exemple', path: '/exemple' } },
+    onContextChange: () => () => undefined,
+    openFileInEditor: vi.fn(),
+  });
+  try {
+    await within(container).findByText('Aucun artefact dans ce dossier.');
+    await within(container).findByRole('button', { name: 'Télécharger Acte fictif' });
+  } finally {
+    unmount(container);
   }
 });

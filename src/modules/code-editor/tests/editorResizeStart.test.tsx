@@ -21,6 +21,8 @@ vi.mock('@/shared/api', () => ({
   readApiJson: async (response: { json: () => Promise<unknown> }) => response.json(),
 }));
 
+vi.mock('@/piecemaker/chat/fileRef', () => ({ resolveFileRef: async (filePath: string) => filePath }));
+
 vi.mock('@/shared/context/ThemeContext', () => ({
   useTheme: () => ({ isDarkMode: false, toggleDarkMode: () => undefined }),
 }));

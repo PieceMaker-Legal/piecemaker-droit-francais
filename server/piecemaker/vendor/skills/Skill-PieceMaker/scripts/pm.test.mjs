@@ -485,3 +485,51 @@ test('pm catala section transmet fichier, source, extrait et titre au wrapper Ca
   assert.deepEqual(seen[0].flags, { fichier: 'prime.catala_fr', source: 'LEGIARTI000000000001', extrait: 'Texte fictif', titre: 'Article 1', dossier: '/tmp/dossier' });
   assert.match((await run(['--help'], { deps })) ?? '', /catala section --fichier F --source ID --extrait/);
 });
+
+test('docx note relie une note affichée à un extrait de pièce', async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-docx-note-'));
+  const calls = [];
+  const deps = { docxNoteFn: async (input) => { calls.push(input); return { status: 'ambiguous', sources: [{ id: 's' }] }; } };
+  const text = await run(['docx', 'note', 'Actes/acte.docx', '2', '--piece', 'Pièces/contrat.pdf', '--extrait', 'Jean Dupont livre', '--dossier', dossier], { deps });
+  assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx'), note: 2, type: 'footnote', piece: path.join('Pièces', 'contrat.pdf'), extrait: 'Jean Dupont livre' }]);
+  await run(['docx', 'note', 'acte.docx', '1', '--juridique', 'LEGIARTI000000000001', '--extrait', 'Extrait fictif', '--dossier', dossier], { deps });
+  assert.equal(calls[1].juridique, 'LEGIARTI000000000001');
+  assert.ok(!('piece' in calls[1]));
+  assert.match(text, /Note 2 de .*acte\.docx : 1 source\(s\), extrait présent à plusieurs endroits/);
+  await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--dossier', dossier], { deps }), /--extrait/);
+  await assert.rejects(() => run(['docx', 'note', 'acte.docx', '2', '--piece', 'p.pdf', '--extrait', 'x', '--type', 'autre', '--dossier', dossier], { deps }), /--type/);
+  fs.rmSync(dossier, { recursive: true, force: true });
+});
+
+test('workflows liste, écrit, teste et retire par le serveur', async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-workflows-'));
+  const calls = [];
+  const deps = { workflowsFn: async (input) => {
+    calls.push(input);
+    if (input.action === 'lister') return { workflows: [{ id: 'verifier-sources', nom: 'Vérifier les sources', commande: 'docx sources {document}' }, { id: 'parties', nom: 'Parties', ancre: '[DEMANDEUR]' }] };
+    if (input.action === 'ecrire') return { workflow: input.workflow };
+    if (input.action === 'tester') return { ok: true, texte: 'fait' };
+    return { retire: input.id };
+  } };
+  assert.equal(await run(['workflows', 'lister', '--dossier', dossier], { deps }),
+    'verifier-sources : Vérifier les sources — pm docx sources {document}\nparties : Parties — prompt seul — ancre [DEMANDEUR]');
+  assert.match(await run(['workflows', 'ecrire', '--json', '{"id":"parties","nom":"Parties","prompt":"p"}', '--dossier', dossier], { deps }), /Workflow parties enregistré/);
+  assert.deepEqual(JSON.parse(await run(['workflows', 'tester', 'parties', 'Actes/acte.docx', '--dossier', dossier], { deps })), { ok: true, texte: 'fait' });
+  assert.deepEqual(calls.at(-1), { action: 'tester', id: 'parties', folder: dossier, document: path.join('Actes', 'acte.docx') });
+  assert.match(await run(['workflows', 'retirer', 'parties', '--dossier', dossier], { deps }), /Workflow parties retiré/);
+  await assert.rejects(() => run(['workflows', 'ecrire', '--json', '{', '--dossier', dossier], { deps }), /JSON illisible/);
+  await assert.rejects(() => run(['workflows', 'tester', 'parties', '--dossier', dossier], { deps }), /workflows tester attend/);
+  fs.rmSync(dossier, { recursive: true, force: true });
+});
+
+test('docx sources renvoie en JSON la vérification de chaque note', async () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-docx-sources-'));
+  const calls = [];
+  const elements = [{ statut: 'rouge', titre: 'Note 1', explication: 'Aucune source liée à cette note.' }];
+  const deps = { docxSourcesFn: async (input) => { calls.push(input); return elements; } };
+  const text = await run(['docx', 'sources', 'Actes/acte.docx', '--dossier', dossier], { deps });
+  assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx') }]);
+  assert.deepEqual(JSON.parse(text), { elements });
+  await assert.rejects(() => run(['docx', 'sources', '--dossier', dossier], { deps }), /docx sources attend/);
+  fs.rmSync(dossier, { recursive: true, force: true });
+});

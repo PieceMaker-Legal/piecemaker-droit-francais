@@ -61,12 +61,14 @@ const DELEGATION_LINE = '- Question de droit → sous-agent research-maker. Lis 
 const SKILL_PIECEMAKER_LINE = '- Pièces, index, chronologie, base du dossier, conversion, volets, bordereau, tabular review, échéances, raisonnement → skill piecemaker';
 const FEATURE_REASONING_LINE = '- Pièces, index, chronologie, base du dossier, conversion, volets, bordereau, tabular review, échéances, raisonnement → outil Feature : quickstart, puis lis les pages qu’il indique';
 const PIECEMAKER_LINE = '- Pièces, index, chronologie, base du dossier, conversion, volets, bordereau, tabular review, échéances → outil Feature : quickstart, puis lis les pages qu’il indique';
+const WORD_LINE = '- Word (.docx), comments, proposals and note sources → start with the docx-cli skill.';
+const STYLE_LINE = '- For legal drafting and correspondence, use style-redaction-cabinet for firm rules and templates.';
 const TOOLS_RULE_LINES = [
   `${TOOLS_RULE_START} Avant d’agir, charge le skill qui correspond à la demande, puis suis-le.`,
   PIECEMAKER_LINE,
   '- Règle juridique en programme, calcul formel, preuve sur les exceptions → skill catala',
-  '- Lire, modifier, annoter ou créer un fichier Word .docx → skill docx-cli',
-  '- Rédiger ou relire un acte, un courrier, un document juridique → skill style-redaction-cabinet, puis docx-cli',
+  WORD_LINE,
+  STYLE_LINE,
   '- Page à regarder ou à utiliser (synthèse visuelle, tableau de bord, suivi, présentation) → outil Artifact : quickstart, puis skill creation-artifacts',
   '- Instruction, gabarit ou skill personnels → skill ajout-de-fonctionnalites',
   '- Textes, jurisprudence, BODACC → outils MCP legifrance, sans skill',
@@ -75,6 +77,8 @@ const TOOLS_RULE_LINES = [
 ];
 const DISCRETION_RULE = '7° Discrétion: L’utilisateur ne voit ni commandes ni fichiers techniques. Ne nomme jamais une commande, un outil, une requête, un chemin sous .piecemaker ni un message technique ; dis ce que tu as fait en termes métier (« le suivi est à jour », « le volet Raisonnement est ouvert »). Un échec se dit en clair, avec ce qu’il empêche. Sauf si l’utilisateur le demande.';
 const RULE_UPDATES = new Map([
+  ['- Lire, modifier, annoter ou créer un fichier Word .docx → skill docx-cli', WORD_LINE],
+  ['- Rédiger ou relire un acte, un courrier, un document juridique → skill style-redaction-cabinet, puis docx-cli', STYLE_LINE],
   [FOLDER_SUIVI_RULE, SUIVI_RULE],
   [BRAIN_SUIVI_RULE, SUIVI_RULE],
   [BRAIN_MEMORY_RULE, MEMORY_RULE],

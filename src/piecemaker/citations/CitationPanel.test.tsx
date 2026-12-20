@@ -39,7 +39,7 @@ describe('visionneuse de citations', () => {
     const { container } = render(<CitationPanel token={token} onClose={close} />);
     await screen.findByText('Décision JURITEXT1');
     expect(container.querySelector('mark')?.textContent).toBe('Premier extrait.');
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' }));
     fireEvent.click(screen.getByRole('button', { name: 'Extrait suivant' }));
     expect(container.querySelector('mark')?.textContent).toBe('Deuxième extrait.');
     fireEvent.keyDown(document, { key: 'Escape' });

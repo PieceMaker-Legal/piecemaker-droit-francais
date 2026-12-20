@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { PdfPassageViewer } from '@/piecemaker/citations/PdfPassageViewer';
@@ -27,4 +27,13 @@ test('closing a loaded PDF destroys its owning task without calling a removed do
   await waitFor(() => expect(view.queryByText('Chargement…')).toBeNull());
   view.unmount();
   expect(destroy).toHaveBeenCalledOnce();
+});
+
+test('closes the PDF reader from its header', () => {
+  const onClose = vi.fn();
+  render(<PdfPassageViewer file={{ name: 'exemple.pdf', path: '/exemple.pdf' }} projectId="example" passage={{ quote: 'Texte fictif.', nonce: 1 }} isSidebar onClose={onClose} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Fermer le PDF' }));
+
+  expect(onClose).toHaveBeenCalledOnce();
 });

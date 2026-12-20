@@ -11,6 +11,7 @@ import type { KnowledgeNode, KnowledgeSnapshot, KnowledgeUpdateOperation } from 
 type Tab = 'fiche' | 'mapping';
 type Focus = { projectId: string; nodeId: string; word: string };
 type MappingRow = { projectId: string; node: KnowledgeNode; real: string; masked: string };
+type IdentityConsultation = { projectId: string; text: string; offset: number; part: 'body' };
 
 const OPEN_EVENT = 'piecemaker:identity-open';
 const ADD_EVENT = 'piecemaker:identity-add';
@@ -26,6 +27,8 @@ const IDENTITY_STYLES = `
 .pmd-identity-context[hidden]{display:none}
 .pmd-identity-context strong{color:var(--pmd-ink);font-weight:600}
 .pmd-identity-context .pmd-select{width:auto;height:28px;padding:2px 8px;font-size:12px}
+.pmd-identity-chooser{margin-bottom:12px}
+.pmd-identity-chooser .pmd-select{width:100%}
 .pmd-identity-body{position:relative;flex:1;min-height:0;overflow:auto;padding:16px}
 .pmd-identity-body>.pmd-modal:not(:has(.pmd-dialog-compact)){position:static;display:block;padding:0;background:none}
 .pmd-identity-body>.pmd-modal>.pmd-dialog:not(.pmd-dialog-compact){width:auto;max-height:none;overflow:visible;border:0;border-radius:0;padding:0;box-shadow:none;background:transparent}
@@ -59,8 +62,9 @@ export function locateWord(word: string, graphs: Map<string, KnowledgeSnapshot>)
     for (const mapping of graph.mappings) {
       const real = fold(mapping.real) === key;
       if (!real && fold(mapping.masked) !== key) continue;
-      if (found.some((entry) => entry.projectId === projectId && entry.nodeId === mapping.nodeId)) continue;
-      found.push({ projectId, nodeId: mapping.nodeId, word: real ? mapping.real : graph.nodes.find((node) => node.id === mapping.nodeId)?.label || mapping.real });
+      const nodeId = mapping.nodeId.startsWith('history:') ? graph.links.find((link) => link.toNodeId === mapping.nodeId && link.relation !== 'publié dans')?.fromNodeId : mapping.nodeId;
+      if (!nodeId || found.some((entry) => entry.projectId === projectId && entry.nodeId === nodeId)) continue;
+      found.push({ projectId, nodeId, word: real ? mapping.real : graph.nodes.find((node) => node.id === nodeId)?.label || mapping.real });
     }
   }
   return found;
@@ -73,7 +77,7 @@ export function mappingRows(graphs: Map<string, KnowledgeSnapshot>, cases: CaseS
     const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
     for (const mapping of graph.mappings) {
       const node = nodes.get(mapping.nodeId);
-      if (node && node.kind !== 'document') rows.push({ projectId, node, real: mapping.real, masked: mapping.masked });
+      if (node && node.kind !== 'document' && !node.data.historyType) rows.push({ projectId, node, real: mapping.real, masked: mapping.masked });
     }
   }
   return rows.sort((left, right) => (order.get(left.projectId) ?? 0) - (order.get(right.projectId) ?? 0)
@@ -124,6 +128,7 @@ export function inject(): () => void {
   let rows: MappingRow[] = [];
   let editorObserver: MutationObserver | null = null;
   let requestClose: (() => void) | null = null;
+  let consultation: IdentityConsultation | null = null;
   const themeObserver = new MutationObserver(() => { if (panel) panel.dataset.theme = theme(); });
 
   const theme = () => document.documentElement.classList.contains('dark') ? 'dark' : 'light';
@@ -178,22 +183,27 @@ export function inject(): () => void {
     panel = null;
     body = null;
     requestClose = null;
+    consultation = null;
   };
 
   const dismiss = () => (requestClose ?? close)();
 
-  const ensurePanel = (container: HTMLElement) => {
-    if (panel?.parentElement === container) return;
+  // Consultation depuis le volet Word : la fiche seule, sans en-tête
+  // Fiche/Mapping ni bandeau « nom cliqué » ; ces éléments ne sont pas créés.
+  const ensurePanel = (container: HTMLElement, bare = false) => {
+    if (panel?.parentElement === container && (panel.dataset.bare === 'true') === bare) return;
     close();
     panel = document.createElement('aside');
     panel.className = 'pmd-root piecemaker-ui pmd-identity';
     panel.setAttribute('aria-label', 'Pseudonymisation');
-    panel.innerHTML = `<header class="pmd-identity-header"><div class="pmd-tabs" role="tablist"><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="fiche">Fiche</button><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="mapping">Mapping</button></div><span class="pmd-spacer"></span><button type="button" class="pmd-icon-button piecemaker-button piecemaker-button--icon" data-identity-close aria-label="Fermer la visionneuse">×</button></header><div class="pmd-identity-context" data-identity-context></div><div data-identity-error></div><div class="pmd-identity-body" data-identity-body></div>`;
+    panel.dataset.bare = String(bare);
+    panel.innerHTML = `${bare ? '' : `<header class="pmd-identity-header"><div class="pmd-tabs" role="tablist"><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="fiche">Fiche</button><button type="button" class="pmd-tab piecemaker-button piecemaker-button--sm" role="tab" data-identity-tab="mapping">Mapping</button></div><span class="pmd-spacer"></span><button type="button" class="pmd-icon-button piecemaker-button piecemaker-button--icon" data-identity-close aria-label="Fermer la visionneuse">×</button></header><div class="pmd-identity-context" data-identity-context></div>`}<div data-identity-error></div><div class="pmd-identity-body" data-identity-body></div>`;
     container.replaceChildren(panel);
     body = panel.querySelector<HTMLElement>('[data-identity-body]');
     panel.querySelector('[data-identity-close]')?.addEventListener('click', dismiss);
     panel.querySelectorAll<HTMLElement>('[data-identity-tab]').forEach((button) => button.addEventListener('click', () => {
       const next = button.dataset.identityTab as Tab;
+      if (consultation && next === 'mapping') return;
       if (next === 'mapping' && tab !== 'mapping') {
         filterText = '';
         filterCase = '';
@@ -236,21 +246,53 @@ export function inject(): () => void {
     });
     const context = panel.querySelector<HTMLElement>('[data-identity-context]');
     if (context) {
-      context.hidden = tab === 'fiche' && adding === null && Boolean(focus) && matches.length <= 1;
-      if (adding !== null) context.innerHTML = '<span>Nouveau pseudonyme</span>';
-      else if (focus) {
-        const caseChoice = matches.length > 1
-          ? `<select class="pmd-select" data-identity-match aria-label="Dossier">${matches.map((entry, index) => `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(caseName(entry.projectId))}</option>`).join('')}</select>`
-          : `<strong>${escapeHtml(caseName(focus.projectId))}</strong>`;
-        context.innerHTML = `<span>« ${escapeHtml(focus.word)} »</span><span>Dossier :</span>${caseChoice}`;
+      if (consultation) {
+        const options = matches.map((entry, index) => {
+          const node = graphs.get(entry.projectId)?.nodes.find((candidate) => candidate.id === entry.nodeId);
+          const label = node?.label || entry.word;
+          return `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+        });
+        context.hidden = false;
+        context.innerHTML = `<span>« ${escapeHtml(consultation.text)} »</span>${options.length > 1 ? `<select class="pmd-select" data-identity-match aria-label="Identité">${options.join('')}</select>` : ''}`;
         context.querySelector<HTMLSelectElement>('[data-identity-match]')?.addEventListener('change', (event) => {
           focus = matches[Number((event.target as HTMLSelectElement).value)] || focus;
           render();
         });
-      } else context.innerHTML = '<span>Tous les pseudonymes</span>';
+      } else {
+        context.hidden = tab === 'fiche' && adding === null && Boolean(focus) && matches.length <= 1;
+        if (adding !== null) context.innerHTML = '<span>Nouveau pseudonyme</span>';
+        else if (focus) {
+          const caseChoice = matches.length > 1
+            ? `<select class="pmd-select" data-identity-match aria-label="Dossier">${matches.map((entry, index) => `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(caseName(entry.projectId))}</option>`).join('')}</select>`
+            : `<strong>${escapeHtml(caseName(focus.projectId))}</strong>`;
+          context.innerHTML = `<span>« ${escapeHtml(focus.word)} »</span><span>Dossier :</span>${caseChoice}`;
+          context.querySelector<HTMLSelectElement>('[data-identity-match]')?.addEventListener('change', (event) => {
+            focus = matches[Number((event.target as HTMLSelectElement).value)] || focus;
+            render();
+          });
+        } else context.innerHTML = '<span>Tous les pseudonymes</span>';
+      }
     }
     const errorSlot = panel.querySelector<HTMLElement>('[data-identity-error]');
     if (errorSlot) errorSlot.innerHTML = error ? `<div class="pmd-error">${escapeHtml(error)}</div>` : '';
+  };
+
+  // Sans bandeau de contexte, le choix entre homonymes d'un même dossier
+  // se fait en tête de la fiche.
+  const matchChooser = (): HTMLElement | null => {
+    if (panel?.dataset.bare !== 'true' || matches.length <= 1) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'pmd-identity-chooser';
+    const options = matches.map((entry, index) => {
+      const label = graphs.get(entry.projectId)?.nodes.find((candidate) => candidate.id === entry.nodeId)?.label || entry.word;
+      return `<option value="${index}" ${entry.projectId === focus?.projectId && entry.nodeId === focus?.nodeId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    });
+    wrap.innerHTML = `<select class="pmd-select" data-identity-match aria-label="Identité">${focus ? '' : '<option value="" selected disabled>Choisir…</option>'}${options.join('')}</select>`;
+    wrap.querySelector<HTMLSelectElement>('select')?.addEventListener('change', (event) => {
+      focus = matches[Number((event.target as HTMLSelectElement).value)] || focus;
+      render();
+    });
+    return wrap;
   };
 
   const renderFiche = () => {
@@ -262,11 +304,15 @@ export function inject(): () => void {
     const current = focus;
     const graph = current ? graphs.get(current.projectId) : undefined;
     const node = current && graph?.nodes.find((entry) => entry.id === current.nodeId);
+    const chooser = matchChooser();
     if (!current || !graph || !node) {
-      body.innerHTML = `<div class="pmd-empty">${current ? 'Ce pseudonyme n’existe plus dans le mapping.' : 'Aucun pseudonyme sélectionné.'}</div>`;
+      body.innerHTML = chooser && !current
+        ? '<div class="pmd-empty">Plusieurs identités portent ce nom : choisissez-en une.</div>'
+        : `<div class="pmd-empty">${consultation ? 'Aucune identité correspondante dans ce dossier.' : current ? 'Ce pseudonyme n’existe plus dans le mapping.' : 'Aucun pseudonyme sélectionné.'}</div>`;
+      if (chooser) body.prepend(chooser);
       return;
     }
-    body.replaceChildren();
+    body.replaceChildren(...(chooser ? [chooser] : []));
     nodeEditor(body, { graph }, node, async (operations) => {
       await save(current.projectId, operations);
       if (error) throw new Error(error);
@@ -301,7 +347,7 @@ export function inject(): () => void {
     const fillEntities = async () => {
       const selected = caseSelect?.value || '';
       if (selected && !graphs.has(selected)) await loadCase(selected).catch(() => undefined);
-      const entities = (graphs.get(selected)?.nodes || []).filter((node) => node.kind !== 'document');
+      const entities = (graphs.get(selected)?.nodes || []).filter((node) => node.kind !== 'document' && !node.data.historyType);
       if (nodeSelect) nodeSelect.innerHTML = entities.map((node) => `<option value="${escapeHtml(node.id)}">${escapeHtml(node.label)} · ${escapeHtml(kindLabels[node.kind])}</option>`).join('') || '<option value="">Aucune entité dans ce dossier</option>';
     };
     caseSelect?.addEventListener('change', () => void fillEntities());
@@ -383,6 +429,7 @@ export function inject(): () => void {
   };
 
   const rowAction = async (action: string, row: MappingRow) => {
+    if (consultation) return;
     const graph = graphs.get(row.projectId);
     if (!graph || !panel) return;
     if (action === 'edit') {
@@ -431,6 +478,8 @@ export function inject(): () => void {
 
   const open = async (text: string, add: boolean, container: HTMLElement, onClose: () => void) => {
     ensurePanel(container);
+    consultation = null;
+    panel?.removeAttribute('data-consultation');
     requestClose = onClose;
     tab = 'fiche';
     focus = null;
@@ -444,9 +493,48 @@ export function inject(): () => void {
     render();
   };
 
+  const openConsultation = async (target: IdentityConsultation, container: HTMLElement, onClose: () => void) => {
+    ensurePanel(container, true);
+    consultation = target;
+    panel?.setAttribute('data-consultation', 'true');
+    requestClose = onClose;
+    tab = 'fiche';
+    focus = null;
+    matches = [];
+    adding = null;
+    error = '';
+    const current = ++sequence;
+    loading = true;
+    render();
+    try {
+      const graph = await knowledgeApi.graph(target.projectId);
+      if (current !== sequence) return;
+      graphs.clear();
+      graphs.set(target.projectId, graph);
+      cases = [{ projectId: target.projectId, name: target.projectId, mappings: graph.mappings.length }];
+      matches = locateWord(target.text, graphs);
+      if (matches.length === 1) focus = matches[0];
+      error = '';
+    } catch (failure) {
+      if (current !== sequence) return;
+      error = failure instanceof Error ? failure.message : String(failure);
+    }
+    loading = false;
+    render();
+  };
+
   const openFrom = (event: Event, add: boolean) => {
-    const detail = (event as CustomEvent<{ text?: unknown; container?: unknown; onClose?: unknown }>).detail;
+    const detail = (event as CustomEvent<{ text?: unknown; container?: unknown; onClose?: unknown; consultation?: unknown }>).detail;
     if (typeof detail?.text !== 'string' || !detail.text.trim() || !(detail.container instanceof HTMLElement) || typeof detail.onClose !== 'function') return;
+    if (detail.consultation !== undefined) {
+      if (add || !detail.consultation || typeof detail.consultation !== 'object') return;
+      const target = detail.consultation as Partial<IdentityConsultation>;
+      if (typeof target.projectId === 'string' && target.projectId && typeof target.text === 'string' && target.text.trim()
+        && Number.isInteger(target.offset) && (target.offset as number) >= 0 && (target.offset as number) < target.text.length && target.part === 'body') {
+        void openConsultation(target as IdentityConsultation, detail.container, detail.onClose as () => void);
+      }
+      return;
+    }
     void open(detail.text, add, detail.container, detail.onClose as () => void);
   };
   const onOpen = (event: Event) => openFrom(event, false);

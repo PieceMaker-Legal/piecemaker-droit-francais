@@ -197,9 +197,10 @@ a été retiré ; il reste un appel sur l’en-tête (nature / date).
 Réglages Fastino : seuil 0,5, chunks de 384 mots (recouvrement 64), batch 8, descriptions
 courtes pour six labels (`person`, `company`, `organization`, `address`, `city`, `country`).
 `progress_extraction.py` rejoue la boucle de `extract_entities_long` par tranches pour
-épingler la progression ; un test garantit un résultat identique. La détection reste large :
-les institutions à ne pas anonymiser sont écartées en aval, à la construction du mapping, par
-`institutional-terms.cjs`.
+épingler la progression ; un test garantit un résultat identique. Le dossier conserve les entités détectées, leurs variantes, leurs liens et leurs citations.
+Seul le texte envoyé au modèle applique la liste des termes institutionnels.
+Une ville exclue ne rend pas publique une adresse complète. Pour exclure une adresse, indiquez son libellé complet.
+La lecture des anciens pseudonymes reste possible.
 
 La liste (globale, éditable depuis le mapping du dossier, « Termes institutionnels ») vit dans la
 table `piecemaker_institutional_terms` de `auth.db`, que la désinstallation conserve
@@ -210,8 +211,8 @@ y sont ajoutés, puis notés dans `piecemaker_institutional_terms_offered_defaul
 de l’utilisateur sont conservés, un terme par défaut qu’il a retiré ne revient pas, et une liste
 vidée reste vide. Lors de la mise à jour qui crée cette table, tous les termes par défaut sont
 proposés une fois. Le fichier JSON n’est plus qu’une
-copie, réécrite depuis la base à chaque démarrage et à chaque enregistrement : c’est elle que
-lisent `institutional-terms.cjs` et le plugin Dossier, sans dépendance SQLite. Une modification
+copie, réécrite depuis la base à chaque démarrage et à chaque enregistrement : les hooks qui ne lisent pas SQLite utilisent cette copie.
+Le proxy lit la table directement. Une modification
 faite à la main dans ce fichier est donc perdue.
 
 ---

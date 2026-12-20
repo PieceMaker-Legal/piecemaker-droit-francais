@@ -1,11 +1,18 @@
 import fs from 'node:fs';
 import { rootCertificates } from 'node:tls';
 
-import { Mistral } from '@mistralai/mistralai';
-import { HTTPClient } from '@mistralai/mistralai/lib/http.js';
+import * as bundled from '@mistralai/mistralai';
 import { ProxyAgent } from 'undici';
 
-export function createMistralClient(apiKey: string) {
+import { mistralSdk } from '../provider-updates/mistral.js';
+import { providerSessions } from '../provider-updates/sessions.js';
+
+export async function createMistralClient(apiKey: string) {
+  const file = providerSessions.current('mistral');
+  const { Mistral, HTTPClient } = file ? await mistralSdk(file).catch(error => {
+    console.warn('[PieceMaker] SDK Mistral local indisponible', error);
+    return bundled;
+  }) : bundled;
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   const certificate = process.env.NODE_EXTRA_CA_CERTS;
   const dispatcher = proxy ? new ProxyAgent({
@@ -16,7 +23,7 @@ export function createMistralClient(apiKey: string) {
     fetcher: (input, init) => fetch(input, { ...init, ...(dispatcher ? { dispatcher } : {}) } as Parameters<typeof fetch>[1]),
   });
   return {
-    client: new Mistral({ apiKey, httpClient, timeoutMs: 120000 }),
+    client: new Mistral({ apiKey, httpClient, server: 'eu', timeoutMs: 120000 }),
     close: async () => { await dispatcher?.close(); },
   };
 }

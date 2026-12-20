@@ -433,9 +433,11 @@ test('the fork id is registered while the answer runs and leaves the registry on
   let done = false;
   const sampling = (async () => {
     while (!done) {
+      // Read before the log: the delete may finish while the log is being read.
+      const held = registry.has(FORK_SESSION);
       const log = await asking.readLog();
       if (log.some(isForkDelete) && !log.some((entry) => entry.deleteFinished === FORK_SESSION)) {
-        duringDelete.push(registry.has(FORK_SESSION));
+        duringDelete.push(held);
       }
       await settle(10);
     }

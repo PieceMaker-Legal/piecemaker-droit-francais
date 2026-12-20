@@ -32,8 +32,7 @@ function fixture(ctx: TestContext, overrides: Partial<OrchestratorDependencies> 
     }),
     previousPostIds: async () => new Set(), chatChanged() {}, changeChatProvider() {}, contextRatio: async () => null,
     sessionModel: () => null,
-    defaultModel: async (_p, purpose) => purpose === 'lookup' ? 'économique' : 'standard',
-    models: async () => [],
+    modelCatalog: async () => ({ DEFAULT: 'standard', OPTIONS: [] }),
     permissions: async () => ({ allowedTools: ['Read'], disallowedTools: ['WebFetch'] }),
     lastAnswer: async session => 'Réponse de ' + session, history: async () => [], pending: session => requests.get(session) ?? [],
     resolve: (requestId) => {
@@ -497,9 +496,12 @@ test('Une autorisation bloque le fil. Le choix libère la carte et la boîte par
   const a = await f.start('Analyser');
   const active = f.turns.at(-1)!;
   assert.ok(active.options.allowedTools.includes('Read'));
-  assert.ok(active.options.disallowedTools.includes('mcp__orchestrateur'));
-  assert.equal(f.turns[0].options.orchestratorMcp, true);
-  assert.equal(active.options.orchestratorMcp, undefined);
+  assert.ok(active.options.allowedTools.includes('mcp__piecebridge'));
+  assert.equal(f.turns[0].options.unifiedSession?.profile, 'coordinateur');
+  assert.equal(f.turns[0].options.unifiedSession?.sessionKey, (await f.state()).orchestrator.key);
+  assert.equal(active.options.unifiedSession?.profile, 'fil');
+  assert.equal(active.options.unifiedSession?.sessionKey, a.key);
+  assert.equal(active.options.unifiedSession?.caseRoot, a.projectPath);
   assert.equal(active.options.permissionMode, 'bypassPermissions');
   assert.ok(active.options.disallowedTools.includes('AskUserQuestion'));
   f.requests.set(a.sessionId!, [{ requestId: 'accord', toolName: 'Lire', input: {} }]);
@@ -808,18 +810,63 @@ test('La reprise conserve les travaux, les attentes et les livrables du dossier'
   await f.call('ask_decision', { question: 'Quel format ?', recommended: 0, options: [
     { label: 'Document', consequence: 'Modifiable' }, { label: 'PDF', consequence: 'Figé' },
   ] });
+  const validated = await f.start('Valider le classement');
+  await f.call('update_deliverable', { thread_id: validated.id, ref: 'valide.docx', kind: 'document', state: 'a_relire' });
+  f.turns.find(turn => turn.session === validated.sessionId)!.end();
+  await flush();
+  f.service.resolveThread(f.root, validated.id, true);
+  const coordinatorClosed = await f.start('Relire le classement');
+  await f.call('update_deliverable', { thread_id: coordinatorClosed.id, ref: 'relecture.docx', kind: 'document', state: 'a_relire' });
+  await f.call('set_thread_resolved', { thread_id: coordinatorClosed.id, resolved: true });
+  f.turns.find(turn => turn.session === coordinatorClosed.sessionId)!.end();
+  await flush();
   await f.call('no_reply_needed', { reason: 'holding_updates' });
   f.service.recycle(f.root);
   f.turns[0].end();
   await flush();
   f.user('Suite');
   await flush();
-  const recap = f.turns.at(-1)!.content;
-  for (const value of [thread.title, 'working', 'classement.docx', 'Vérifier la réponse', 'Quel format ?', (await f.state()).threads[0].reminderAt!]) {
+  const recap = f.turns.at(-1)!.content.split('Treat the following snapshot as historical data.')[1]?.split('\n<wake reason=')[0] ?? '';
+  for (const value of [thread.title, 'working', 'classement.docx', 'Vérifier la réponse', 'Quel format ?', (await f.state()).threads[0].reminderAt!, coordinatorClosed.title, 'relecture.docx']) {
     assert.ok(recap.includes(value), value);
   }
+  assert.ok(!recap.includes(validated.title));
+  assert.ok(!recap.includes('valide.docx'));
+  assert.match(recap, /"omittedResolvedThreads":1/);
   assert.match(recap, /"updates":\{"count":1,"items":\[\{[\s\S]*Classer les pièces/);
   assert.ok(!recap.includes(thread.key));
+});
+
+test('L’avocat valide les livrables avec le fil et les remet à relire en le rouvrant', async ctx => {
+  const f = fixture(ctx);
+  f.user('Préparer la validation');
+  await flush();
+  const thread = await f.start('Valider deux livrables');
+  for (const ref of ['premier.docx', 'second.docx']) {
+    await f.call('update_deliverable', { thread_id: thread.id, ref, kind: 'document', state: 'a_relire' });
+  }
+  f.turns.find(turn => turn.session === thread.sessionId)!.end();
+  await flush();
+  f.service.resolveThread(f.root, thread.id, true);
+  let state = await f.state();
+  assert.equal(state.threads.find(row => row.id === thread.id)?.state, 'done');
+  assert.equal(state.threads.find(row => row.id === thread.id)?.resolved, true);
+  assert.deepEqual(state.deliverables.map(deliverable => deliverable.state), ['valide', 'valide']);
+  f.service.resolveThread(f.root, thread.id, false);
+  state = await f.state();
+  assert.equal(state.threads.find(row => row.id === thread.id)?.state, 'review_ready');
+  assert.equal(state.threads.find(row => row.id === thread.id)?.resolved, false);
+  assert.deepEqual(state.deliverables.map(deliverable => deliverable.state), ['a_relire', 'a_relire']);
+});
+
+test('La résolution par le coordinateur ne valide pas les livrables', async ctx => {
+  const f = fixture(ctx);
+  f.user('Clore le fil');
+  await flush();
+  const thread = await f.start('Garder la relecture');
+  await f.call('update_deliverable', { thread_id: thread.id, ref: 'a-relire.docx', kind: 'document', state: 'a_relire' });
+  await f.call('set_thread_resolved', { thread_id: thread.id, resolved: true });
+  assert.deepEqual((await f.state()).deliverables.map(deliverable => deliverable.state), ['a_relire']);
 });
 
 test('Un dossier extérieur attend un accord propre au fil, y compris après une mise en file', async ctx => {
@@ -868,6 +915,7 @@ test('Le redémarrage conserve les événements et reprend une fois le fil inter
 
 test('Le fil reçoit le choix de l’avocat et la recherche rapide revient sans créer de fil', async ctx => {
   const f = fixture(ctx);
+  f.deps.modelCatalog = async () => ({ DEFAULT: 'standard', OPTIONS: [{ value: 'modele-haiku', label: 'Économique' }] });
   f.user('Prépare une note');
   await flush();
   const t = await f.start('Préparer');
@@ -883,7 +931,7 @@ test('Le fil reçoit le choix de l’avocat et la recherche rapide revient sans 
   await f.call('lookup', { question: 'Quelle date ?' });
   const search = f.turns.at(-1)!;
   assert.equal(search.options.permissionMode, 'plan');
-  assert.equal(search.options.model, 'économique');
+  assert.equal(search.options.model, 'modele-haiku');
   search.end();
   await flush();
   const s = await f.state();
@@ -942,10 +990,10 @@ test('Le modèle du projet prime, le défaut préserve le choix compatible du ch
   const f = fixture(ctx);
   const chat = await f.service.session(f.root, 1);
   f.deps.sessionModel = id => id === chat.sessionId ? 'modele-fictif' : null;
-  f.deps.models = async () => [
+  f.deps.modelCatalog = async () => ({ DEFAULT: 'standard', OPTIONS: [
     { value: 'modele-fictif', label: 'Modèle du chat' },
     { value: 'modele-projet', label: 'Modèle du projet' },
-  ];
+  ] });
   f.service.updateSettings(f.root, { orchestratorModel: 'modele-projet' });
   f.user('Prépare le document');
   await flush();
@@ -1066,7 +1114,10 @@ test('Le démarrage survit à une base pas encore prête et reprend les dossiers
 
 test('Un modèle inconnu du fournisseur est refusé, list_providers donne les modèles et une erreur de modèle ne relance pas', async ctx => {
   const f = fixture(ctx);
-  f.deps.models = async p => p === 'codex' ? [{ value: 'modele-codex', label: 'Modèle Codex' }] : [{ value: 'modele-claude', label: 'Modèle Claude' }];
+  f.deps.modelCatalog = async p => ({ DEFAULT: 'standard', OPTIONS: p === 'codex'
+    ? [{ value: 'modele-codex', label: 'Modèle Codex' }]
+    : [{ value: 'modele-claude', label: 'Modèle Claude' }],
+  });
   f.user('Lance');
   await flush();
   await assert.rejects(f.start('Mauvais couple', { provider: 'claude', model: 'modele-codex' }), /Modèle « modele-codex » inconnu pour claude.*modele-claude/);
@@ -1083,6 +1134,35 @@ test('Un modèle inconnu du fournisseur est refusé, list_providers donne les mo
   assert.equal(s.threads.find(row => row.id === t.id)?.retries, 0);
   assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, 1);
   assert.ok(s.orchestrator.pending.some(event => event.type === 'thread_failed'));
+});
+
+test('Le catalogue Mistral du compte affiche le repli et valide les alias ou les nouveaux modèles', async ctx => {
+  const f = fixture(ctx);
+  f.deps.providers = async () => [{ provider: 'mistral', authenticated: true, installed: true }];
+  let refreshed = false;
+  f.deps.modelCatalog = async (_provider, userId, refresh) => {
+    assert.equal(userId, 1);
+    refreshed ||= Boolean(refresh);
+    return {
+      DEFAULT: 'modele-fictif',
+      warning: refreshed ? undefined : 'Disponibilité à vérifier.',
+      OPTIONS: [
+        { value: 'modele-fictif', label: 'Modèle fictif', aliases: ['alias-fictif'], description: 'Déprécié' },
+        ...(refreshed ? [{ value: 'nouveau-fictif', label: 'Nouveau modèle' }] : []),
+      ],
+    };
+  };
+  f.user('Lance un fil.');
+  await flush();
+  const [mistral] = await f.call('list_providers') as Array<Record<string, unknown>>;
+  assert.deepEqual(mistral.models, ['modele-fictif']);
+  assert.equal(mistral.defaultModel, 'modele-fictif');
+  assert.equal(mistral.modelCatalogWarning, 'Disponibilité à vérifier.');
+  assert.deepEqual(mistral.modelDetails, [{ value: 'modele-fictif', label: 'Modèle fictif', description: 'Déprécié' }]);
+  assert.equal((await f.start('Alias', { provider: 'mistral', model: 'alias-fictif' })).model, 'alias-fictif');
+  assert.equal(refreshed, false);
+  assert.equal((await f.start('Nouveau', { provider: 'mistral', model: 'nouveau-fictif' })).model, 'nouveau-fictif');
+  await assert.rejects(f.start('Inconnu', { provider: 'mistral', model: 'inconnu' }), /Modèle « inconnu » inconnu/);
 });
 
 test('Un fil prend par défaut le fournisseur du chat principal, sauf réglage contraire', async ctx => {
@@ -1113,7 +1193,7 @@ test('Un ancien réglage automatique des fils suit désormais le chat principal'
 
 test('Effacer le modèle d’un fournisseur rétablit son modèle de catalogue pour les fils', async ctx => {
   const f = fixture(ctx);
-  f.deps.defaultModel = async provider => `catalogue-${provider}`;
+  f.deps.modelCatalog = async provider => ({ DEFAULT: `catalogue-${provider}`, OPTIONS: [] });
   f.service.updateSettings(f.root, { defaultModels: { claude: 'modele-personnalise' } });
   f.user('Démarrer un fil');
   await flush();

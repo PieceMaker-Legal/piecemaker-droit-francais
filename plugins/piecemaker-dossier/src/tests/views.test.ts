@@ -61,7 +61,7 @@ describe('Graphe du dossier', () => {
     expect(Array.from(legend.querySelectorAll('.pmd-okf-key'), (key) => key.textContent)).toEqual(['Type du document', 'Fiche LOF', 'Partie']);
     expect(legend.querySelector('a[href][data-action="edit-tree"]')?.textContent).toBe('Arborescence');
     const toggle = legend.querySelector('button[data-action="okf-premises"]');
-    expect(toggle?.textContent).toBe('Fiches LOF');
+    expect(toggle?.textContent).toBe('Concepts');
     expect(toggle?.getAttribute('aria-pressed')).toBe(String(pressed));
     expect(toggle?.classList.contains(`piecemaker-button--${variant}`)).toBe(true);
     expect(view.querySelector('.pmd-toolbar, .pmd-subtitle, [data-action="refresh"], [data-okf-center], [data-okf-premises]')).toBeNull();
@@ -257,4 +257,19 @@ describe('citationListMarkup', () => {
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html.match(/<li /g)).toHaveLength(2);
   });
+});
+
+it('affiche les données enregistrées en distinguant décision, publication et date du capital', () => {
+  const company = { ...snapshot.nodes[1], data: { partySide: 'client', capital: '750 EUR', capitalImporte: '750 EUR', capitalDate: '2026-02-01',
+    capitalOrigine: 'RNE', capitalSource: 'https://data.inpi.fr/exemple', historique: { consulteLe: '2026-02-03', bodaccDisponible: true, avertissements: [] } } };
+  const entry = { ...snapshot.nodes[4], id: 'history:test', kind: 'other' as const, label: 'Redressement judiciaire', date: '2026-01-03',
+    data: { historyType: 'jugement', publication: '2026-01-10', complement: '<script>Exemple</script>', source: 'javascript:alert(1)' } };
+  const html = generalView({ graph: { ...snapshot, nodes: [company, entry], links: [{ projectId: company.projectId, fromNodeId: company.id, toNodeId: entry.id, relation: 'procedure_collective', data: {} }] } });
+  const card = JSDOM.fragment(html);
+  expect(card.textContent?.match(/750 EUR/g)).toHaveLength(1);
+  expect(card.querySelector('.pmd-company-fields + .pmd-registry')?.textContent).toContain('Capital · RNE du 01/02/2026');
+  expect(card.querySelector('details.pmd-party-history > summary')?.textContent).toBe('Historique judiciaire · 1 jugement');
+  expect(card.textContent).toContain('03/01/2026 · Redressement judiciaire');
+  expect(card.textContent).toContain('Publié le 10/01/2026');
+  expect(card.querySelector('script, a[href^="javascript:"]')).toBeNull();
 });

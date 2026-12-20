@@ -1,36 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { DocxEditorRef } from '@eigenpal/docx-editor-react';
-import { getCommentText } from '@eigenpal/docx-editor-core/utils/comments';
 import type { Comment } from '@eigenpal/docx-editor-core/types/content';
 
 import { useOptionalProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
+import type { IdeChat } from '@/piecemaker/editor-tabs/IdeContext';
+import { getCommentText } from '@/piecemaker/docx/commentChoices';
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
 import {
   bindQuestionSession,
   buildQuestionPrompt,
   createQuestionToken,
   readAskMode,
+  readCommentModel,
   readDocumentQuestions,
   readQuestionTurn,
   removeQuestion,
   storeQuestion,
   writeAskMode,
+  writeCommentModel,
 } from '@/piecemaker/docx/commentQuestions';
 import type { CommentQuestion, ThreadMessage } from '@/piecemaker/docx/commentQuestions';
 import { api } from '@/shared/api';
 import { MCP_PROVIDER_NAMES } from '@/shared/constants';
 import { useSelectedProvider } from '@/shared/hooks/useSelectedProvider';
+import type { LLMProvider, ProviderModelOption, ProviderModelsDefinition } from '@/shared/types';
 
 const ANSWER_POLL_MS = 3000;
 const RECENT_MESSAGES = 200;
 const UNSENT_QUESTION_MS = 10 * 60 * 1000;
 
 type UseCommentQuestionsOptions = {
+  chat?: IdeChat | null;
   projectId?: string;
   filePath?: string;
   documentName: string;
   editorRef: RefObject<DocxEditorRef>;
+  addReply: (commentId: number, text: string, author: string) => boolean;
   onAnswered: () => void;
 };
 
@@ -63,14 +69,57 @@ function commentedPassage(editor: DocxEditorRef | null, commentId: number) {
   return { passage, paragraphs: [...paragraphs].join('\n') };
 }
 
-export function useCommentQuestions({ projectId, filePath, documentName, editorRef, onAnswered }: UseCommentQuestionsOptions) {
+function useProviderModelCatalog(provider: LLMProvider | null) {
+  const [loaded, setLoaded] = useState<{ provider: LLMProvider; options: ProviderModelOption[]; fallback: string | null } | null>(null);
+  const wanted = provider && provider !== 'hermes' ? provider : null;
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let cancelled = false;
+    const keep = (models?: ProviderModelsDefinition) => {
+      if (!cancelled) setLoaded({ provider: wanted, options: models?.OPTIONS ?? [], fallback: models?.DEFAULT ?? null });
+    };
+    void api.providers.models(wanted)
+      .then((response) => response.json())
+      .then((body: { success?: boolean; data?: { models?: ProviderModelsDefinition } }) => keep(body.success ? body.data?.models : undefined))
+      .catch(() => keep());
+    return () => { cancelled = true; };
+  }, [wanted]);
+  const current = loaded && loaded.provider === wanted ? loaded : null;
+  return { options: current?.options ?? [], fallback: current?.fallback ?? null, loading: Boolean(wanted) && !current };
+}
+
+function readChatModel(provider: LLMProvider) {
+  try {
+    return localStorage.getItem(`${provider}-model`);
+  } catch {
+    return null;
+  }
+}
+
+export function useCommentQuestions({ chat, projectId, filePath, documentName, editorRef, addReply, onAnswered }: UseCommentQuestionsOptions) {
   const mainState = useOptionalProjectMainState();
   const chosenProvider = useSelectedProvider();
   const selectedSession = mainState?.selectedSession?.__projectId === projectId ? mainState?.selectedSession : null;
-  const sessionId = selectedSession?.id ?? null;
+  const sessionId = chat === undefined ? selectedSession?.id ?? null : chat?.sessionId ?? null;
+  const instance = chat?.instance ?? null;
+  const available = chat !== null && (!instance || Boolean(sessionId));
   const chatProjectId = mainState?.selectedProject?.projectId;
-  const provider = selectedSession ? selectedSession.__provider : chatProjectId === projectId ? chosenProvider : null;
+  const provider = selectedSession && !instance ? selectedSession.__provider : chatProjectId === projectId ? chosenProvider : null;
   const providerLabel = provider ? MCP_PROVIDER_NAMES[provider] : null;
+  const catalog = useProviderModelCatalog(provider ?? null);
+  const modelOptions = catalog.options;
+  const [picks, setPicks] = useState<Partial<Record<LLMProvider, string | null>>>({});
+  const storedModel = !provider ? null : provider in picks ? picks[provider] ?? null : readCommentModel(provider);
+  const listed = (value: string | null) => Boolean(value && modelOptions.some((option) => option.value === value));
+  // Sent with the question only when picked here; otherwise the chat's own model answers.
+  const model = listed(storedModel) ? storedModel : null;
+  // What the picker shows: the pick, else the chat's model, else the catalog default.
+  const shownModel = model ?? (provider && listed(readChatModel(provider)) ? readChatModel(provider) : catalog.fallback) ?? '';
+  const changeModel = useCallback((next: string | null) => {
+    if (!provider) return;
+    writeCommentModel(provider, next);
+    setPicks((current) => ({ ...current, [provider]: next }));
+  }, [provider]);
   const [askEnabled, setAskEnabled] = useState(readAskMode);
   const [questions, setQuestions] = useState<CommentQuestion[]>([]);
   const [partialAnswers, setPartialAnswers] = useState<Record<string, string>>({});
@@ -78,6 +127,8 @@ export function useCommentQuestions({ projectId, filePath, documentName, editorR
   const polling = useRef(false);
   const answered = useRef(onAnswered);
   answered.current = onAnswered;
+  const reply = useRef(addReply);
+  reply.current = addReply;
 
   useEffect(() => {
     setQuestions(projectId && filePath ? readDocumentQuestions(projectId, filePath) : []);
@@ -109,13 +160,13 @@ export function useCommentQuestions({ projectId, filePath, documentName, editorR
     });
     const question = { token, sessionId, providerLabel, projectId, filePath, commentId, prompt, askedAt: Date.now() };
     storeQuestion(question);
-    if (!askOpenChat(projectId, sessionId, prompt)) {
+    if (!available || !askOpenChat(projectId, sessionId, prompt, instance, model)) {
       removeQuestion(token);
       setNotice(`Le commentaire est enregistré, mais ${providerLabel} ne l’a pas reçu : le chat n’est pas ouvert, un message y attend déjà ou un travail s’y déroule en arrière-plan.`);
       return;
     }
     setQuestions((current) => [...current, question]);
-  }, [askEnabled, documentName, editorRef, filePath, projectId, providerLabel, sessionId]);
+  }, [askEnabled, available, documentName, editorRef, filePath, instance, model, projectId, providerLabel, sessionId]);
 
   const askComment = useCallback((comment: Comment) => {
     ask(comment.id, getCommentText(comment.content), []);
@@ -179,7 +230,7 @@ export function useCommentQuestions({ projectId, filePath, documentName, editorR
         finish(question.token);
         return;
       }
-      if (editor.replyToComment(question.commentId, turn, question.providerLabel) !== null) answered.current();
+      if (reply.current(question.commentId, turn, question.providerLabel)) answered.current();
       else setNotice(`${question.providerLabel} a répondu dans le chat, mais la réponse n’a pas pu être copiée dans le commentaire.`);
       finish(question.token);
     };
@@ -200,5 +251,5 @@ export function useCommentQuestions({ projectId, filePath, documentName, editorR
     return () => window.clearInterval(timer);
   }, [editorRef, finish, questions, sessionId]);
 
-  return { providerLabel, askEnabled, changeAskEnabled, askComment, askReply, forgetComment, questions, partialAnswers, notice };
+  return { providerLabel, model, shownModel, modelOptions, modelsLoading: catalog.loading, changeModel, askEnabled, changeAskEnabled, askComment, askReply, forgetComment, questions, partialAnswers, notice };
 }

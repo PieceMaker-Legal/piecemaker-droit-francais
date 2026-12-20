@@ -3,7 +3,6 @@ import { useEffect } from 'react';
 import type { SidebarProjectListProps } from '@/shared/types';
 import { getPageTitle } from '@/shared/utils';
 import { useCentralAgent } from '@/modules/piecemaker-workspace-tabs';
-import SidebarCentralAgentButton from '@/modules/sidebar/SidebarCentralAgentButton';
 import SidebarProjectItem from '@/modules/sidebar/SidebarProjectItem';
 import SidebarProjectsState from '@/modules/sidebar/SidebarProjectsState';
 
@@ -76,7 +75,6 @@ export default function SidebarProjectList({
 
   return (
       <div className="pb-safe-area-inset-bottom md:space-y-1">
-        {central && <SidebarCentralAgentButton onSessionSelect={onSessionSelect} t={t} />}
         {!showProjects
           ? state
           : folderProjects.map((project) => {

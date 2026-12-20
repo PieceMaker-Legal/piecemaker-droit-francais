@@ -3,13 +3,12 @@ import type { TFunction } from 'i18next';
 import { expect, it, vi } from 'vitest';
 
 import SidebarAgentButton from '@/modules/sidebar/SidebarAgentButton';
-import SidebarCentralAgentButton from '@/modules/sidebar/SidebarCentralAgentButton';
 import SidebarTabularReviewButton from '@/modules/sidebar/SidebarTabularReviewButton';
 import type { Project } from '@/shared/types';
 
-const mocks = vi.hoisted(() => ({ openSession: vi.fn(), openCentral: vi.fn(), requestWorkspacePanel: vi.fn(), rpc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ openSession: vi.fn(), requestWorkspacePanel: vi.fn(), rpc: vi.fn() }));
 
-vi.mock('@/modules/piecemaker-workspace-tabs', () => ({ agentApi: { openSession: mocks.openSession, openCentral: mocks.openCentral }, requestWorkspacePanel: mocks.requestWorkspacePanel }));
+vi.mock('@/modules/piecemaker-workspace-tabs', () => ({ agentApi: { openSession: mocks.openSession }, requestWorkspacePanel: mocks.requestWorkspacePanel }));
 vi.mock('@/shared/api', () => ({ api: { plugins: { rpc: mocks.rpc } } }));
 
 const t = ((key: string) => key) as unknown as TFunction;
@@ -26,6 +25,7 @@ it.each([
     fireEvent.click(screen.getByRole('button', { name: 'sessions.piecemakerAgent' }));
     await act(async () => undefined);
     expect(mocks.openSession).toHaveBeenCalledWith('/dossiers/Dupont');
+    expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('chat');
     expect(onSessionSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-1', __provider: 'codex', __projectId: 'dupont' }), 'dupont');
   },
 );
@@ -41,11 +41,11 @@ it('montre Analyse Tabulaire pour un dossier protégé et ouvre son onglet sur u
   expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('plugin:piecemaker-tabular-review');
 });
 
-it('ouvre l’agent central dans son propre projet, au-dessus des dossiers', async () => {
-  mocks.openCentral.mockResolvedValue({ project: '/donnees/PieceMaker Agent', projectId: 'central', sessionId: 'agent-central', provider: 'claude' });
-  const onSessionSelect = vi.fn();
-  render(<SidebarCentralAgentButton onSessionSelect={onSessionSelect} t={t} />);
-  fireEvent.click(screen.getByRole('button', { name: 'sessions.centralAgent' }));
-  await act(async () => undefined);
-  expect(onSessionSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'agent-central', __provider: 'claude', __projectId: 'central' }), 'central');
+it('ouvre l’IDE depuis le bouton situé après l’agent du dossier', async () => {
+  render(<SidebarAgentButton project={project} sessions={[]} onSessionSelect={vi.fn()} t={t} />);
+  const ide = screen.getByRole('button', { name: 'IDE' });
+  expect(screen.getByRole('button', { name: 'sessions.piecemakerAgent' }).nextElementSibling).toBe(ide);
+  fireEvent.click(ide);
+  await act(async () => { await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null))); });
+  expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('ide');
 });

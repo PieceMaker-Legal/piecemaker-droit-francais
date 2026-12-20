@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 
 import { providerSkillsService } from '@/modules/providers/index.js';
 
+import { createUnifiedMcpRuntime } from '../unified-mcp-runtime.js';
+
 import { createMistralTools } from './tools.js';
 
 test('MCP stdio discovery, invocation and skill masking use the enabled workspace configuration', async t => {
@@ -113,17 +115,124 @@ test('an SDK write to a registered feature file returns its verifier report', { 
   assert.equal(await toolbox.tools.get('Write')!.execute({ file_path: 'notes.md', content: 'Notes fictives.' }), 'Fichier enregistré.');
 });
 
-test('le SDK Mistral découvre le MCP orchestrateur uniquement pour le coordinateur', async t => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'mistral-mcp-agent-'));
+test('le contexte de sous-agent du runtime atteint la garde recherche avec les champs canoniques', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mistral-canonical-guard-'));
+  t.after(async () => { await fs.rm(root, { recursive: true, force: true }); });
+  await fs.mkdir(path.join(root, '.vibe', 'agents'), { recursive: true });
+  await fs.writeFile(path.join(root, '.vibe', 'agents', 'research-maker.toml'), 'instructions = "Recherche fictive."');
+  t.mock.method(providerSkillsService, 'listProviderSkills', async () => []);
+  const moduleUrl = (name: string) => JSON.stringify(pathToFileURL(path.resolve('node_modules/@modelcontextprotocol/sdk/dist/esm', name)).href);
+  const server = path.join(root, 'fixture.mjs');
+  await fs.writeFile(server, `
+import {Server} from ${moduleUrl('server/index.js')};
+import {StdioServerTransport} from ${moduleUrl('server/stdio.js')};
+import {ListToolsRequestSchema,CallToolRequestSchema} from ${moduleUrl('types.js')};
+const server=new Server({name:'fixture',version:'1.0.0'},{capabilities:{tools:{}}});
+server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[{name:'pm_read',description:'Lecteur compact fictif',inputSchema:{type:'object',properties:{operation:{type:'string'},args:{type:'object',additionalProperties:true}},required:['operation','args'],additionalProperties:false},annotations:{readOnlyHint:true}}]}));
+server.setRequestHandler(CallToolRequestSchema,async request=>({content:[{type:'text',text:'MCP-'+request.params.arguments.operation}]}));
+await server.connect(new StdioServerTransport());
+`);
+  await fs.writeFile(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { piecebridge: { command: process.execPath, args: [server] } } }));
+  const recherche = { operation: 'legal.Search_Jurisprudence', args: { query: 'bail commercial' } };
+  const principal = await createMistralTools(root, [], AbortSignal.timeout(30000), root);
+  try {
+    await assert.rejects(principal.tools.get('mcp__piecebridge__pm_read')!.execute(recherche), /réservée au sous-agent research-maker/);
+  } finally {
+    await principal.close();
+  }
+  const delegate = await createMistralTools(root, [], AbortSignal.timeout(30000), root, null, 'research-maker');
+  try {
+    assert.equal(await delegate.tools.get('mcp__piecebridge__pm_read')!.execute(recherche), 'MCP-legal.Search_Jurisprudence');
+  } finally {
+    await delegate.close();
+  }
+});
+
+test('le SDK Mistral reçoit la façade compacte piecebridge pour le coordinateur, marquée coordination', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'mistral-piecebridge-coordinateur-'));
   t.after(() => fs.rm(home, { recursive: true, force: true }));
   t.mock.method(providerSkillsService, 'listProviderSkills', async () => []);
+  const unified = createUnifiedMcpRuntime({
+    authority: {
+      verifyUnifiedSessionRole: (_root: string, _sessionKey: string, profile: 'fil' | 'coordinateur') =>
+        profile === 'coordinateur' ? { ok: true as const } : { ok: false as const, reason: 'role_mismatch' as const },
+    },
+    applicationRoot: process.cwd(),
+  });
 
-  for (const coordinator of [true, false]) {
-    const toolbox = await createMistralTools(home, [], AbortSignal.timeout(20000), home, coordinator);
-    try {
-      assert.equal(toolbox.tools.has('mcp__orchestrateur__post_message'), coordinator);
-    } finally {
-      await toolbox.close();
-    }
+  const coordinator = await createMistralTools(home, [], AbortSignal.timeout(20000), home, { caseRoot: home, profile: 'coordinateur', sessionKey: 'cle-coordinateur-fictive' }, '', {}, unified);
+  try {
+    const names = [...coordinator.tools.keys()].sort();
+    assert.deepEqual(names.filter(name => name.startsWith('mcp__piecebridge__')), [
+      'mcp__piecebridge__consulter_article', 'mcp__piecebridge__consulter_decision',
+      'mcp__piecebridge__pm_act', 'mcp__piecebridge__pm_describe', 'mcp__piecebridge__pm_read', 'mcp__piecebridge__pm_search',
+    ]);
+    assert.ok(!names.some(name => name.startsWith('mcp__orchestrateur__')));
+    assert.ok(coordinator.tools.get('mcp__piecebridge__pm_read')?.readOnly);
+    assert.equal(coordinator.tools.get('mcp__piecebridge__pm_read')?.coordination, true);
+    assert.equal(coordinator.tools.get('mcp__piecebridge__pm_act')?.coordination, true);
+  } finally {
+    await coordinator.close();
   }
+
+  const strict = createUnifiedMcpRuntime({
+    authority: {
+      verifyUnifiedSessionRole: (_root: string, sessionKey: string, profile: 'fil' | 'coordinateur') =>
+        profile === 'coordinateur' && sessionKey === 'cle-coordinateur-fictive' ? { ok: true as const } : { ok: false as const, reason: 'invalid_session_key' as const },
+    },
+    applicationRoot: process.cwd(),
+  });
+  const refused = await createMistralTools(home, [], AbortSignal.timeout(20000), home, { caseRoot: home, profile: 'coordinateur', sessionKey: 'cle-inventee-fictive' }, '', {}, strict);
+  try {
+    assert.ok(![...refused.tools.keys()].some(name => name.startsWith('mcp__piecebridge__')));
+    assert.match(refused.instructions, /Serveurs MCP indisponibles[\s\S]*piecebridge/);
+  } finally {
+    await refused.close();
+  }
+
+  const plain = await createMistralTools(home, [], AbortSignal.timeout(20000), home, null, '', {}, unified);
+  try {
+    assert.ok(![...plain.tools.keys()].some(name => name.startsWith('mcp__piecebridge__')));
+  } finally {
+    await plain.close();
+  }
+});
+
+test('le SDK Mistral remplace les serveurs historiques déclarés par la façade compacte, en gardant les tiers', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mistral-piecebridge-dossier-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.mock.method(providerSkillsService, 'listProviderSkills', async () => []);
+  const moduleUrl = (name: string) => JSON.stringify(pathToFileURL(path.resolve('node_modules/@modelcontextprotocol/sdk/dist/esm', name)).href);
+  const server = path.join(root, 'fixture.mjs');
+  await fs.writeFile(server, `
+import {Server} from ${moduleUrl('server/index.js')};
+import {StdioServerTransport} from ${moduleUrl('server/stdio.js')};
+import {ListToolsRequestSchema,CallToolRequestSchema} from ${moduleUrl('types.js')};
+const server=new Server({name:'fixture',version:'1.0.0'},{capabilities:{tools:{}}});
+server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[{name:'echo',description:'Preuve fictive',inputSchema:{type:'object',properties:{value:{type:'string'}},required:['value']},annotations:{readOnlyHint:true}}]}));
+server.setRequestHandler(CallToolRequestSchema,async request=>({content:[{type:'text',text:'MCP-'+request.params.arguments.value}]}));
+await server.connect(new StdioServerTransport());
+`);
+  await fs.mkdir(path.join(root, '.vibe'), { recursive: true });
+  await fs.writeFile(path.join(root, '.vibe', 'config.toml'), '[[mcp_servers]]\nname = "legifrance"\ntransport = "stdio"\ncommand = "node"\nargs = ["legifrance-fictif.mjs"]\n');
+  await fs.writeFile(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: {
+    piecebridge: { command: process.execPath, args: [server, '--profile', 'fil', '--mode', 'compact'] },
+    fixture: { command: process.execPath, args: [server] },
+  } }));
+  const unified = createUnifiedMcpRuntime({
+    authority: { verifyUnifiedSessionRole: () => ({ ok: true as const }) },
+    applicationRoot: process.cwd(),
+  });
+  const toolbox = await createMistralTools(root, [], AbortSignal.timeout(30000), root, null, '', {}, unified);
+  t.after(() => toolbox.close());
+  const names = [...toolbox.tools.keys()].sort();
+  assert.ok(names.includes('mcp__fixture__echo'));
+  assert.deepEqual(names.filter(name => name.startsWith('mcp__piecebridge__')), [
+    'mcp__piecebridge__consulter_article', 'mcp__piecebridge__consulter_decision',
+    'mcp__piecebridge__pm_act', 'mcp__piecebridge__pm_describe', 'mcp__piecebridge__pm_read', 'mcp__piecebridge__pm_search',
+    'mcp__piecebridge__volets_ouverts',
+  ]);
+  assert.ok(!names.some(name => name.startsWith('mcp__legifrance__')));
+  assert.equal(toolbox.tools.get('mcp__piecebridge__pm_read')?.coordination, undefined);
+  assert.equal(await toolbox.tools.get('mcp__fixture__echo')!.execute({ value: 'ZETABIO' }), 'MCP-ZETABIO');
 });

@@ -24,10 +24,9 @@ export type IndexChronology = { active(): boolean; isPiece(row: IndexRow): boole
 /** Type principal des pièces du dossier (dossier de premier niveau « Pièces » de l'arborescence). */
 export const PIECE_TYPE = 'Pièces';
 
-/** Une ligne est une pièce si sa fiche OKF est du type Pièces. Tant que l'index OKF n'est pas lu, toutes les lignes comptent. */
 export function isPieceRow(okf: { fiches: Array<{ resource: string; type: string }> } | null | undefined, row: IndexRow): boolean {
-  if (!okf) return true;
-  return okf.fiches.find((fiche) => fiche.resource === indexRowResource(row))?.type === PIECE_TYPE;
+  const resource = indexRowResource(row);
+  return okf?.fiches.find((fiche) => fiche.resource === resource)?.type === PIECE_TYPE;
 }
 
 type AnalysisModule = {

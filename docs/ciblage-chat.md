@@ -27,6 +27,7 @@ Le message reçoit : ``[Nature « titre »](fichier:ligne "lignes N à M") — n
 | Case index › Classement | l'arborescence entière, chaque dossier (clé `arborescence` de `ontologie.json` et ses lignes) |
 | Case index › Chronologie | chaque document (fichier de la pièce) |
 | Case index › Graphe | le graphe entier (`index.md`), la fiche ouverte (fichier de la fiche ou de la pièce), chaque pièce source ou citation |
+| Document Word › Chat | le passage sélectionné dans le document ; la pastille va au chat du volet (`data-chat-picks-target`) |
 
 ## Événements
 

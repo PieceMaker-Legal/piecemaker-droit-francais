@@ -1,25 +1,22 @@
 import { useState } from 'react';
-import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 
-import { agentApi } from '@/modules/piecemaker-workspace-tabs';
-import type { SessionWithProvider } from '@/shared/types';
+import { agentApi, useCentralAgent } from '@/modules/piecemaker-workspace-tabs';
 
-type SidebarCentralAgentButtonProps = {
-  onSessionSelect: (session: SessionWithProvider, projectId: string) => void;
-  t: TFunction;
-};
-
-/** Rendered by SidebarProjectList above every folder: opens the central agent, which coordinates threads across the folders the user chose. */
-export default function SidebarCentralAgentButton({ onSessionSelect, t }: SidebarCentralAgentButtonProps) {
+export function SidebarShortcuts() {
+  const { t } = useTranslation('sidebar');
+  const central = useCentralAgent();
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+
+  if (!central) return null;
 
   const open = async () => {
     setOpening(true);
     setError(null);
     try {
-      const { sessionId, provider, projectId } = await agentApi.openCentral();
-      onSessionSelect({ id: sessionId, summary: t('sessions.centralAgent'), __projectId: projectId ?? undefined, __provider: provider ?? 'claude' }, projectId ?? '');
+      const { sessionId } = await agentApi.openCentral();
+      window.dispatchEvent(new CustomEvent('piecemaker:central-session', { detail: sessionId }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -28,7 +25,7 @@ export default function SidebarCentralAgentButton({ onSessionSelect, t }: Sideba
   };
 
   return (
-    <div className="px-3 pb-2 pt-1 md:px-0">
+    <div className="mt-2.5">
       <button
         type="button"
         className="flex h-8 w-full items-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"

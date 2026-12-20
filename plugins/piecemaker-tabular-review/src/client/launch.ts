@@ -1,6 +1,7 @@
 import type { Draft, Provider, ReviewDetail, RowRequest, TemplateColumn } from '../shared.js';
 import { COLUMN_FORMATS, DEFAULT_MODEL, DEFAULT_PROVIDER, hasActions, matchModel, REVIEW_FOLDER } from '../shared.js';
 import type { App, View } from './app.js';
+import { RESIZE_HANDLE } from './column-resize.js';
 import { basename, confirmDialog, errorMessage, escapeHtml, toast } from './dom.js';
 import { openDocumentsDrawer } from './documents-drawer.js';
 import { anonymizationProxyOrigin, loadModels } from './host.js';
@@ -82,7 +83,7 @@ export function createLaunchView(app: App, draft: Draft, onBack: () => void): Vi
     $('[data-table]').innerHTML = `
       <table class="ptr-table">
         <thead><tr>
-          <th scope="col"><div class="ptr-th-sortable"><span>Document</span>${sortButton(sort, 'label', 'document')}</div></th>
+          <th scope="col"><div class="ptr-th-sortable"><span>Document</span>${sortButton(sort, 'label', 'document')}</div>${RESIZE_HANDLE}</th>
           ${columns.map((column, index) => `<th scope="col"><div class="ptr-th-stack"><div class="ptr-th-sortable"><input class="ptr-input ptr-ghost ptr-th-title" data-column-title="${index}" value="${escapeHtml(column.name)}" maxlength="120" aria-label="Titre de la colonne" placeholder="Titre (facultatif)"><span class="ptr-chip" title="Type de réponse">${escapeHtml(COLUMN_FORMATS.find((format) => format.value === column.format)?.label)}</span><button type="button" class="ptr-sort" data-remove-column="${index}" aria-label="Retirer la question" title="Retirer la question">×</button></div><textarea class="ptr-textarea ptr-ghost ptr-th-input" rows="2" maxlength="4000" data-column-prompt="${index}" aria-label="Question de la colonne" placeholder="Question posée à l’IA">${escapeHtml(column.prompt)}</textarea></div></th>`).join('')}
           <th scope="col" class="ptr-add-col"><button type="button" class="ptr-add" data-add-questions title="Ajouter des questions (colonnes)">+ Question</button></th>
         </tr></thead>

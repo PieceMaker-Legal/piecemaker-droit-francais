@@ -46,7 +46,7 @@ export function ProjectArtifactDialog({ project, projectId, artifact, associated
         </div>
         <aside className="relative flex min-h-0 min-w-0 flex-col overflow-hidden border-t md:border-l md:border-t-0"
           aria-label={sessionId && !creator?.sessionId ? 'Fil associé' : 'Session de création'}>
-          <Button type="button" variant="ghost" size="icon" aria-label="Fermer l’artifact"
+          <Button type="button" variant="ghost" size="icon" aria-label="Fermer l’artefact"
             className="absolute right-2 top-1 z-10" onClick={() => void close()}><X /></Button>
           {sessionId && !creator?.sessionId && <p className="border-b px-4 py-2 text-xs text-muted-foreground">Fil associé</p>}
           {sessionId ? <Suspense fallback={<p role="status" className="p-4 text-sm">Chargement de la session…</p>}>

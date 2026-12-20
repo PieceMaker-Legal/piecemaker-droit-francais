@@ -228,6 +228,8 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
                 <div className={`text-sm ${config.subtextClass}`}>
                   {authStatus.loading ? (
                     t('agents.authStatus.checkingAuth')
+                  ) : authStatus.authenticated && usesBedrock ? (
+                    authStatus.email
                   ) : authStatus.authenticated ? (
                     t('agents.authStatus.loggedInAs', {
                       email: authStatus.email || t('agents.authStatus.authenticatedUser'),
@@ -239,9 +241,9 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
               </div>
               <div>
                 {authStatus.loading ? (
-                  t('agents.authStatus.checkingAuth')
-                ) : authStatus.authenticated && usesBedrock ? (
-                  authStatus.email
+                  <Badge variant="secondary" className="bg-muted">
+                    {t('agents.authStatus.checking')}
+                  </Badge>
                 ) : authStatus.authenticated ? (
                   <Badge variant="secondary" className="bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300">
                     {t('agents.authStatus.connected')}

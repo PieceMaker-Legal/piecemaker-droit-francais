@@ -144,6 +144,13 @@ test('la page s’affiche par un jeton, sa base n’est ouverte qu’avec la cap
   const wordFile = 'note-fictive.docx';
   await writeFile(path.join(project, wordFile), Buffer.from('PK\x03\x04'));
   const word = artifacts.publishDocument({ filePath: wordFile, title: undefined, description: undefined, icon: undefined, pin: undefined });
+  assert.equal((await (await post('artifacts/link', { path: wordFile })).json() as { id: string }).id, word.id);
+  assert.equal((await post('artifacts/link', { path: '/etc/passwd' })).status, 403);
+  assert.equal((await post('artifacts/link', {})).status, 400);
+  await writeFile(path.join(project, 'exemple.pdf'), 'PDF');
+  const linked = await (await post('artifacts/link', { path: 'exemple.pdf' })).json() as { id: string; format: string };
+  assert.equal(linked.format, 'file');
+  assert.throws(() => artifacts.read({ url: linked.id }), /linked file/);
   const wordDetail = await (await request(`/api/piecemaker/artifacts/${word.id}?${query}`)).json() as { document_path: string };
   assert.equal(wordDetail.document_path, wordFile);
   assert.deepEqual(await creator(word.id), { sessionId: null });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -60,6 +60,29 @@ test('PUT saves the DOCX and GET version returns the saved version', async () =>
   });
 });
 
+test('enregistre les choix avec le document et refuse une sélection concurrente', async () => {
+  await withDocxServer(async (baseUrl, projectId) => {
+    const url = documentUrl(baseUrl, '', projectId, 'acte.docx');
+    const versionUrl = documentUrl(baseUrl, '/version', projectId, 'acte.docx') + '&includeChoices=true';
+    const initial = await fetch(url, { method: 'PUT', body: await docxBytes() });
+    const { version } = await initial.json() as { version: number };
+    const upload = async (commands: unknown, match = version) => {
+      const body = new FormData();
+      body.append('commands', JSON.stringify(commands));
+      body.append('document', new Blob([new Uint8Array(await docxBytes())]), 'acte.docx');
+      return fetch(url, { method: 'PUT', headers: { 'If-Match': String(match) }, body });
+    };
+    const choose = { type: 'select', commentId: 0, optionId: '0' };
+    const saved = await upload([{ type: 'add-options', commentId: 0, original: 'A', options: [{ id: '0', text: 'B' }] }, choose]);
+    assert.equal(saved.status, 200);
+    const current = await saved.json() as { version: number; choices: Record<number, { selected: string }> };
+    assert.equal(current.choices[0].selected, '0');
+    assert.equal((await upload([{ ...choose, optionId: null }], 1)).status, 409);
+    assert.equal((await upload(null, current.version)).status, 400);
+    assert.deepEqual(await (await fetch(versionUrl)).json(), current);
+  });
+});
+
 test('PUT refuses a stale version with a conflict', async () => {
   await withDocxServer(async (baseUrl, projectId) => {
     const url = documentUrl(baseUrl, '', projectId, 'acte.docx');
@@ -99,5 +122,26 @@ test('a Word artifact stays marked when the original file is saved and reopened 
 
     openArtifacts(projectRoot).remove({ url: artifact });
     assert.deepEqual(await (await fetch(versionUrl)).json(), { version: reopened.version });
+  });
+});
+
+test('requires the current version and explicit consent for received exhibits and refuses escaped links', async () => {
+  await withDocxServer(async (baseUrl, projectId, projectRoot) => {
+    await mkdir(path.join(projectRoot, 'Pièces'));
+    const name = 'Pièces/Exemple.docx';
+    const body = await docxBytes();
+    await writeFile(path.join(projectRoot, name), body);
+    const url = documentUrl(baseUrl, '', projectId, name);
+    const { original, version } = await (await fetch(documentUrl(baseUrl, '/version', projectId, name))).json() as { original: boolean; version: number };
+    assert.equal(original, true);
+    const put = (headers: Record<string, string>) => fetch(url, { method: 'PUT', body, headers });
+    assert.equal((await put({})).status, 428);
+    assert.equal((await put({ 'If-Match': String(version) })).status, 403);
+    assert.equal((await put({ 'If-Match': String(version), 'X-PieceMaker-Edit-Original': 'true' })).status, 200);
+    const outside = path.join(projectRoot, '..', 'externe.docx');
+    await writeFile(outside, body);
+    await symlink(outside, path.join(projectRoot, 'lien.docx'));
+    assert.equal((await fetch(documentUrl(baseUrl, '/version', projectId, 'lien.docx'))).status, 403);
+    assert.equal((await fetch(documentUrl(baseUrl, '', projectId, 'lien.docx'), { method: 'PUT', body })).status, 403);
   });
 });
