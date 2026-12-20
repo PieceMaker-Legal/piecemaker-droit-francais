@@ -226,7 +226,7 @@
             "index",
             "colonnes"
           ],
-          "role": "Add question columns to the document index.",
+          "role": "Add, edit or remove question columns in the document index. Removal deletes the answers in the column. Get the lawyer's approval before removal.",
           "parametres": {
             "questions": "--questions"
           }

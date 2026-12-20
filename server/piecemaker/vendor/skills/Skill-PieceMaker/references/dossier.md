@@ -34,7 +34,8 @@ L’avocat tranche les incertitudes et valide les ajouts dans **Dossier → Mapp
 
 - `lancer` crée l’index s’il manque, puis l’analyse. S’il existe, analyse les pièces converties absentes de l’index. Lancez-le sur accord de l’avocat.
 - `lire` résume l’index : statut, questions, puis une ligne par pièce avec sa réponse courte à chaque question.
-- `colonnes` ajoute, modifie ou retire une question : format dans `tabular.md`.
+- `colonnes` adds, edits or removes questions. See `tabular.md` for the fields. Get the lawyer's approval before removal. Removal deletes the answers in the column.
+- New columns have no answers. After an addition, get the lawyer's approval and call `build_index`. Changes to `consigne`, `format` or `etiquettes` keep existing answers. For new answers, get the lawyer's approval, remove the column and add it again. Renaming or removing a column requires no analysis.
 
 La colonne de classement range chaque pièce dans l’arborescence, sans confirmation. Après `pm dossier case-index lancer`, le serveur range chaque pièce dès que sa ligne est analysée, même si l’index n’est pas affiché. Un lancement fait depuis l’interface la range quand le volet affiche la réponse. Pour corriger, l’avocat change la valeur dans le tableau.
 

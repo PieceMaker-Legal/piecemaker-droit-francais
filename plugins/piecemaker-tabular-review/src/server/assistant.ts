@@ -4,6 +4,7 @@ import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
 import type { ClassificationFolder, Draft, Provider, Review, ReviewDetail, ReviewSummary, RowRequest, Template, TemplateColumn } from '../shared.js';
 import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, emptyColumns, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, isCellFilled, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
 import { addClassification, proposeClassification, readClassification, readClassificationProposal } from './classification.js';
+import { columnQuestions } from './column-questions.js';
 import { listMarkdownDocuments } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
 import { assertProject, assertReviewFile, UserError } from './paths.js';
@@ -240,34 +241,88 @@ async function readOut(project: string, file: string, launchers: AssistantLaunch
 
 async function editColumns(project: string, input: Input, launchers: AssistantLaunchers) {
   const file = reviewName(project, input.fichier);
-  if (launchers.isRunning(project, file)) throw new UserError('Attendez la fin de l’analyse pour modifier ses colonnes.');
-  if (!Array.isArray(input.questions) || !input.questions.length) throw new UserError('questions : liste attendue.');
-  await updateReview(project, file, (review) => {
-    for (const raw of input.questions as Input[]) {
+  const english = input.language === 'en';
+  let questions = input.questions;
+  const running = launchers.isRunning(project, file);
+  if (english) {
+    const parsed = columnQuestions.safeParse(questions);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const field = issue.code === 'unrecognized_keys' ? '.' + issue.keys[0] : '';
+      const path = issue.path.map(part => typeof part === 'number' ? `[${part}]` : '.' + String(part)).join('');
+      throw new UserError(`questions${path}${field}: ${issue.message}`);
+    }
+    if (running) throw new UserError('Wait for the analysis to finish. Then call add_index_columns again.');
+    questions = parsed.data;
+  } else {
+    if (running) throw new UserError('Attendez la fin de l’analyse pour modifier ses colonnes.');
+    if (!Array.isArray(questions) || !questions.length) throw new UserError('questions : liste attendue.');
+  }
+  const summary = ({ index, name, format }: Review['columns'][number]) => ({ number: index, name, format });
+  const result: Record<'added' | 'edited' | 'removed', ReturnType<typeof summary>[]> = { added: [], edited: [], removed: [] };
+  const saved = await updateReview(project, file, (review) => {
+    for (const list of Object.values(result)) list.length = 0;
+    const key = (name: string) => name.trim().normalize('NFC').toLowerCase();
+    const nameSources = new Map<number, string>();
+    for (const [i, raw] of (questions as Input[]).entries()) {
       const entry = raw ?? {};
+      const source = `questions[${i}]`;
+      const checkName = (name: string, index: number) => {
+        const duplicate = review.columns.find(column => column.index !== index && key(column.name) === key(name));
+        if (duplicate) {
+          const other = nameSources.get(duplicate.index) ?? `Column ${duplicate.index}`;
+          throw new UserError(`${source}.nom: ${other} already has this name. Use a different name.`);
+        }
+        nameSources.set(index, source);
+      };
       if (entry.colonne === undefined) {
-        if (review.columns.length >= MAX_COLUMNS) throw new UserError(`Une analyse tabulaire contient au plus ${MAX_COLUMNS} questions.`);
+        if (review.columns.length >= MAX_COLUMNS) throw new UserError(english ? `${source}.consigne: The index can have up to ${MAX_COLUMNS} columns.` : `Une analyse tabulaire contient au plus ${MAX_COLUMNS} questions.`);
         const index = Math.max(-1, ...review.columns.map((column) => column.index)) + 1;
-        review.columns.push({ index, ...columns([entry])[0] });
+        const column = { index, ...columns([entry])[0] };
+        if (english) {
+          checkName(column.name, index);
+          result.added.push(summary(column));
+        }
+        review.columns.push(column);
         continue;
       }
       const position = review.columns.findIndex((column) => column.index === Number(entry.colonne));
-      if (position < 0) throw new UserError(`Colonne introuvable : ${String(entry.colonne)}`);
+      if (position < 0) throw new UserError(english ? `${source}.colonne: Column ${entry.colonne} was not found. Use a number from read_index.` : `Colonne introuvable : ${String(entry.colonne)}`);
       const target = review.columns[position];
       if (entry.supprimer === true) {
+        if (english) result.removed.push(summary(target));
         review.columns.splice(position, 1);
         for (const cells of Object.values(review.cells)) delete cells[String(target.index)];
         continue;
       }
       if (target.action === 'classify' && (entry.consigne !== undefined || entry.format !== undefined || entry.etiquettes !== undefined)) {
-        throw new UserError('Le classement suit l’arborescence : modifiez-la avec l’action arborescence.');
+        const field = entry.consigne !== undefined ? 'consigne' : entry.format !== undefined ? 'format' : 'etiquettes';
+        throw new UserError(english ? `${source}.${field}: You can only change nom for the classification column.` : 'Le classement suit l’arborescence : modifiez-la avec l’action arborescence.');
+      }
+      if (english) {
+        if (entry.nom && key(text(entry.nom)) !== key(target.name)) checkName(text(entry.nom), target.index);
+        if (entry.etiquettes && (entry.format ?? target.format) !== 'tags') throw new UserError(`${source}.etiquettes: Use labels only with format tags.`);
+        if (entry.format === 'tags' && !entry.etiquettes && !target.tags?.length) throw new UserError(`${source}.etiquettes: Enter 1 to 30 labels for format tags.`);
       }
       review.columns[position] = {
         index: target.index,
         ...normalizeColumn({ ...target, name: text(entry.nom) || target.name, prompt: text(entry.consigne) || target.prompt, format: entry.format ?? target.format, tags: entry.etiquettes ?? target.tags }),
       };
+      if (english) result.edited.push(summary(review.columns[position]));
     }
   });
+  if (english) {
+    const questionEdited = (questions as Input[]).some(entry => entry.colonne !== undefined &&
+      (entry.consigne !== undefined || entry.format !== undefined || entry.etiquettes !== undefined));
+    const message = [
+      result.added.length && 'New columns have no answers.',
+      questionEdited && "The answers of the edited columns did not change. They answer the previous question. To get new answers, get the lawyer's approval, remove the column, add it again, then call build_index.",
+      result.removed.length && 'The tool deleted the answers in the removed columns.',
+      result.added.length && "Get the lawyer's approval. Then call build_index to analyze empty cells.",
+      !result.added.length && !questionEdited && 'No analysis is necessary.',
+    ].filter(Boolean).join(' ');
+    return { ...result, total: saved.columns.length, message };
+  }
   return readOut(project, file, launchers);
 }
 

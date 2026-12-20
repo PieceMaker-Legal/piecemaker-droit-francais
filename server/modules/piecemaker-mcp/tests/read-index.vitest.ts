@@ -34,7 +34,7 @@ const save = (title = 'Case index', running = false) => {
     documents: [{ source: i === 1 ? 'Absent.md' : 'Résumé.md' }], error: i === 2 ? 'Read failed.' : undefined,
   }));
   fs.writeFileSync(path.join(project, REVIEW_FOLDER, file), JSON.stringify({
-    title, templateName: title, category: 'documents', rows, columns: [{ index: 0 }], cells: { 0: { 0: { summary: 'Exemple' } } },
+    title, templateName: title, category: 'documents', rows, columns: [{ index: 0, name: 'Résumé', prompt: 'Summarize.', format: 'text' }], cells: { 0: { 0: { summary: 'Exemple' } } },
   }));
 };
 const command = async (argv: string[], running = false) => {
@@ -106,4 +106,97 @@ it('keeps all rows and empty answers for read_review', async () => {
   expect(result.lignes).toHaveLength(52);
   expect(result.lignes[1]).toMatchObject({ reponses: { 0: '' } });
   expect(result).not.toHaveProperty('message');
+});
+
+const change = (questions: object[], running = false) => command(pmArgv('case', 'add_index_columns', { questions }), running);
+const stored = () => JSON.parse(fs.readFileSync(path.join(project, REVIEW_FOLDER, file), 'utf8'));
+
+it('requires strict column questions only for the case index', () => {
+  const description = describeOperations('dossier', { operations: ['features.case.add_index_columns'] });
+  expect(description.ok && description.operations[0]).toMatchObject({
+    description: expect.stringMatching(/edit or remove.*deletes.*approval/),
+    inputSchema: { required: ['questions'], properties: { questions: {
+      minItems: 1, maxItems: 40, items: { additionalProperties: false, properties: {
+        format: { enum: ['text', 'list', 'date', 'amount', 'yes_no', 'tags'] }, supprimer: { const: true },
+      } },
+    } } },
+  });
+  const parse = (id: string, questions: unknown) => {
+    const contract = findOperation('features.' + id)?.contract as { inputSchema: { args: { parse(input: unknown): unknown } } };
+    return contract.inputSchema.args.parse({ questions });
+  };
+  const invalid = [{ titre: 'Test', consigne: 'Test' }, { consigne: 'Test', format: 'nombre' }, { nom: 'Test' },
+    { colonne: 0 }, { supprimer: true }, { colonne: 0, supprimer: false }, { colonne: 0, supprimer: true, nom: 'Test' },
+    { consigne: 'Test', format: 'tags' }, { consigne: 'Test', etiquettes: ['A'] }];
+  for (const questions of [{}, [], Array(41).fill({ consigne: 'Test' }), ...invalid.map(entry => [entry])]) {
+    expect(() => parse('case.add_index_columns', questions)).toThrow();
+  }
+  expect(parse('tabular_review.add_columns', invalid)).toEqual({ questions: invalid });
+});
+
+it('rejects duplicate names and rolls back earlier changes', async () => {
+  save();
+  const before = stored();
+  const add = { consigne: 'Date' };
+  await expect(change([{ consigne: ' RÉSUMÉ '.normalize('NFD') }])).rejects.toThrow('questions[0].nom: Column 0 already has this name.');
+  const conflict = 'questions[1].nom: questions[0] already has this name. Use a different name.';
+  await expect(change([{ colonne: 0, nom: 'Date' }, add])).rejects.toThrow(conflict);
+  await expect(change([add, add])).rejects.toThrow(conflict);
+  await expect(change([add, { colonne: 0, nom: 'date' }])).rejects.toThrow(conflict);
+  await expect(change([{ colonne: 0, supprimer: true }, { colonne: 9, nom: 'Test' }])).rejects.toThrow('questions[1].colonne: Column 9');
+  expect(stored()).toEqual(before);
+});
+
+it('returns a short summary and keeps answers after edits', async () => {
+  save();
+  const result = await change([{ consigne: 'Date', format: 'date' }, { colonne: 0, consigne: 'List facts.', format: 'list' }]);
+  expect(JSON.stringify(result).length).toBeLessThan(2000);
+  expect(result).toMatchObject({
+    added: [{ number: 1, name: 'Date', format: 'date' }], edited: [{ number: 0, name: 'Résumé', format: 'list' }],
+    total: 2, message: expect.stringMatching(/no answers.*edited columns did not change.*approval.*build_index/),
+  });
+  expect(stored().cells[0][0].summary).toBe('Exemple');
+});
+
+it('requires no analysis after a rename', async () => {
+  save();
+  expect((await change([{ colonne: 0, nom: 'Title' }])).message).toBe('No analysis is necessary.');
+});
+
+it('explains how to replace existing answers after an edit', async () => {
+  save();
+  const { message } = await change([{ colonne: 0, consigne: 'List facts.' }]);
+  expect(message).toBe("The answers of the edited columns did not change. They answer the previous question. To get new answers, get the lawyer's approval, remove the column, add it again, then call build_index.");
+});
+
+it('removes the answers with the column', async () => {
+  save();
+  expect(await change([{ colonne: 0, supprimer: true }])).toMatchObject({ removed: [{ number: 0, name: 'Résumé', format: 'text' }], total: 0, message: expect.stringContaining('No analysis is necessary.') });
+  expect(stored().cells[0]).toEqual({});
+});
+
+it('explains index restrictions in English', async () => {
+  save();
+  await expect(change([{ consigne: 'Test' }], true)).rejects.toMatchObject({ message: 'Wait for the analysis to finish. Then call add_index_columns again.' });
+  await expect(tabularIndex(async () => ({}), { action: 'colonnes', project })).rejects.toThrow(/No index.*build_index/);
+  await expect(change([{ colonne: 0, etiquettes: ['A'] }])).rejects.toThrow('questions[0].etiquettes: Use labels only with format tags.');
+  const review = stored();
+  review.columns = Array.from({ length: 40 }, (_, index) => ({ ...review.columns[0], index }));
+  review.columns[0].action = 'classify';
+  fs.writeFileSync(path.join(project, REVIEW_FOLDER, file), JSON.stringify(review));
+  await expect(change([{ consigne: 'Test' }])).rejects.toThrow('questions[0].consigne: The index can have up to 40 columns.');
+  await expect(change([{ colonne: 0, format: 'date' }])).rejects.toThrow('questions[0].format: You can only change nom for the classification column.');
+});
+
+it('checks direct index commands and keeps the full reply for tabular reviews', async () => {
+  const questions = [{ consigne: 'Test', format: 'nombre' }];
+  save();
+  const direct = (items: object[]) => command(['dossier', 'index', 'colonnes', '--questions', JSON.stringify(items)]);
+  await expect(direct(questions)).rejects.toThrow('questions[0].format: Use text, list, date, amount, yes_no, tags');
+  const result = await direct([{ consigne: 'Test' }]);
+  expect(result.message).toContain('build_index');
+  expect(result).not.toHaveProperty('lignes');
+  save('Exemple');
+  expect(await command(pmArgv('tabular_review', 'add_columns', { file, questions }))).toHaveProperty('lignes');
+  expect(stored().columns[1].format).toBe('text');
 });

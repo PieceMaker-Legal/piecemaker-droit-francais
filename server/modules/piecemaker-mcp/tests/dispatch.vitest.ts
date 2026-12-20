@@ -128,9 +128,11 @@ describe('dispatch des opérations Node', () => {
       expect(await session.call('act', 'features.case.convert_documents', { documents: 'a.pdf' })).toMatchObject({
         message: 'Invalid arguments. documents: must be an array of strings.',
       });
-      expect(await session.call('act', 'features.case.add_index_columns', { questions: 'a' })).toMatchObject({
-        message: 'Invalid arguments. questions: must be an array.',
-      });
+      for (const questions of ['a', {}, []]) {
+        expect(await session.call('act', 'features.case.add_index_columns', { questions })).toMatchObject({
+          message: 'Invalid arguments. questions: Use an array of 1 to 40 objects.',
+        });
+      }
       expect(await session.call('act', 'features.case.query_database', { query: null })).toMatchObject({
         message: 'Invalid arguments. query: must be a string.',
       });

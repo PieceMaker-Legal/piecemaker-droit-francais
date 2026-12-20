@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { columnQuestions } from '../../../plugins/piecemaker-tabular-review/src/server/column-questions.js';
 import { REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
 import { threadToolContracts } from '../../piecemaker/vendor/mcp/fil/contracts.mjs';
 import { orchestratorToolContracts } from '../../piecemaker/vendor/mcp/orchestrateur/contracts.mjs';
@@ -157,6 +158,7 @@ const noteFields = {
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'add_index_columns': return { questions: columnQuestions };
     case 'read_index': return {
       document: z.string().trim().min(1, 'Enter text').optional().describe('Text in the document title or source path. The search ignores case and uses NFC.'),
       status: z.enum(['answered', 'unanswered']).optional().describe('Use answered for complete rows or unanswered for rows with missing answers.'),
