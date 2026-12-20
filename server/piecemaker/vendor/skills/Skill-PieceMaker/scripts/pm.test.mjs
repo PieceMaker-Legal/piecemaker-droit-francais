@@ -539,10 +539,10 @@ test('okf ontologie liste les six patterns LOF et okf verify rend les lignes du 
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-lof-'));
   const okfFn = async ({ action }) => (action === 'verify'
     ? { erreurs: [{ fiche: 'positions/a.md', erreur: 'missing required field: type' }], lints: [{ fiche: 'roles/b.md', erreur: 'orphan concept' }], resume: '3 file(s), 1 error(s), 1 lint(s)' }
-    : { patterns: [{ id: 'odp-003', title: 'Positions déontiques', description: 'Claim, duty, power.' }], types: ['Pièces'] });
+    : { patterns: [{ id: 'odp-003', title: 'LOF-ODP-003: Correlative Deontic Positions', description: 'Claim, duty, power.' }], types: ['Pièces'] });
   const listing = await run(['okf', 'ontologie'], { cwd: dossier, deps: { okfFn } });
-  assert.match(listing, /Legal Ontologies Foundry, David R\. Koepsell, CC BY 4\.0/);
-  assert.match(listing, /- odp-003 — Positions déontiques : Claim, duty, power\./);
+  assert.match(listing, /Legal Ontologies Foundry patterns \(David R\. Koepsell, CC BY 4\.0/);
+  assert.equal(listing.split('\n')[1], '- LOF-ODP-003: Correlative Deontic Positions — Claim, duty, power.');
   assert.equal(await run(['okf', 'verify'], { cwd: dossier, deps: { okfFn } }), 'ERROR  positions/a.md: missing required field: type\nLINT   roles/b.md: orphan concept\n3 file(s), 1 error(s), 1 lint(s)');
   await assert.rejects(() => run(['okf', 'link', 'a', 'b', 'c'], { cwd: dossier, deps: { okfFn } }), /okf attend verify, ontologie/);
   fs.rmSync(dossier, { recursive: true, force: true });
@@ -722,4 +722,19 @@ test('okf verify requests English and groups compact errors by message and lints
   const full = await run(['okf', 'verify'], { deps: { okfFn } });
   assert.equal(full.match(/^ERROR/gm).length, 5);
   assert.match(full, /ERROR  D.pdf: Missing file/);
+});
+
+test('okf ontologie requests English and preserves folder type names', async () => {
+  const okfFn = async ({ language }) => {
+    assert.equal(language, 'en');
+    return { erreur: 'Cannot read the ontology.', proposition: { date: '2026-01-01' }, types: ['Pièces'] };
+  };
+  const output = await run(['okf', 'ontologie'], { deps: { okfFn } });
+  assert.match(output, /^Warning: Cannot read the ontology\.\nProposal pending lawyer review \(2026-01-01\)\./);
+  assert.match(output, /Main folder types: Pièces\./);
+});
+
+test('okf ontologie ends with three commands for MCP to map', async () => {
+  const output = await run(['okf', 'ontologie'], { deps: { okfFn: async () => ({}) } });
+  assert.match(output.split('\n').at(-1), /^Next: .*pm dossier arborescence.*pm okf ontologie proposer.*pm okf verify\.$/);
 });

@@ -127,8 +127,7 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       Check metadata, links and case file paths. Regenerate persons/ and documents/ when available.
       Use --compact for counts, errors grouped by message and lints by kind. Each error group shows up to 3 example files.
   okf ontologie
-      socle Legal Ontologies Foundry (David Koepsell, CC BY 4.0) : les six patterns ODP-001 à 006
-      qui qualifient les concepts du bundle ; lecture seule
+      Read the six LOF patterns and main folder types before you assign types to concepts or propose a folder tree.
   okf ontologie proposer --json '{"arborescence":[...]}' [--motif "raison"]
       propose à l'avocat l'arborescence complète ; rien ne change avant sa décision (onglet Case index › Classement)
 
@@ -878,13 +877,14 @@ async function okf(api, positional, flags, resolved) {
     const proposition = await api.okfFn({ action: 'proposer', folder, ontologie: { ...proposee, ...(value(flags.motif) ? { motif: String(flags.motif) } : {}) } });
     return proposition.arborescence ? `Proposition enregistrée (${proposition.arborescence.length} dossier(s)) : l’avocat l’accepte, la refuse ou la modifie dans l’onglet Case index › Classement.` : 'Aucun changement par rapport à l’arborescence actuelle : aucune proposition en attente.';
   }
-  const { patterns = [], erreur, proposition, types = [] } = await api.okfFn({ action, folder });
+  const { patterns = [], erreur, proposition, types = [] } = await api.okfFn({ action, folder, language: 'en' });
   return [
-    ...(erreur ? [`Attention : ${erreur}`] : []),
-    ...(proposition ? [`Proposition en attente de l’avocat (${proposition.date}).`] : []),
-    'Socle : Legal Ontologies Foundry, David R. Koepsell, CC BY 4.0. Patterns :',
-    ...patterns.map((pattern) => `- ${pattern.id} — ${pattern.title} : ${pattern.description}`),
-    `Types principaux du dossier : ${types.join(', ')}. Classement : pm dossier arborescence.`,
+    ...(erreur ? [`Warning: ${erreur}`] : []),
+    ...(proposition ? [`Proposal pending lawyer review (${proposition.date}).`] : []),
+    'Legal Ontologies Foundry patterns (David R. Koepsell, CC BY 4.0)',
+    ...patterns.map((pattern) => `- ${pattern.title} — ${pattern.description}`),
+    `Main folder types: ${types.join(', ') || 'none'}.`,
+    'Next: Read the tree with pm dossier arborescence, propose changes with pm okf ontologie proposer, or check the index with pm okf verify.',
   ].join('\n');
 }
 

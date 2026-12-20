@@ -217,3 +217,13 @@ it('describes index checks, generated files and compact output', () => {
     inputSchema: { properties: { compact: { type: 'boolean' } } },
   });
 });
+
+it('describes the ontology summary and when to use it', () => {
+  const result = describeOperations('dossier', { operations: ['features.index.read_ontology'] });
+  expect(result.ok && result.operations[0]).toMatchObject({ description: expect.stringMatching(/before you assign types to concepts or propose a folder tree.*six .*patterns and the main folder types.*features\.case\.read_folder_tree/) });
+});
+
+it('marks ontology reads as read-only', () => {
+  const result = describeOperations('dossier', { operations: ['features.index.read_ontology'] });
+  expect(result.ok && result.operations[0]).toMatchObject({ annotations: { readOnlyHint: true } });
+});

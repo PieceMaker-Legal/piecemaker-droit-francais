@@ -105,17 +105,18 @@ export function createOkfBackend(options: OkfOptions) {
     });
   };
 
-  const patterns = () => {
-    const folder = path.join(options.skillRoot, 'contexte', 'patterns');
-    return fs.readdirSync(folder).filter((name) => /^odp-\d+\.md$/.test(name)).sort().map((name) => {
+  const patterns = (english: boolean) => {
+    const folder = path.join(options.skillRoot, 'contexte', english ? 'assets' : 'patterns');
+    const pattern = english ? /^lof-(odp-\d+)-source\.md$/ : /^(odp-\d+)\.md$/;
+    return fs.readdirSync(folder).filter((name) => pattern.test(name)).sort().map((name) => {
       const { frontmatter, body } = parseConcept(fs.readFileSync(path.join(folder, name), 'utf8'));
-      return { id: name.replace(/\.md$/, ''), title: text(frontmatter.title), description: text(frontmatter.description), body: body.trim() };
+      return { id: name.replace(pattern, '$1'), title: text(frontmatter.title), description: text(frontmatter.description), body: body.trim() };
     });
   };
 
-  const ontology = (projectId: string) => {
+  const ontology = (projectId: string, english = false) => {
     const projectPath = projectPathOf(projectId);
-    return { ...readOntology(projectPath), patterns: patterns(), types: readTypes(projectPath), fichier: ontologyFile(), proposition: readProposal() };
+    return { ...readOntology(projectPath, english), patterns: patterns(english), types: readTypes(projectPath), fichier: ontologyFile(), proposition: readProposal() };
   };
 
   const propose = (projectId: string, body: { ontologie?: unknown }) => proposeOntology(projectPathOf(projectId), body.ontologie);
@@ -176,7 +177,7 @@ export function createOkfBackend(options: OkfOptions) {
   router.delete('/okf/ontologie/proposition', (request, response) => respond(() => { projectPathOf(String(request.query.projectId || '')); dropProposal(); return ontology(String(request.query.projectId || '')); }, response));
   router.get('/okf/verify', (request, response) => respond(() => verify(String(request.query.projectId || '')), response));
 
-  const actions: Record<string, (projectId: string, body: Record<string, unknown>) => unknown> = { verify: (projectId, body) => verify(projectId, body.language === 'en'), read, ontologie: ontology, proposer: (projectId, body) => propose(projectId, body) };
+  const actions: Record<string, (projectId: string, body: Record<string, unknown>) => unknown> = { verify: (projectId, body) => verify(projectId, body.language === 'en'), read, ontologie: (projectId, body) => ontology(projectId, body.language === 'en'), proposer: (projectId, body) => propose(projectId, body) };
   const localRouter = express.Router();
   localRouter.post('/okf', express.json(), (request, response) => {
     if (!options.isLoopback(request)) {

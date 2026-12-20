@@ -299,7 +299,8 @@
             "okf",
             "ontologie"
           ],
-          "role": "The six Legal Ontologies Foundry patterns (ODP-001 to 006, David Koepsell, CC BY 4.0) and the folder tree (read-only)."
+          "readOnly": true,
+          "role": "Use this tool before you assign types to concepts or propose a folder tree. It lists the six Legal Ontologies Foundry patterns and the main folder types. Use features.case.read_folder_tree for the full tree."
         },
         {
           "nom": "propose_ontology",

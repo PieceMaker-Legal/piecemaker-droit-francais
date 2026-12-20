@@ -255,3 +255,15 @@ test('agent keeps both orphan and broken link lints on a manual concept', async 
   assert.ok(report.lints.some(entry => entry.erreur.startsWith('Orphan concept')));
   assert.ok(report.lints.some(entry => entry.erreur.includes("Broken link to 'missing.md'")));
 });
+
+test('ontology uses English LOF sources only on request', () => {
+  const okf = backend(dossier().projectPath);
+  const english = okf.ontology('p', true).patterns;
+  assert.equal(english.length, 6);
+  assert.match(english[0].description, /^Distinguishes legal acts/);
+  for (const pattern of english) {
+    assert.ok(pattern.title.startsWith(`LOF-${pattern.id.toUpperCase()}: `));
+    assert.ok(pattern.description);
+  }
+  assert.match(okf.ontology('p').patterns[0].description, /^Sépare/);
+});
