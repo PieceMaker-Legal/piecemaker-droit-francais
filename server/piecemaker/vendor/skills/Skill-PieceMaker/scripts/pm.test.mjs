@@ -849,9 +849,8 @@ test('list_reviews labels progress and the case index and preserves file and nam
     { fichier: 'exemple.json', nom: 'Pièces fictives', categorie: 'documents', statut: 'running', lignes: '0/12', date: '2026-01-01', index: true },
     { fichier: 'tri.json', nom: 'Tri', categorie: 'tri-pieces', statut: 'done', lignes: '2/2', date: '2026-01-02' },
   ]), [
-    'File: exemple.json | Name: Pièces fictives | Kind: document analysis | Status: running | Rows done/total: 0/12 | Date: 2026-01-01 | Case index',
-    'File: tri.json | Name: Tri | Kind: document sorting | Status: done | Rows done/total: 2/2 | Date: 2026-01-02',
-    'Use read_review with file.',
+    'File: exemple.json | Name: Pièces fictives | Kind: document analysis | Status: running | Rows done/total: 0/12 | Date: 2026-01-01 | Case index | Use read_index.',
+    'File: tri.json | Name: Tri | Kind: document sorting | Status: done | Rows done/total: 2/2 | Date: 2026-01-02 | Use read_review with file.',
   ].join('\n'));
 });
 
@@ -870,4 +869,44 @@ test('list_reviews opens the review panel and appends its notice', async () => {
   });
   assert.deepEqual(opened, [{ project: TEST_HOME, tab: 'plugin:piecemaker-tabular-review' }]);
   assert.equal(text, 'No reviews found.\nUse prepare_review to prepare a review.\nVisible : Analyse tabulaire.');
+});
+
+function readReview(args, tabularFn) {
+  return run(['tabular_review', 'lire', '--dossier', TEST_HOME, ...args], {
+    deps: { refuseIndex: volets.refuseIndex, tabularFn, openPanel: () => assert.fail('Unexpected panel') },
+  });
+}
+
+test('read_review explains missing and unknown files', async () => {
+  await assert.rejects(() => readReview([]), /file is required. Use the File value from list_reviews./);
+  for (const file of ['missing.json', '../x.json']) {
+    await assert.rejects(() => readReview(['--fichier', file], async ({ action }) => {
+      if (action === 'lister') return { analyses: [] };
+      throw new Error('Analyse tabulaire introuvable.');
+    }), { message: `Review not found: ${file}. Call list_reviews to get the file names.` });
+  }
+});
+
+test('read_review directs the case index to read_index', async () => {
+  await assert.rejects(() => readReview(['--fichier', 'index.json'], async () => ({
+    analyses: [{ fichier: 'index.json', index: true }],
+  })), { message: 'This file is the case index. Use read_index.' });
+});
+
+test('read_review rejects offsets past the last row, including empty reviews', async () => {
+  for (const [count, offset, last] of [[60, 1000, 59], [60, 60, 59], [0, 1, 0]]) {
+    await assert.rejects(() => readReview(['--fichier', 'test.json', '--offset', String(offset)], async ({ action }) =>
+      action === 'lister' ? {} : { lignes: Array(count).fill({ statut: 'done' }), colonnes: [] }),
+    { message: `offset is past the last row. Use an offset from 0 to ${last}.` });
+  }
+});
+
+test('read_review gives the next step for the review status', async () => {
+  for (const statut of ['running', 'interrupted', 'cancelled', 'partial', 'done']) {
+    const text = await readReview(['--fichier', 'test.json'], async ({ action }) => action === 'lister' ? {} : {
+      fichier: 'test.json', nom: 'Essai', categorie: 'documents', statut, colonnes: [], lignes: [],
+    });
+    const step = statut === 'running' ? 'Call read_review again later.' : statut === 'done' ? 'No further step is needed.' : 'Call rerun_review with file.';
+    assert.equal(text.split('\n').at(-1), step);
+  }
 });

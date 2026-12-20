@@ -37,12 +37,14 @@ const save = (title = 'Case index', running = false) => {
     title, templateName: title, category: 'documents', rows, columns: [{ index: 0, name: 'Résumé', prompt: 'Summarize.', format: 'text' }], cells: { 0: { 0: { summary: 'Exemple' } } },
   }));
 };
-const command = async (argv: string[], running = false) => {
+const commandText = async (argv: string[], running = false) => {
   const tabularFn = (input: { action: string }) => input.action === 'index' ? { fichier: file } : assistant(input, { isRunning: () => running });
   const deps = { tabularIndex, tabularFn, refuseIndex: vi.fn(), openPanel: () => ({ listening: false }) };
   const options = { cwd: project, deps };
-  return JSON.parse(String(await run(argv, options)));
+  return String(await run(argv, options));
 };
+
+const command = async (argv: string[], running = false) => JSON.parse(await commandText(argv, running));
 
 const read = (args = {}, running = false) => command(pmArgv('case', 'read_index', args), running);
 
@@ -100,12 +102,19 @@ it('uses the same options for the direct command', async () => {
   expect(await command(['dossier', 'case-index', 'lire', ...flags])).toEqual(await read(args));
 });
 
-it('keeps all rows and empty answers for read_review', async () => {
+it('pages review answers and keeps empty answers', async () => {
   save('Exemple');
-  const result = await command(pmArgv('tabular_review', 'read_review', { file }));
-  expect(result.lignes).toHaveLength(52);
-  expect(result.lignes[1]).toMatchObject({ reponses: { 0: '' } });
-  expect(result).not.toHaveProperty('message');
+  const page = (offset: number) => commandText(pmArgv('tabular_review', 'read_review', { file, offset }));
+  const first = await page(0);
+  expect(first).toContain('File: index.json | Name: Exemple | Kind: document analysis | Status:');
+  expect(first).toContain('Rows done/total: 1/52\nQ0: Résumé | Format: text');
+  expect(first.match(/^Row /gm)).toHaveLength(50);
+  expect(first).toMatch(/Row 1: .+ \| Status: done \| Q0: Exemple\nRow 2: .+ \| Status: cancelled \| Q0: \n/);
+  expect(first).toMatch(/Rows 1-50 of 52. Call read_review with offset 50 for more\.$/);
+  const last = await page(50);
+  expect(last.match(/^Row /gm)).toHaveLength(2);
+  expect(last).toContain('Row 51:');
+  expect(last).toMatch(/Rows 51-52 of 52\. Call rerun_review with file\.$/);
 });
 
 const change = (questions: object[], running = false) => command(pmArgv('case', 'add_index_columns', { questions }), running);

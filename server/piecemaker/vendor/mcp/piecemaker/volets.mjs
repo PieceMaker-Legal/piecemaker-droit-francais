@@ -50,12 +50,13 @@ export async function tabularIndex(tabularFn, { action, project, ...input }) {
   return tabularFn({ ...input, action, project, fichier: found.fichier });
 }
 
-export async function refuseIndex(tabularFn, project, { fichier, projet }) {
+export async function refuseIndex(tabularFn, project, { fichier, projet, language }) {
   const name = typeof fichier === 'string' ? path.basename(fichier.trim()) : '';
   const draft = typeof projet === 'string' ? projet.trim() : '';
   if (!name && !draft) return;
   const { analyses = [], projets = [] } = await tabularFn({ action: 'lister', project });
   const isIndex = [...analyses, ...projets].some((entry) => entry.index && ((name && entry.fichier === name) || (draft && entry.projet === draft)));
+  if (isIndex && language === 'en') throw new Error('This file is the case index. Use read_index.');
   if (isIndex) throw new Error('Le Case index s’affiche toujours dans l’onglet Dossier : utilisez pm dossier case-index.');
 }
 

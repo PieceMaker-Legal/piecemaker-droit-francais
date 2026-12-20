@@ -816,16 +816,56 @@ async function dossier(api, positional, flags, resolved) {
   return withNotice(JSON.stringify(result), await followPanel(api, panelRequest(project, analysis), analysis));
 }
 
+const reviewKinds = { documents: 'document analysis', 'recherche-juridique': 'legal research', 'tri-pieces': 'document sorting' };
+
+function reviewHeader({ fichier, nom, categorie, statut }, progress) {
+  return `File: ${fichier} | Name: ${nom} | Kind: ${reviewKinds[categorie] ?? categorie} | Status: ${statut} | Rows done/total: ${progress}`;
+}
+
 function listReviews({ analyses, projets }) {
-  const kinds = { documents: 'document analysis', 'recherche-juridique': 'legal research', 'tri-pieces': 'document sorting' };
-  const lines = analyses.map(({ fichier, nom, categorie, statut, lignes, date, index }) =>
-    `File: ${fichier} | Name: ${nom} | Kind: ${kinds[categorie] ?? categorie} | Status: ${statut} | Rows done/total: ${lignes} | Date: ${date}${index ? ' | Case index' : ''}`);
+  const lines = analyses.map((review) =>
+    `${reviewHeader(review, review.lignes)} | Date: ${review.date} | ${review.index ? 'Case index | Use read_index.' : 'Use read_review with file.'}`);
   for (const { projet, nom, mode, erreur, a_completer, index } of projets) {
     const status = erreur || a_completer?.length ? 'blocked' : 'draft';
     lines.push(`Project: ${projet} | Name: ${nom} | Kind: ${mode === 'recherche' ? 'legal research' : 'analysis'} | Status: ${status}${index ? ' | Case index' : ''}`);
   }
   if (!analyses.length) return [...lines, 'No reviews found.', 'Use prepare_review to prepare a review.'].join('\n');
-  return [...lines, 'Use read_review with file.'].join('\n');
+  return lines.join('\n');
+}
+
+async function readReview(api, project, flags) {
+  const file = value(flags.fichier);
+  if (!file?.trim()) throw new Error('file is required. Use the File value from list_reviews.');
+  const offset = Number(flags.offset ?? 0);
+  if (!Number.isInteger(offset) || offset < 0) throw new Error('Use an integer of 0 or more for offset.');
+  const missing = `Review not found: ${file}. Call list_reviews to get the file names.`;
+  if (file !== path.basename(file)) throw new Error(missing);
+  await api.refuseIndex(api.tabularFn, project, { fichier: file, language: 'en' });
+  let review;
+  try {
+    review = await api.tabularFn({ action: 'lire', project, fichier: file });
+  } catch (error) {
+    if (['Analyse tabulaire invalide.', 'Analyse tabulaire introuvable.'].includes(error.message)) throw new Error(missing);
+    throw error;
+  }
+  const { colonnes, lignes, statut } = review;
+  const last = Math.max(0, lignes.length - 1);
+  if (offset > last) throw new Error(`offset is past the last row. Use an offset from 0 to ${last}.`);
+  const done = lignes.filter(row => row.statut === 'done').length;
+  const lines = [reviewHeader(review, `${done}/${lignes.length}`)];
+  for (const { colonne, nom, format } of colonnes) lines.push(`Q${colonne}: ${nom} | Format: ${format}`);
+  const page = lignes.slice(offset, offset + 50);
+  for (const [i, row] of page.entries()) {
+    const answers = colonnes.map(({ colonne }) => `Q${colonne}: ${row.reponses[colonne]}`);
+    lines.push([`Row ${offset + i + 1}: ${row.document}`, `Status: ${row.statut}`, ...answers].join(' | '));
+  }
+  const next = offset + page.length;
+  const range = page.length ? `Rows ${offset + 1}-${next} of ${lignes.length}. ` : '';
+  if (next < lignes.length) lines.push(`${range}Call read_review with offset ${next} for more.`);
+  else if (statut === 'running') lines.push(range + 'Call read_review again later.');
+  else if (statut === 'done') lines.push(range + 'No further step is needed.');
+  else lines.push(range + 'Call rerun_review with file.');
+  return lines.map(line => line.replace(/[\r\n]+/g, ' ')).join('\n');
 }
 
 async function tabularReview(api, positional, flags, resolved) {
@@ -833,6 +873,7 @@ async function tabularReview(api, positional, flags, resolved) {
   if (!REVIEW_ACTIONS.includes(action)) usage('tabular_review attend une action connue.');
   const project = path.resolve(resolved);
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
+  if (action === 'lire') return readReview(api, project, flags);
   await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet });
   if (action === 'create_template') return createTemplate(api.tabularFn, project, flags);
   if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));

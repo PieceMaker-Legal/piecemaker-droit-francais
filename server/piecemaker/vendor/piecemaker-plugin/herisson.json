@@ -356,7 +356,7 @@
             "lister"
           ],
           "readOnly": true,
-          "role": "List one line per review with file, name, kind, status, rows done/total, date and a case index mark. Use read_review with file. If no reviews exist, use prepare_review.",
+          "role": "List one line per review with file, name, kind, status, rows done/total, date and a case index mark. For the case index, use read_index. For other reviews, use read_review with file. If no reviews exist, use prepare_review.",
           "parametres": {}
         },
         {
@@ -401,7 +401,13 @@
             "tabular_review",
             "lire"
           ],
-          "role": "Read the answers of a review."
+          "readOnly": true,
+          "role": "Read the status, questions and rows with short answers. Get up to 50 rows per call. Use the File value from list_reviews. Use offset to read the next rows. The output gives the next offset.",
+          "parametres": {
+            "file": "--fichier",
+            "offset": "--offset"
+          },
+          "required": ["file"]
         },
         {
           "nom": "add_columns",

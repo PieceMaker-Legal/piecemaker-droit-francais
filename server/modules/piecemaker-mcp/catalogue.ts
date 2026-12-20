@@ -160,6 +160,13 @@ const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'read_review': {
+      const message = 'Required. Use the File value from list_reviews';
+      return {
+        file: z.string({ error: message }).refine(file => file.trim().length > 0, message).describe('File value from list_reviews.'),
+        offset: z.int({ error: 'Use an integer of 0 or more' }).nonnegative('Use an integer of 0 or more').optional().describe('First row to show. Default 0.'),
+      };
+    }
     case 'create_template': return {
       name: z.string().trim().min(1).max(120).describe('Unique template name.'),
       description: z.string().optional().describe('Purpose of the template.'),

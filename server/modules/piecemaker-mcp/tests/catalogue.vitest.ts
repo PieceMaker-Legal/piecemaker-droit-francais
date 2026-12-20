@@ -353,3 +353,37 @@ it('marks review listing as read-only and describes the output and next step', (
     description: expect.stringMatching(/one line per review.*file.*name.*kind.*status.*rows.*date.*case index.*read_review/i),
   });
 });
+
+const readReview = 'features.tabular_review.read_review';
+
+it('requires a review file and accepts only an optional nonnegative integer offset', () => {
+  const contract = findOperation(readReview)?.contract as { inputSchema: { args: { parse(input: unknown): unknown } } };
+  const args = contract.inputSchema.args;
+  const file = 'example.json';
+  expect(args.parse({ file })).toEqual({ file });
+  expect(args.parse({ file, offset: 0 })).toEqual({ file, offset: 0 });
+  expect(() => args.parse({})).toThrow('Required. Use the File value from list_reviews');
+  for (const input of [{ file: ' ' }, { file, project: 'x' }, { file, offset: -1 }, { file, offset: 0.5 }]) {
+    expect(() => args.parse(input)).toThrow();
+  }
+});
+
+it('explains invalid review offsets in plain English', async () => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    for (const offset of [-1, 0.5, '5']) {
+      expect(await session.call('read', readReview, { file: 'example.json', offset }))
+        .toMatchObject({ refused: true, message: 'Invalid arguments. offset: Use an integer of 0 or more.' });
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+it('marks read_review as read-only and describes the page and file source', () => {
+  const result = describeOperations('dossier', { operations: [readReview] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    annotations: { readOnlyHint: true },
+    description: expect.stringMatching(/status.*questions.*rows with short answers.*50 rows.*list_reviews.*Use offset to read the next rows. The output gives the next offset/i),
+  });
+});
