@@ -166,7 +166,6 @@ test('tabular_review transmet les actions et refuse les actions retirées', asyn
     },
     tabularFn: async (input) => {
       calls.push(input);
-      if (input.action === 'create_template') return { id: 'm-1', nom: 'Baux' };
       return { projet: 'p-1' };
     },
   };
@@ -177,7 +176,6 @@ test('tabular_review transmet les actions et refuse les actions retirées', asyn
   assert.match(prepared, /"projet":"p-1"/);
   assert.match(prepared, /visible : Analyse tabulaire/i);
   assert.deepEqual(calls.find((call) => call.action === 'preparer').recherche, { query: 'faute', sources: ['cassation'] });
-  assert.equal(await run(['tabular_review', 'create_template', '--nom', 'Baux', '--questions', '[]', '--dossier', dossier], { deps }), '{"id":"m-1","nom":"Baux"}');
   for (const action of ['ouvrir', 'documents', 'enregistrer_modele', 'classement']) {
     await assert.rejects(() => run(['tabular_review', action, '--dossier', dossier], { deps }), /action connue/);
   }
@@ -794,4 +792,48 @@ test('modeles gives one fix for an unknown ID', async () => {
     assert.equal(modele, undefined);
     return [{ id: 'm1', nom: 'missing' }];
   }, '--modele', 'missing'), { message: 'Template not found: missing. Call list_templates without template to list the IDs.' });
+});
+
+const templateQuestion = { nom: 'Date', consigne: 'Quelle date ?', format: 'date' };
+
+function createTemplate(tabularFn, ...args) {
+  return run(['tabular_review', 'create_template', '--dossier', TEST_HOME, ...args], { deps: { refuseIndex: volets.refuseIndex, tabularFn } });
+}
+
+test('create_template returns the saved ID, count and next step', async () => {
+  const output = await createTemplate(async input => {
+    if (input.action === 'modeles') return [];
+    assert.equal(input.action, 'create_template');
+    assert.deepEqual(input.questions, [templateQuestion]);
+    return { id: 'm1', questions: input.questions };
+  }, '--nom', 'Exemple', '--questions', JSON.stringify([templateQuestion]));
+  assert.equal(output, 'Template saved. ID: m1 | Questions: 1. Use template ID m1 with prepare_review.');
+});
+
+test('create_template identifies invalid questions before saving', async () => {
+  for (const [question, error] of [
+    [{ ...templateQuestion, format: 'money' }, /Unknown format: money\. Use text, list, date, amount, yes_no, tags/],
+    [{ ...templateQuestion, titre: 'Date' }, /Unknown key: titre/],
+    [{ consigne: 'Quelle date ?' }, /nom is required/],
+    [{ nom: 'Date' }, /consigne is required/],
+  ]) {
+    await assert.rejects(createTemplate(assert.fail, '--nom', 'Exemple', '--questions', JSON.stringify([question])), error);
+  }
+});
+
+test('create_template names missing fields in English', async () => {
+  await assert.rejects(createTemplate(assert.fail), /name is required/);
+  await assert.rejects(createTemplate(assert.fail, '--nom', 'Exemple', '--questions', '[]'), /questions: add at least one question/);
+});
+
+test('create_template requires the existing ID to replace a duplicate name', async () => {
+  const args = ['--nom', 'Exemple', '--questions', JSON.stringify([templateQuestion])];
+  const save = async input => {
+    if (input.action === 'modeles') return [{ id: 'm1', nom: 'Exemple' }];
+    assert.equal(input.modele, 'm1');
+    return { id: 'm1', questions: input.questions };
+  };
+  await assert.rejects(createTemplate(save, ...args), /Set template to m1 to replace it/);
+  await assert.rejects(createTemplate(save, ...args, '--modele', 'missing'), /Template not found: missing/);
+  assert.match(await createTemplate(save, ...args, '--modele', 'm1'), /Template saved. ID: m1/);
 });

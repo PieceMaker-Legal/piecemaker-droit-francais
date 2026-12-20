@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
@@ -389,13 +390,14 @@ async function relaunch(project: string, input: Input, launchers: AssistantLaunc
 
 function saveTemplate(input: Input) {
   const previous = input.modele ? findTemplate(input.modele) : null;
+  const id = previous?.id ?? randomUUID();
   const saved = upsertTemplate({
-    id: previous?.id,
+    id,
     name: text(input.nom) || previous?.name,
     description: input.description ?? previous?.description ?? '',
     columns: input.questions === undefined ? previous?.columns : columns(input.questions),
   });
-  const template = previous ? saved.find((entry) => entry.id === previous.id) : saved.at(-1);
+  const template = saved.find((entry) => entry.id === id);
   return { id: template?.id, nom: template?.name, description: template?.description, questions: template?.columns.map(question) };
 }
 

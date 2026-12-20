@@ -373,7 +373,9 @@
             "tabular_review",
             "create_template"
           ],
-          "role": "Create a review template."
+          "role": "Save a template for all cases. Names must be unique. Comparisons ignore case. Each question needs nom and consigne. Optional format: text (default), list, date, amount, yes_no or tags. Set template to an existing ID to replace that template. Send the full question list.",
+          "parametres": { "name": "--nom", "description": "--description", "questions": "--questions", "template": "--modele" },
+          "required": ["name", "questions"]
         },
         {
           "nom": "prepare_review",

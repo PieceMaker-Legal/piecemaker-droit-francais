@@ -281,3 +281,51 @@ it('describes both template text formats and the next step', () => {
     description: expect.stringMatching(/one line per template.*ID, name, purpose and question count.*template.*question.*name, instruction and format.*prepare_review.*create_template/i),
   });
 });
+
+const createTemplate = 'features.tabular_review.create_template';
+
+it('limits template creation to four fields and strict questions', () => {
+  const result = describeOperations('dossier', { operations: [createTemplate] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing template operation');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['name', 'description', 'questions', 'template']);
+  expect(operation.inputSchema).toMatchObject({
+    required: ['name', 'questions'],
+    properties: { questions: { items: {
+      additionalProperties: false, required: ['nom', 'consigne'],
+      properties: {
+        nom: { description: expect.stringMatching(/\S/) },
+        consigne: { description: expect.stringMatching(/\S/) },
+        format: { description: expect.stringMatching(/\S/), enum: ['text', 'list', 'date', 'amount', 'yes_no', 'tags'] },
+      },
+    } } },
+  });
+});
+
+it('describes template scope, question fields, formats and replacement', () => {
+  const result = describeOperations('dossier', { operations: [createTemplate] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: expect.stringMatching(/all cases.*unique.*ignore case.*nom.*consigne.*format.*text.*list.*date.*amount.*yes_no.*tags.*template.*ID.*replace.*full question list/i),
+  });
+});
+
+it.each([[{ format: 'money' }, 'money. Use text, list, date, amount, yes_no, tags'], [{ titre: 'Test' }, 'titre']] as const)('names invalid question input %j', async (extra, value) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', createTemplate, { name: 'Test', questions: [{ nom: 'Date', consigne: 'Quelle date ?', ...extra }] }))
+      .toMatchObject({ refused: true, message: expect.stringContaining(value) });
+  } finally {
+    await session.close();
+  }
+});
+
+it.each([[0, 'add at least one question'], [41, 'use at most 40 questions']] as const)('explains the limit for %i questions', async (count, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    const questions = Array(count).fill({ nom: 'Date', consigne: 'Quelle date ?' });
+    expect(await session.call('act', createTemplate, { name: 'Test', questions }))
+      .toMatchObject({ refused: true, message: expect.stringContaining(`questions: ${message}.`) });
+  } finally {
+    await session.close();
+  }
+});

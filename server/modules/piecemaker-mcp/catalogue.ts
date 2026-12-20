@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { columnQuestions } from '../../../plugins/piecemaker-tabular-review/src/server/column-questions.js';
-import { REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
+import { COLUMN_FORMATS, REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
 import { threadToolContracts } from '../../piecemaker/vendor/mcp/fil/contracts.mjs';
 import { orchestratorToolContracts } from '../../piecemaker/vendor/mcp/orchestrateur/contracts.mjs';
 import { featureToolContracts } from '../../piecemaker/vendor/mcp/features/contracts.mjs';
@@ -156,8 +156,22 @@ const noteFields = {
   date: z.string().refine(value => z.string().date().safeParse(value).success, 'Use YYYY-MM-DD').optional().describe('For legal_id only. The text must be in force on this date (YYYY-MM-DD).'),
 };
 
+const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
+
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'create_template': return {
+      name: z.string().trim().min(1).max(120).describe('Unique template name.'),
+      description: z.string().optional().describe('Purpose of the template.'),
+      questions: z.array(z.strictObject({
+        nom: z.string().trim().min(1).max(120).describe('Question name.'),
+        consigne: z.string().trim().min(1).max(4000).describe('Question to answer for each document.'),
+        format: z.enum(templateFormats, {
+          error: issue => `Unknown format: ${String(issue.input)}. Use ${templateFormats.join(', ')}`,
+        }).optional().describe('Answer format. The default is text.'),
+      })).min(1, 'add at least one question').max(40, 'use at most 40 questions').describe('Full list of 1 to 40 questions.'),
+      template: z.string().trim().min(1).optional().describe('ID of the template to replace.'),
+    };
     case 'add_index_columns': return { questions: columnQuestions };
     case 'read_index': return {
       document: z.string().trim().min(1, 'Enter text').optional().describe('Text in the document title or source path. The search ignores case and uses NFC.'),
