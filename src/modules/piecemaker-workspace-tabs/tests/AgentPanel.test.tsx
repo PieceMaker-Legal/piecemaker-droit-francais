@@ -517,6 +517,17 @@ it('range les tâches arrêtées en Inactif et ne les supprime qu’après confi
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/schedule/delete', body: { project: PROJECT, kind: 'cron', id: 's5' }, method: undefined });
 });
 
+it('montre les aperçus des artefacts avant les fils et ouvre celui qu’on choisit', async () => {
+  const url = 'piecemaker://artifact/rapport-fictif';
+  calls.state = { ...state(), artifacts: [{ url, title: 'Rapport fictif' }] };
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  const cards = await screen.findByRole('region', { name: 'Artéfacts' });
+  const threadGroup = screen.getByRole('button', { name: /À traiter/ });
+  expect(cards.compareDocumentPosition(threadGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(cards).getByRole('button', { name: 'Rapport fictif' }));
+  expect(screen.getByRole('dialog', { name: 'Rapport fictif' })).toBeTruthy();
+});
+
 it('ouvre le document Word à gauche et la session de publication à droite depuis Contexte', async () => {
   const id = 'rapport-fictif';
   const url = `piecemaker://artifact/${id}`;
