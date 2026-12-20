@@ -228,8 +228,8 @@ test('dossier case-index garde le Case index dans l’onglet Dossier, crée ou r
   assert.deepEqual(calls.at(-1), { action: 'arborescence', project: dossier });
   const moves = [];
   deps.moveFn = async (input) => { moves.push(input); return { previous: 'Note.docx', current: 'Pièces/Note.docx' }; };
-  assert.match(await run(['dossier', 'classer', 'Note.docx', 'Pièces', '--dossier', dossier], { deps }), /^Classé : Note\.docx → Pièces\/Note\.docx/);
-  assert.deepEqual(moves, [{ folder: dossier, path: 'Note.docx', directory: 'Pièces' }]);
+  assert.match(await run(['dossier', 'classer', 'Note.docx', 'Pièces', '--dossier', dossier], { deps }), /^Filed: Pièces\/Note\.docx$/);
+  assert.deepEqual(moves, [{ folder: dossier, path: 'Note.docx', directory: 'Pièces', language: 'en' }]);
   await assert.rejects(() => run(['dossier', 'classer', 'Note.docx', 'Brouillons', '--dossier', dossier], { deps }), (error) => error.exitCode === 2 && /Pièces/.test(error.message));
   assert.equal(moves.length, 1);
   fs.rmSync(dossier, { recursive: true, force: true });
@@ -628,4 +628,14 @@ test('dossier verifier-mapping demande la revue du seul dossier visé', async ()
   const dossier = path.resolve('dossier-exemple');
   assert.equal(await run(['dossier', 'verifier-mapping', '--dossier', dossier], { deps }), 'Revue en cours.');
   assert.deepEqual(calls, [dossier]);
+});
+
+test('filing in the same folder reports no change', async () => {
+  const document = 'Plan/Notes/Note.pdf';
+  const deps = {
+    tabularIndex: async () => ({ dossiers: [{ nom: 'Plan' }] }),
+    moveFn: async () => ({ previous: document, current: document }),
+  };
+  assert.equal(await run(['dossier', 'classer', document, 'Plan/Notes'], { deps }), `The document is already in this folder. Nothing changed. ${document}`);
+  await assert.rejects(run(['dossier', 'classer', document, 'plan/Notes'], { deps }), /Folder not in the filing plan.*Plan\.\nUsage: pm/);
 });

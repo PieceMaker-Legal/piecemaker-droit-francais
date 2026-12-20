@@ -186,7 +186,12 @@ async function renamePiece(caseRoot, piecePath, newName, targetDirectory) {
   assertNotTechnicalPath(requested ?? String(piecePath || ''), 'Ce fichier');
   const originals = await originalFilesOverview(root);
   const piece = originals.find((file) => file.path.normalize('NFC') === requested);
-  if (!piece) throw new TypeError(`Pièce introuvable dans le dossier : ${piecePath}`);
+  if (!piece) {
+    const basename = path.basename(String(piecePath)).normalize('NFC');
+    const alternatives = originals.filter((file) => path.posix.basename(file.path).normalize('NFC') === basename)
+      .slice(0, 5).map((file) => file.path);
+    throw Object.assign(new TypeError(`Pièce introuvable dans le dossier : ${piecePath}`), { alternatives });
+  }
   const previous = piece.path;
   const extension = path.posix.extname(previous);
   const name = renaming ? validatedPieceName(newName) : path.posix.basename(previous, extension);

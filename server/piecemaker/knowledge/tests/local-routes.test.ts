@@ -38,6 +38,11 @@ function harness() {
     },
     async rename(projectId: string, piecePath: unknown, name: unknown, directory?: unknown) {
       calls.rename.push([projectId, piecePath, name, directory]);
+      if (piecePath === 'Old/Note.pdf') {
+        throw Object.assign(new TypeError('Pièce introuvable dans le dossier : Old/Note.pdf'), {
+          alternatives: ['A/Note.pdf', 'B/Note.pdf'],
+        });
+      }
       if (name === 'occupé') throw new Error(CONVERSION_RUNNING);
       if (name === 'invalide') throw new TypeError('Le nom doit commencer par une date.');
       return { previous: piecePath, current: `${name}.pdf`, markdown: `Fichiers convertis PieceMaker/${name}.md` };
@@ -198,6 +203,14 @@ function post(url: string, body: object, remoteAddress = '127.0.0.1', type = 'ap
     router(request, response, error => error ? reject(error) : reject(new Error('Route introuvable.')));
   });
 }
+
+test('POST /rename traduit uniquement sur demande et indique les chemins possibles', async () => {
+  const body = { folder: '/dossiers/alpha', path: 'Old/Note.pdf', directory: 'Plan' };
+  assert.deepEqual(await post('/rename', body), { error: 'Pièce introuvable dans le dossier : Old/Note.pdf' });
+  assert.deepEqual(await post('/rename', { ...body, language: 'en' }), {
+    error: 'File not found: Old/Note.pdf. Use a path relative to the case folder.\nFiles with the same name:\nA/Note.pdf\nB/Note.pdf',
+  });
+});
 
 test('lit le JSON local avant la route SQL', async () => {
   assert.deepEqual(await post('/sql', { requete: 'SELECT 1' }), { resultat: 'label\nPERSONNE_1' });

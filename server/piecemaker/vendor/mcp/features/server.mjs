@@ -53,7 +53,11 @@ function toolNames(output) {
   });
 }
 
-const pmResult = (result) => text(toolNames([result.stdout, result.stderr].map((part) => String(part || '').trim()).filter(Boolean).join('\n') || `exit code ${result.code}`), result.code !== 0);
+function pmResult({ stdout, stderr, code }) {
+  const error = code ? stderr?.replace(/^Usage: pm <outil> <commande>[^]*$/m, '') : stderr;
+  const output = [stdout, error].map((part) => String(part || '').trim()).filter(Boolean).join('\n');
+  return text(toolNames(output || `exit code ${code}`), code !== 0);
+}
 
 function required(value, name, action) {
   if (value === undefined || value === null || value === '') throw Object.assign(new Error(`${action} needs "${name}".`), { code: 'invalid_argument' });

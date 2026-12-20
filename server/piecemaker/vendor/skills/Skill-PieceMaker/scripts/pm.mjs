@@ -795,12 +795,16 @@ async function dossier(api, positional, flags, resolved) {
   }
   if (commande === 'classer') {
     const [document, directory] = positional.slice(2);
-    if (!document || !directory) usage('dossier classer attend <document> <dossier>.');
+    if (!document || !directory) usage('Specify the document and the destination folder.');
     const { dossiers = [] } = await api.tabularIndex(api.tabularFn, { action: 'arborescence', project });
     const names = dossiers.map((entry) => String(entry.nom));
-    if (names.length && !names.some((name) => directory === name || directory.startsWith(`${name}/`))) usage(`dossier classer attend un dossier de l’arborescence : ${names.join(', ')}.`);
-    const moved = await api.moveFn({ folder: project, path: document, directory });
-    return withNotice(`Classé : ${moved.previous} → ${moved.current}`, await followPanel(api, panelRequest(project, target), target));
+    if (names.length && !names.some((name) => directory === name || directory.startsWith(`${name}/`))) usage(`Folder not in the filing plan. Use the exact spelling of a plan folder or specify a subfolder. Plan folders: ${names.join(', ')}.`);
+    const moved = await api.moveFn({ folder: project, path: document, directory, language: 'en' });
+    const result = moved.previous === moved.current
+      ? `The document is already in this folder. Nothing changed. ${moved.current}`
+      : `Filed: ${moved.current}`;
+    const { opened, absent } = await confirmPanel(api, panelRequest(project, target), target);
+    return withNotice(result, opened || absent ? '' : 'PieceMaker did not confirm that the panel opened.');
   }
   const action = positional[2];
   if (!INDEX_ACTIONS.includes(action)) usage(`dossier ${CASE_INDEX_COMMAND} attend ${INDEX_ACTIONS.join(', ')}.`);

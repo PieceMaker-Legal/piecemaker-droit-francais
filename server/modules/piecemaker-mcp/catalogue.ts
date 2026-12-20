@@ -155,8 +155,12 @@ const noteFields = {
   date: z.string().date().optional().describe('Source date in YYYY-MM-DD format.'),
 };
 
-function docxArguments(id: string): Record<string, z.ZodType> | undefined {
+function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'file_document': return {
+      document: z.string().min(1).describe('Path relative to the case folder. Include the file extension.'),
+      folder: z.string().min(1).describe('Use the exact spelling of a plan folder from read_folder_tree. You can add a subfolder with "/". The tool creates the subfolder if it does not exist.'),
+    };
     case 'check_docx_sources': return { document: documentPath, compact: z.boolean().optional().describe('Return counts and issues only.') };
     case 'link_note_source': return { document: documentPath, ...noteFields, quote: z.string().min(1).describe('Exact quote from the source.') };
     case 'link_note_sources': return { document: documentPath, links: z.array(z.strictObject({
@@ -196,8 +200,6 @@ const featureFields: Record<string, z.ZodType> = {
     return new Set(names).size === names.length;
   }, 'Use each folder path only once, regardless of case').describe('Complete list of proposed folders.'),
   reason: z.string().describe('Reason for the proposal.'),
-  document: z.string().min(1).describe('Document path.'),
-  folder: z.string().min(1).describe('Destination folder.'),
   ai: z.string().describe('AI provider name.'),
   ai_model: z.string().describe('Model name.'),
   questions: z.array(z.unknown()).describe('Questions for the new columns.'),
@@ -224,12 +226,12 @@ const featureFields: Record<string, z.ZodType> = {
 };
 
 function featureCommandContract(name: string, parameters: Record<string, string>, required: readonly string[] = []) {
-  const docx = docxArguments(name);
+  const fields = commandArguments(name);
   const args = Object.fromEntries(Object.entries(parameters).map(([key, spec]) => {
-    const field = docx?.[key] ?? (spec === '--documents'
+    const field = fields?.[key] ?? (spec === '--documents'
       ? z.string().describe('Document paths separated by commas.')
       : featureFields[key] ?? z.string());
-    const input = docx || spec === '#' || required.includes(key) ? field : field.optional();
+    const input = fields || spec === '#' || required.includes(key) ? field : field.optional();
     return [key, input];
   }));
   return { ...featureToolContracts.Feature, inputSchema: { ...featureToolContracts.Feature.inputSchema, args: z.strictObject(args) } };

@@ -141,3 +141,11 @@ test('check_case describes its inputs and brain writes', async () => {
   assert.deepEqual(check.parameters, []);
   assert.match(check.role, /no parameters.*brain.*synthese\.mjs.*synthese.*le.*Timeline\.json/i);
 });
+
+test('Feature errors omit the CLI help', async () => {
+  const { HELP } = await import('../../skills/Skill-PieceMaker/scripts/pm.mjs');
+  const { call } = await connect({ pm: async () => ({ code: 2, stderr: `Invalid folder.\n${HELP}\n` }) });
+  assert.deepEqual(await call('Feature', { action: 'run', name: 'case', command: 'file_document', args: { document: 'Note.pdf', folder: 'Other' } }), {
+    error: true, text: 'Invalid folder.',
+  });
+});

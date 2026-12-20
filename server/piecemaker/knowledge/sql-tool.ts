@@ -10,6 +10,8 @@ import { codeRegistry, nodeCode, partyCodeChange } from '../../../plugins/piecem
 import type { PartyIdentity } from '../../../plugins/piecemaker-dossier/src/party-codes.js';
 import type { KnowledgeUpdateOperation } from '../../../plugins/piecemaker-dossier/src/types.js';
 
+import { renameError } from './rename-error.js';
+
 type DatabaseConnection = InstanceType<typeof Database>;
 type Statement = Database.Statement<unknown[]>;
 type Dictionary = { mapping: Record<string, string>; reverse: Record<string, string | readonly string[]>; empty: boolean };
@@ -148,17 +150,6 @@ function isSelectBatch(database: DatabaseConnection, sql: string): boolean {
     count++;
   }
   return count > 1;
-}
-
-function renameError(message: string): string {
-  if (message.startsWith('Le nom doit commencer par une date')) return 'Use a label in the form YYYY-MM-DD_Title.';
-  if (message.startsWith('Le nom ne peut contenir')) return 'Do not use / \\ : * ? " < > | or control characters in the label.';
-  if (message === 'Plusieurs pièces correspondent à ce chemin.') return 'More than one document has this path.';
-  return message
-    .replace(/^Le nom dépasse (\d+) caractères\.$/, 'Use at most $1 characters in the label.')
-    .replace(/^Une autre pièce du dossier porte déjà ce nom : /, 'Another document in this case has this name: ')
-    .replace(/^Un fichier existe déjà à cet emplacement : /, 'A file already exists at this path: ')
-    .replace(/^Pièce introuvable dans le dossier : (.*)$/s, "File not found at the recorded path: $1. Find it in the case folder. Set data_json = json_set(data_json, '$.path', '<new path>').");
 }
 
 function isoWeekLabel(date: Date): string {

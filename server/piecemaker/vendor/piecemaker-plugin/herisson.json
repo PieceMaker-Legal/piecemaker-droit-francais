@@ -186,7 +186,7 @@
             "dossier",
             "classer"
           ],
-          "role": "File a document in a folder of the tree; it takes the folder type.",
+          "role": "Move a document on disk. Keep its file name. Its Markdown file and database entry follow the move if present. The document takes the type of the plan folder. The tool never replaces an existing file.",
           "parametres": {
             "document": "#",
             "folder": "#"

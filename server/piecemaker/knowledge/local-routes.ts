@@ -1,5 +1,6 @@
 import express from 'express';
 
+import { renameError } from './rename-error.js';
 import { CONVERSION_RUNNING, RENAME_RUNNING } from './service.js';
 import type { createKnowledgeService } from './service.js';
 
@@ -70,9 +71,15 @@ export function createKnowledgeLocalRouter(
     return project.project_id;
   };
 
-  const respond = (operation: () => unknown | Promise<unknown>, response: express.Response) => {
+  const respond = (operation: () => unknown | Promise<unknown>, response: express.Response, translateRename = false) => {
     Promise.resolve().then(operation).then((result) => response.json(result)).catch((error: unknown) => {
-      response.status(statusFor(error)).json({ error: error instanceof Error ? error.message : 'Local scan failed.' });
+      let message = error instanceof Error ? error.message : 'Local scan failed.';
+      if (translateRename) {
+        if (message === CONVERSION_RUNNING) message = 'A conversion is in progress. Try again later.';
+        else if (message === RENAME_RUNNING) message = 'A file rename is in progress. Try again later.';
+        else message = renameError(message, (error as { alternatives?: string[] })?.alternatives ?? []);
+      }
+      response.status(statusFor(error)).json({ error: message });
     });
   };
 
@@ -84,7 +91,7 @@ export function createKnowledgeLocalRouter(
   router.post('/rename', (request, response) => respond(async () => {
     const id = resolveProjectId(request.body);
     return { projectId: id, ...(await getService().rename(id, request.body?.path, request.body?.name, request.body?.directory)) };
-  }, response));
+  }, response, request.body?.language === 'en'));
 
   router.post('/sql', async (request, response) => {
     const requete = request.body?.requete;
