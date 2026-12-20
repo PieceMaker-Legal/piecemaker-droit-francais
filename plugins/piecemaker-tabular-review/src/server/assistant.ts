@@ -1,7 +1,8 @@
 import path from 'node:path';
 
+import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
 import type { ClassificationFolder, Draft, Provider, Review, ReviewDetail, ReviewSummary, RowRequest, Template, TemplateColumn } from '../shared.js';
-import { classificationColumn, classifyColumn, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
+import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
 import { addClassification, proposeClassification, readClassification, readClassificationProposal } from './classification.js';
 import { listMarkdownDocuments } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
@@ -211,11 +212,17 @@ async function editColumns(project: string, input: Input, launchers: AssistantLa
 
 function classificationTree(project: string, input: Input) {
   const out = (folders: ClassificationFolder[]) => folders.map((folder) => ({ nom: folder.name, explication: folder.explanation, ...(folder.type ? { type: folder.type } : {}) }));
-  const dossiers = out(readClassification(project));
   if (input.dossiers === undefined) {
+    const { arborescence, erreur } = readOntology(project);
+    const dossiers = out(arborescence ?? DEFAULT_CLASSIFICATION);
     const proposal = readClassificationProposal(project);
-    return { dossiers, ...(proposal ? { proposition: { dossiers: out(proposal.dossiers), motif: proposal.motif, date: proposal.date } } : {}) };
+    return {
+      dossiers,
+      ...(erreur ? { warning: 'The stored filing plan is invalid. This is the default plan. The lawyer must save the plan again in Case index > Classement.' } : {}),
+      ...(proposal ? { proposition: { dossiers: out(proposal.dossiers), motif: proposal.motif, date: proposal.date } } : {}),
+    };
   }
+  const dossiers = out(readClassification(project));
   const proposal = proposeClassification(project, Array.isArray(input.dossiers) ? input.dossiers.map((entry: Input) => ({ name: entry?.nom, explanation: entry?.explication, type: entry?.type })) : input.dossiers, input.motif);
   return { dossiers, proposition: { dossiers: out(proposal.dossiers), motif: proposal.motif, date: proposal.date }, message: 'Proposition enregistrée, arborescence inchangée : l’avocat accepte, refuse ou modifie chaque changement dans l’onglet Case index › Classement.' };
 }

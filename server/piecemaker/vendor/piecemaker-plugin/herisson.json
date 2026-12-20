@@ -165,7 +165,7 @@
             "dossier",
             "arborescence"
           ],
-          "role": "Read the folder tree of the case."
+          "role": "Read the shared filing plan for all cases. This plan does not list folders on disk. Each folder has a name (nom), a purpose (explication) and an optional document type (type). The default type is the first-level folder name. The result includes proposition only when a change awaits the lawyer's review."
         },
         {
           "nom": "propose_folder_tree",
