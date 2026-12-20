@@ -49,7 +49,7 @@ import { installPmCommand } from './pm-command.js';
 import { installDocxCommand } from './docx-command.js';
 import { createTimesheetBackend } from './timesheet/index.js';
 import { createCompanySearchRouter } from './company-search.js';
-import { isLoopback } from './knowledge/local-routes.js';
+import { isLoopback, parseLocalJson } from './knowledge/local-routes.js';
 import { createSourceConnectors } from './source-connectors.js';
 import { createCatalaCitation } from './catala-citation.js';
 import { premiseDate } from './okf/index.js';
@@ -424,6 +424,7 @@ const catalaCitations = createCatalaCitation(sourceConnectors, citations);
 const workflowsFile = path.join(piecemakerHome(), 'workflows.json');
 const pmScriptPath = fileURLToPath(pmScript);
 const localRouter = express.Router();
+localRouter.use(parseLocalJson);
 localRouter.use(desktopAuthRoutes());
 localRouter.use(createMistralTabularBridge({ ensureProxy, runInProject: (id, run) => anonymizer.runInProject(id, run) }));
 localRouter.use(knowledge.localRouter);
@@ -455,7 +456,9 @@ export function createPieceMakerLocalRouter() {
 }
 
 export function createPieceMakerRouter(options: { getRuntimeStatus?: () => PieceMakerRuntimeStatus } = {}) {
-  const router = vendor.createPieceMakerRouter({ ...options, anonymizer, publishProjects });
+  const router = express.Router();
+  router.use(express.json({ limit: '64mb' }));
+  router.use(vendor.createPieceMakerRouter({ ...options, anonymizer, publishProjects }));
   router.use(createCitationsRouter(citations, (id) => {
     if (id.startsWith('catala:')) return projectsDb.getProjectPaths().some((row) => row.project_path === id.slice('catala:'.length));
     try { sessionsService.getSessionDetailsById(id); return true; } catch { return false; }

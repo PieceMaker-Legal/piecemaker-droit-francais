@@ -145,46 +145,86 @@ const orchestratorOperations = Object.entries(orchestratorToolContracts).map(([t
 const documentPath = z.string().min(1).describe('DOCX path relative to the case folder');
 const noteFields = {
   note: z.number().int().positive().describe('Displayed note number, starting at 1'),
-  type: z.enum(['footnote', 'endnote']).optional(),
+  type: z.enum(['footnote', 'endnote']).optional().describe('Note type.'),
   piece: z.string().min(1).optional().describe('Case file path, exclusive with legal_id'),
   legal_id: z.string().min(1).optional().describe('Official article or decision ID, exclusive with piece'),
-  context: z.string().optional(),
-  sheet: z.string().optional(),
-  cell: z.string().optional(),
-  date: z.string().date().optional(),
+  context: z.string().optional().describe('Text around the quote.'),
+  sheet: z.string().optional().describe('Worksheet name.'),
+  cell: z.string().optional().describe('Cell address.'),
+  date: z.string().date().optional().describe('Source date in YYYY-MM-DD format.'),
 };
 
 function docxArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
-    case 'check_docx_sources': return { document: documentPath, compact: z.boolean().optional() };
-    case 'link_note_source': return { document: documentPath, ...noteFields, quote: z.string().min(1) };
+    case 'check_docx_sources': return { document: documentPath, compact: z.boolean().optional().describe('Return counts and issues only.') };
+    case 'link_note_source': return { document: documentPath, ...noteFields, quote: z.string().min(1).describe('Exact quote from the source.') };
     case 'link_note_sources': return { document: documentPath, links: z.array(z.strictObject({
       ...noteFields,
       quote: z.string().min(1).optional(),
       quotes: z.array(z.string().min(1)).min(1).max(100).optional(),
-    })).min(1).max(100) };
+    })).min(1).max(100).describe('Notes and their sources.') };
   }
 }
 
-function featureCommandContract(name: string) {
-  const args = docxArguments(name);
-  if (!args) return featureToolContracts.Feature;
+const featureFields: Record<string, z.ZodType> = {
+  query: z.string().regex(/\S/).describe('SQL statement to run in the case database.'),
+  documents: z.array(z.string()).describe('Document paths relative to the case folder.'),
+  force: z.boolean().describe('Convert previously converted documents again.'),
+  folders: z.array(z.record(z.string(), z.unknown())).describe('Folders to propose to the lawyer.'),
+  reason: z.string().describe('Reason for the proposal.'),
+  document: z.string().min(1).describe('Document path.'),
+  folder: z.string().min(1).describe('Destination folder.'),
+  ai: z.string().describe('AI provider name.'),
+  ai_model: z.string().describe('Model name.'),
+  questions: z.array(z.unknown()).describe('Questions for the new columns.'),
+  ontology: z.record(z.string(), z.unknown()).describe('Proposed folder tree.'),
+  search: z.record(z.string(), z.unknown()).describe('Search settings.'),
+  exhibits: z.array(z.string()).min(1).describe('Exhibit paths in stamping order.'),
+  data: z.record(z.string(), z.unknown()).describe('Matter board document contents.'),
+  path: z.string().min(1).describe('Matter board document path.'),
+  file: z.string().describe('Path to the review or Catala file.'),
+  project: z.string().describe('Project ID.'),
+  mode: z.string().describe('Use analyse or recherche.'),
+  name: z.string().describe('Review or template name.'),
+  template: z.string().describe('Review template ID.'),
+  description: z.string().describe('Review description.'),
+  deadlines: z.string().describe('Deadline file to check.'),
+  memory: z.string().describe('Project memory name.'),
+  program: z.string().describe('Catala program name.'),
+  scope: z.string().describe('Catala scope name.'),
+  variable: z.string().describe('Catala variable name.'),
+  date: z.string().describe('Use today or YYYY-MM-DD.'),
+  source: z.string().describe('Source ID.'),
+  excerpt: z.string().describe('Exact text from the source.'),
+  title: z.string().describe('Section title.'),
+};
+
+function featureCommandContract(name: string, parameters: Record<string, string>) {
+  const docx = docxArguments(name);
+  const args = Object.fromEntries(Object.entries(parameters).map(([key, spec]) => {
+    const field = docx?.[key] ?? (spec === '--documents'
+      ? z.string().describe('Document paths separated by commas.')
+      : featureFields[key] ?? z.string());
+    const input = docx || spec === '#' ? field : field.optional();
+    return [key, input];
+  }));
   return { ...featureToolContracts.Feature, inputSchema: { ...featureToolContracts.Feature.inputSchema, args: z.strictObject(args) } };
 }
 
 const featureMetadata = herisson.catalogue as unknown as readonly {
   nom: string;
+  parametres?: Record<string, string>;
   commandes: readonly { nom: string; readOnly?: boolean; pm: readonly string[]; parametres?: Record<string, string> }[];
 }[];
 const featureOperations = [
   ...compositeToolOperations('features', featureToolContracts, readFeatureToolActions, featureSplitActions),
-  ...featureMetadata.flatMap((feature) => feature.commandes.map((command) => makeOperation(
+  ...featureMetadata.flatMap((feature) => feature.commandes.map(({ parametres = feature.parametres ?? {}, ...command }) => makeOperation(
     `features.${feature.nom}.${command.nom}`,
     'features',
     'Feature',
     'run',
-    { feature: feature.nom, command: command.nom, pm: command.pm, parameters: command.parametres ?? {} },
-    featureCommandContract(command.nom),
+    { feature: feature.nom, command: command.nom, pm: command.pm, parameters: parametres },
+    featureCommandContract(command.nom, parametres),
     command.readOnly ? 'read' : 'action',
     ['dossier'],
   ))),

@@ -125,6 +125,15 @@ describe('dispatch des opérations Node', () => {
     try {
       const limit = await session.call('read', 'artifacts.Artifact.list', { limit: 0 });
       expect(limit).toMatchObject({ refused: true, reason: 'invalid_arguments' });
+      expect(await session.call('act', 'features.case.query_database', {})).toMatchObject({
+        message: 'Invalid arguments. query: required string.',
+      });
+      expect(await session.call('act', 'features.case.query_database', { query: 'SELECT 1', file: 'a' })).toMatchObject({
+        message: 'Invalid arguments. Unknown parameter: file. Parameters: query.',
+      });
+      expect(await session.call('act', 'features.case.file_document', { document: 'a' })).toMatchObject({
+        message: 'Invalid arguments. folder: required string.',
+      });
       const unknownKey = await session.call('read', 'features.Feature.list', { inconnu: 1 });
       expect(unknownKey).toMatchObject({ refused: true, reason: 'invalid_arguments' });
       const fixedAction = await session.call('read', 'artifacts.Artifact.read', { url: 'piecemaker://artifact/exemple', action: 'delete' });

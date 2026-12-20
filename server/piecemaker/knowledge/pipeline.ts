@@ -327,19 +327,26 @@ export function createKnowledgePipeline(options: PipelineOptions) {
       const project = options.projects.getProjectById(projectId);
       if (!project) throw new Error('Project not found.');
       const projectPath = fs.realpathSync(project.project_path);
-      const renamed = await renamePiece(projectPath, String(piecePath ?? ''), name, directory);
+      const previous = String(piecePath ?? '');
+      const previousPath = path.resolve(projectPath, previous);
+      const expectedId = `document:${relativeKey(projectPath, previousPath)}`;
+      const normalizedPath = previousPath.normalize('NFC');
+      const documents = options.store.snapshot(projectId).nodes.filter(node => node.kind === 'document');
+      const matches = documents.filter(node => typeof node.data.path === 'string'
+        && path.resolve(projectPath, node.data.path).normalize('NFC') === normalizedPath);
+      if (matches.length > 1) throw new TypeError('Plusieurs pièces correspondent à ce chemin.');
+      const node = documents.find(candidate => candidate.id === expectedId) ?? matches[0];
+      const renamed = await renamePiece(projectPath, previous, name, directory);
       if (renamed.current === renamed.previous) return renamed;
       moveConversionFailure(projectPath, renamed.previous, renamed.current);
       invalidateOriginals(projectPath);
-      const fromNodeId = `document:${relativeKey(projectPath, path.join(projectPath, renamed.previous))}`;
-      const node = options.store.snapshot(projectId).nodes.find((candidate) => candidate.id === fromNodeId);
       if (!node) return renamed;
       const currentPath = path.join(projectPath, renamed.current);
       const toNodeId = `document:${relativeKey(projectPath, currentPath)}`;
       options.store.update({
         projectId,
         operations: [
-          { op: 'renameNode', rename: { fromNodeId, toNodeId } },
+          { op: 'renameNode', rename: { fromNodeId: node.id, toNodeId } },
           { op: 'upsertNode', node: { id: toNodeId, kind: 'document', label: path.basename(currentPath), aliases: node.aliases, data: { ...node.data, path: currentPath } } },
         ],
       });

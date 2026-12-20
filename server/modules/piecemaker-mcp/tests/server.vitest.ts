@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import herisson from '../../../piecemaker/vendor/piecemaker-plugin/herisson.json' with { type: 'json' };
 import legalContracts from '../../../piecemaker/vendor/mcp/legifrance/contracts.json' with { type: 'json' };
 import { createUnifiedServer, getProfileOperations, runUnifiedServer } from '../index.js';
 import type { ExecutionProfile, UnifiedServerMode } from '../index.js';
@@ -91,6 +92,33 @@ async function callJson(facade: Facade, name: string, args: Record<string, unkno
 }
 
 describe('façade MCP unifiée', () => {
+  it('publie les paramètres de chaque commande et valide les arguments SQL', async () => {
+    const facade = await openFacade({ profile: 'dossier', mode: 'native', caseRoot: newCaseRoot() });
+    try {
+      const tools = new Map((await facade.tools()).map(tool => [tool.name, tool.inputSchema]));
+      for (const feature of herisson.catalogue) {
+        for (const command of feature.commandes) {
+          const id = `features.${feature.nom}.${command.nom}`;
+          const parameters = ('parametres' in command && command.parametres) || feature.parametres || {};
+          const schema = tools.get(id);
+          expect(schema?.additionalProperties, id).toBe(false);
+          const properties = schema?.properties as Record<string, unknown>;
+          expect(Object.keys(properties), id).toEqual(Object.keys(parameters));
+          for (const field of Object.values(properties)) {
+            expect(field).toMatchObject({ type: expect.any(String), description: expect.stringMatching(/\S/) });
+          }
+        }
+      }
+      const id = 'features.case.query_database';
+      expect(tools.get(id)).toMatchObject({ required: ['query'], properties: { query: { type: 'string' } } });
+      for (const args of [{}, { query: 1 }, { query: ' ' }, { query: 'SELECT 1', file: 'a' }]) {
+        expect(await facade.call(id, args)).toMatchObject({ isError: true, text: expect.stringContaining('query') });
+      }
+    } finally {
+      await facade.close();
+    }
+  });
+
   it('expose en mode natif les opérations autorisées avec des noms du registre et des annotations lecture/action', async () => {
     const facade = await openFacade({ profile: 'dossier', mode: 'native', caseRoot: newCaseRoot() });
     try {
@@ -106,7 +134,20 @@ describe('façade MCP unifiée', () => {
       const byName = new Map(tools.map((tool) => [tool.name, tool]));
       expect(byName.get('features.Feature.list')?.annotations?.readOnlyHint).toBe(true);
       expect(byName.get('artifacts.Artifact.publish')?.annotations?.readOnlyHint).toBeUndefined();
-      expect(byName.get('features.case.query_database')?.annotations?.readOnlyHint).toBeUndefined();
+      const sql = byName.get('features.case.query_database');
+      expect(sql?.annotations?.readOnlyHint).toBeUndefined();
+      expect(sql?.description?.length).toBeLessThanOrEqual(800);
+      expect(sql?.description).toContain("dossier() returns the current case's project_id");
+      expect(sql?.description).toContain("piecemaker_nodes WHERE project_id=dossier() AND kind='document'");
+      expect(sql?.description).toContain('In data_json, use $.path and $.doc_date. The document date format can vary.');
+      expect(sql?.description).toContain('Nodes need an id');
+      expect(sql?.description).toContain('Only entity names in label and aliases_json (a JSON array) get a mask.');
+      expect(sql?.description).toContain('New entities get a code for masking');
+      expect(sql?.description).toContain('ID changes appear as "New ID"');
+      expect(sql?.description).toContain('excludes its name and aliases from the case');
+      expect(sql?.description).toContain('Users, credentials, API and VAPID keys, Telegram bots and app settings are blocked');
+      expect(sql?.description).toContain('INSERT, UPDATE and DELETE can change any case');
+      expect(sql?.description).toContain('renames the file. Use YYYY-MM-DD_Title.');
 
       const legalArticle = legalContracts.tools.find((tool) => tool.name === 'consulter_article');
       expect(legalArticle).toBeDefined();

@@ -142,7 +142,7 @@
             "dossier",
             "sql"
           ],
-          "role": "SQL query on the case database (masked data).",
+          "role": "Query piecemaker_nodes, piecemaker_links, piecemaker_citations, piecemaker_mappings and historique_judiciaire. dossier() returns the current case's project_id. Find documents in piecemaker_nodes WHERE project_id=dossier() AND kind='document'. In data_json, use $.path and $.doc_date. The document date format can vary. Nodes need an id. Only entity names in label and aliases_json (a JSON array) get a mask. New entities get a code for masking. ID changes appear as \"New ID\". Deleting an entity excludes its name and aliases from the case. INSERT, UPDATE and DELETE can change any case. Filter by project_id. Each write request uses one transaction. Changing a document label renames the file. Use YYYY-MM-DD_Title. Users, credentials, API and VAPID keys, Telegram bots and app settings are blocked.",
           "parametres": {
             "query": "#"
           }

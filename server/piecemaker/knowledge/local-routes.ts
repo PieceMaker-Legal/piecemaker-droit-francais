@@ -32,6 +32,11 @@ export function isLoopback(request: express.Request): boolean {
   return !Object.keys(request.headers).some((name) => PROXY_HEADERS.includes(name) || name.startsWith('tailscale-'));
 }
 
+export const parseLocalJson = express.json({
+  limit: '64mb',
+  type: request => isLoopback(request as express.Request) && /^application\/(?:[^;\s]+\+)?json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''),
+});
+
 function statusFor(error: unknown): number {
   if (error instanceof TypeError) return 400;
   if (error instanceof Error && error.message === 'Project not found.') return 404;
@@ -85,14 +90,14 @@ export function createKnowledgeLocalRouter(
     const requete = request.body?.requete;
     const cwd = request.body?.cwd;
     if (typeof requete !== 'string' || !requete.trim()) {
-      response.status(400).json({ erreur: 'requete is required.' });
+      response.status(400).json({ erreur: 'query is required.' });
       return;
     }
     try {
       const resultat = await getSqlTool().execute({ requete, ...(typeof cwd === 'string' && cwd ? { cwd } : {}) });
       response.json({ resultat });
     } catch (error) {
-      response.status(400).json({ erreur: error instanceof Error ? error.message : 'Requête impossible.' });
+      response.status(400).json({ erreur: error instanceof Error ? error.message : 'The query failed.' });
     }
   });
 
