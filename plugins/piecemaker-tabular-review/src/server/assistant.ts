@@ -223,8 +223,15 @@ function classificationTree(project: string, input: Input) {
     };
   }
   const dossiers = out(readClassification(project));
+  const pending = readClassificationProposal(project);
   const proposal = proposeClassification(project, Array.isArray(input.dossiers) ? input.dossiers.map((entry: Input) => ({ name: entry?.nom, explanation: entry?.explication, type: entry?.type })) : input.dossiers, input.motif);
-  return { dossiers, proposition: { dossiers: out(proposal.dossiers), motif: proposal.motif, date: proposal.date }, message: 'Proposition enregistrée, arborescence inchangée : l’avocat accepte, refuse ou modifie chaque changement dans l’onglet Case index › Classement.' };
+  if (!proposal) {
+    const removed = pending ? ' The pending proposal was removed.' : '';
+    return { dossiers, message: `The proposed plan is identical to the plan in force. No proposal is stored.${removed}` };
+  }
+  const review = 'The filing plan in force did not change. The lawyer can accept, reject or edit each change in Case index > Classement.';
+  const saved = pending ? 'The new proposal replaced the pending proposal.' : 'Proposal saved.';
+  return { dossiers, proposition: { dossiers: out(proposal.dossiers), motif: proposal.motif, date: proposal.date }, message: `${saved} ${review}` };
 }
 
 function unindexedDocuments(project: string, review: Review) {

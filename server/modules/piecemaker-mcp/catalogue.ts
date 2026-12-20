@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
 import { threadToolContracts } from '../../piecemaker/vendor/mcp/fil/contracts.mjs';
 import { orchestratorToolContracts } from '../../piecemaker/vendor/mcp/orchestrateur/contracts.mjs';
 import { featureToolContracts } from '../../piecemaker/vendor/mcp/features/contracts.mjs';
@@ -166,11 +167,34 @@ function docxArguments(id: string): Record<string, z.ZodType> | undefined {
   }
 }
 
+function folderPath(value: string) {
+  const name = value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  return { name, segments: name.split('/').map(part => part.trim()) };
+}
+
+const folderName = z.string().regex(/^[^:*?"<>|]*$/, 'Do not use : * ? " < > |').superRefine((value, ctx) => {
+  const { name, segments } = folderPath(value);
+  let message;
+  if (name.length > 200) message = 'Use at most 200 characters';
+  else if (segments.includes('')) message = 'Give each folder a name';
+  else if (segments[0] === REVIEW_FOLDER) message = 'Do not use "Tabular Review" as the first folder';
+  else if (segments.some(part => part.startsWith('.'))) message = 'Do not start a folder name with a dot';
+  else if (segments.some(part => /[\u0000-\u001f]/.test(part))) message = 'Do not use control characters';
+  if (message) ctx.addIssue({ code: 'custom', message });
+});
+
 const featureFields: Record<string, z.ZodType> = {
   query: z.string().regex(/\S/).describe('SQL statement to run in the case database.'),
   documents: z.array(z.string()).describe('Document paths relative to the case folder.'),
   force: z.boolean().describe('Convert previously converted documents again.'),
-  folders: z.array(z.record(z.string(), z.unknown())).describe('Folders to propose to the lawyer.'),
+  folders: z.array(z.strictObject({
+    nom: folderName.describe('Use "/" for subfolders. No folder name can start with a dot.'),
+    explication: z.string().optional().describe('Folder purpose.'),
+    type: z.string().optional().describe('Document type. The default is the first-level folder name.'),
+  })).min(1).max(30).refine(folders => {
+    const names = folders.map(({ nom }) => folderPath(nom).segments.join('/').toLowerCase());
+    return new Set(names).size === names.length;
+  }, 'Use each folder path only once, regardless of case').describe('Complete list of proposed folders.'),
   reason: z.string().describe('Reason for the proposal.'),
   document: z.string().min(1).describe('Document path.'),
   folder: z.string().min(1).describe('Destination folder.'),
@@ -199,13 +223,13 @@ const featureFields: Record<string, z.ZodType> = {
   title: z.string().describe('Section title.'),
 };
 
-function featureCommandContract(name: string, parameters: Record<string, string>) {
+function featureCommandContract(name: string, parameters: Record<string, string>, required: readonly string[] = []) {
   const docx = docxArguments(name);
   const args = Object.fromEntries(Object.entries(parameters).map(([key, spec]) => {
     const field = docx?.[key] ?? (spec === '--documents'
       ? z.string().describe('Document paths separated by commas.')
       : featureFields[key] ?? z.string());
-    const input = docx || spec === '#' ? field : field.optional();
+    const input = docx || spec === '#' || required.includes(key) ? field : field.optional();
     return [key, input];
   }));
   return { ...featureToolContracts.Feature, inputSchema: { ...featureToolContracts.Feature.inputSchema, args: z.strictObject(args) } };
@@ -214,7 +238,7 @@ function featureCommandContract(name: string, parameters: Record<string, string>
 const featureMetadata = herisson.catalogue as unknown as readonly {
   nom: string;
   parametres?: Record<string, string>;
-  commandes: readonly { nom: string; readOnly?: boolean; pm: readonly string[]; parametres?: Record<string, string> }[];
+  commandes: readonly { nom: string; readOnly?: boolean; required?: readonly string[]; pm: readonly string[]; parametres?: Record<string, string> }[];
 }[];
 const featureOperations = [
   ...compositeToolOperations('features', featureToolContracts, readFeatureToolActions, featureSplitActions),
@@ -224,7 +248,7 @@ const featureOperations = [
     'Feature',
     'run',
     { feature: feature.nom, command: command.nom, pm: command.pm, parameters: parametres },
-    featureCommandContract(command.nom, parametres),
+    featureCommandContract(command.nom, parametres, command.required),
     command.readOnly ? 'read' : 'action',
     ['dossier'],
   ))),

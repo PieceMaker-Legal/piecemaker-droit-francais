@@ -173,7 +173,8 @@
             "dossier",
             "arborescence"
           ],
-          "role": "Propose a folder tree to the lawyer, common to all cases: folders = [{\"nom\",\"explication\",\"type\"}].",
+          "role": "Propose a new filing plan for all cases to the lawyer. First read the plan with read_folder_tree. Give the complete list in folders. Each omitted folder is proposed for removal. A new proposal replaces the pending proposal. An identical plan clears the pending proposal. The plan in force stays the same until the lawyer saves changes. No files move, even after acceptance.",
+          "required": ["folders"],
           "parametres": {
             "folders": "--dossiers",
             "reason": "--motif"

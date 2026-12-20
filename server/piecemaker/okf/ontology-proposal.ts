@@ -36,11 +36,10 @@ export function proposeOntology(_projectPath: string, value: unknown): OntologyP
   const errors = ontologyErrors(value);
   if (errors.length) throw new TypeError(errors.join('\n'));
   const supplied = value as { arborescence: unknown; motif?: unknown };
-  const pending = readProposal();
   const arborescence = normalizeArborescence(supplied.arborescence);
   const proposal: OntologyProposal = {
     ...(JSON.stringify(arborescence) !== JSON.stringify(readArborescence()) ? { arborescence } : {}),
-    motif: text(supplied.motif) || pending?.motif || '',
+    motif: text(supplied.motif ?? readProposal()?.motif),
     date: new Date().toISOString(),
   };
   if (proposal.arborescence) writeProposal(proposal);

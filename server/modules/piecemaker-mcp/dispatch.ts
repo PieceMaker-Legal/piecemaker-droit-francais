@@ -74,7 +74,8 @@ const argumentError: z.core.$ZodErrorMap = issue => {
 
 function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutcome {
   const details = error.issues.map(issue => {
-    const path = (issue.path[0] === 'args' ? issue.path.slice(1) : issue.path).join('.');
+    const parts = issue.path[0] === 'args' ? issue.path.slice(1) : issue.path;
+    const path = parts.map((part, index) => typeof part === 'number' ? `[${part}]` : `${index ? '.' : ''}${String(part)}`).join('');
     if (issue.code === 'unrecognized_keys') {
       const keys = issue.keys.map(key => path ? `${path}.${key}` : key);
       const parameters = Object.keys(operationInputSchema(operation).properties ?? {});

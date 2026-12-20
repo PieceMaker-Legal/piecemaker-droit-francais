@@ -104,6 +104,10 @@ describe('façade MCP unifiée', () => {
           expect(schema?.additionalProperties, id).toBe(false);
           const properties = schema?.properties as Record<string, unknown>;
           expect(Object.keys(properties), id).toEqual(Object.keys(parameters));
+          for (const key of ('required' in command && command.required) || []) {
+            expect(properties, id).toHaveProperty(key);
+            expect(schema?.required, id).toContain(key);
+          }
           for (const field of Object.values(properties)) {
             expect(field).toMatchObject({ type: expect.any(String), description: expect.stringMatching(/\S/) });
           }

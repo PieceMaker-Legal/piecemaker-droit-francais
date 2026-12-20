@@ -68,12 +68,12 @@ export function readClassificationProposal(_project?: string): ClassificationPro
   return pending?.arborescence ? { dossiers: pending.arborescence, motif: pending.motif, date: pending.date } : null;
 }
 
-export function proposeClassification(project: string, value: unknown, motif: unknown): ClassificationProposal {
+export function proposeClassification(project: string, value: unknown, motif: unknown): ClassificationProposal | null {
   const reason = typeof motif === 'string' ? motif.trim() : '';
   if (reason.length > 1000) throw new UserError('motif : 1000 caractères au plus.');
   const dossiers = normalizeFolders(value);
-  const proposal = proposeOntology(project, { arborescence: dossiers, ...(reason ? { motif: reason } : {}) });
-  return { dossiers, motif: proposal.motif, date: proposal.date };
+  const proposal = proposeOntology(project, { arborescence: dossiers, motif: reason });
+  return proposal.arborescence ? { dossiers: proposal.arborescence, motif: proposal.motif, date: proposal.date } : null;
 }
 
 export function dropClassificationProposal(_project?: string): void {
