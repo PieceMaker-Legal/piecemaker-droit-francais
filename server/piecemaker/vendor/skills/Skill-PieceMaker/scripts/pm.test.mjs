@@ -681,12 +681,12 @@ test('workflows liste, écrit, teste et retire par le serveur', async () => {
 test('docx sources renvoie en JSON la vérification de chaque note', async () => {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-docx-sources-'));
   const calls = [];
-  const elements = [{ statut: 'rouge', titre: 'Note 1', explication: 'Aucune source liée à cette note.' }];
+  const elements = [{ type: 'footnote', number: 1, status: 'error', source: '', explanation: 'No source linked. Use link_note_source.', note_text: 'Note 1' }];
   const deps = { docxSourcesFn: async (input) => { calls.push(input); return elements; } };
   const text = await run(['docx', 'sources', 'Actes/acte.docx', '--dossier', dossier], { deps });
-  assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx') }]);
+  assert.deepEqual(calls, [{ folder: dossier, document: path.join('Actes', 'acte.docx'), language: 'en' }]);
   assert.deepEqual(JSON.parse(text), { elements });
-  await assert.rejects(() => run(['docx', 'sources', '--dossier', dossier], { deps }), /docx sources attend/);
+  await assert.rejects(() => run(['docx', 'sources', '--dossier', dossier], { deps }), /Specify document/);
   fs.rmSync(dossier, { recursive: true, force: true });
 });
 

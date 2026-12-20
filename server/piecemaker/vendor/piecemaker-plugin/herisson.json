@@ -263,7 +263,7 @@
           "nom": "check_docx_sources",
           "readOnly": true,
           "pm": ["docx", "sources"],
-          "role": "Check Word DOCX sources. Use compact=true for counts and issues. An exact match does not establish legal relevance.",
+          "role": "Check Word DOCX sources. Read-only. Return one element per note source. A note with no source gives one element. Each element includes type, number, status, source, explanation and note_text. Set compact=true for counts and non-verified elements only. An exact match does not establish legal relevance.",
           "keywords": "vérifier les sources des notes du document contrôler citations",
           "parametres": { "document": "#", "compact": "--compact" }
         }

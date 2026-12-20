@@ -109,7 +109,7 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   docx notes <document.docx> --liaisons JSON
       Link 1 to 100 entries with note, piece or legal_id, quote or quotes, and optional type, context, date, sheet and cell.
   docx sources <document.docx> [--compact]
-      Check every note. Use --compact for counts and non-green entries only.
+      Check every note. Use --compact for counts and non-verified entries only.
 
   workflows lister
       workflows de l’onglet Workflows des documents Word (intégrés et créés par l’avocat)
@@ -890,9 +890,9 @@ async function suiviDossiers(api, positional, flags, resolved) {
 async function docx(api, positional, flags, resolved) {
   const [, commande, document, numero] = positional;
   if (commande === 'sources') {
-    if (!document) usage('docx sources attend <document.docx>.');
+    if (!document) throw new Error('Specify document.');
     const folder = path.resolve(resolved);
-    const result = await api.docxSourcesFn({ folder, document: path.relative(folder, path.resolve(folder, document)), ...(flags.compact ? { compact: true } : {}) });
+    const result = await api.docxSourcesFn({ folder, language: 'en', document: path.relative(folder, path.resolve(folder, document)), ...(flags.compact ? { compact: true } : {}) });
     return JSON.stringify(flags.compact ? result : { elements: result });
   }
   if (commande === 'notes') {

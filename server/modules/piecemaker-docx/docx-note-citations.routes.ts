@@ -3,7 +3,7 @@ import express from 'express';
 import type { SourceConnectors } from '@/modules/piecemaker-suivi/index.js';
 
 import { linkDocxNoteSources, DocxNoteCitationError, readDocxNoteCitations, resolveDocxNoteSource } from './docx-note-citations.service.js';
-import { checkDocxSources, summarizeDocxSources, readDocxNoteCitationOverview } from './docx-sources-check.service.js';
+import { checkAgentSources, checkDocxSources, summarizeDocxSources, readDocxNoteCitationOverview } from './docx-sources-check.service.js';
 
 type Projects = { getProjectPathById(id: string): string | null };
 type LocalProjects = { getProjectPath(projectPath: string): { project_path: string } | null };
@@ -64,19 +64,23 @@ export function createDocxNoteCitationsLocalRouter(projects: LocalProjects, isLo
     });
   });
   router.post('/docx-sources', express.json({ limit: '1mb' }), (request, response) => {
+    const english = request.body?.language === 'en';
     if (!isLoopback(request)) {
-      response.status(403).json({ error: 'Vérification des sources réservée aux appels locaux.' });
+      response.status(403).json({ error: english ? 'Only local requests can check sources.' : 'Vérification des sources réservée aux appels locaux.' });
       return;
     }
     void Promise.resolve().then(async () => {
       const project = projects.getProjectPath(String(request.body?.folder ?? '').trim());
-      if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404);
-      if (typeof request.body.document !== 'string' || !request.body.document) throw new DocxNoteCitationError('Attendu : document.');
+      if (!project) throw new DocxNoteCitationError('Dossier introuvable.', 404, 'Case folder not found.');
+      if (typeof request.body.document !== 'string' || !request.body.document) throw new DocxNoteCitationError('Attendu : document.', 400, 'Specify document.');
+      if (english) return checkAgentSources(project.project_path, request.body.document, request.body.compact === true);
       if (request.body.compact === true) return { summary: await summarizeDocxSources(project.project_path, request.body.document) };
       return { elements: await checkDocxSources(project.project_path, request.body.document) };
     }).then((result) => response.json(result)).catch((error: unknown) => {
       response.status(error instanceof DocxNoteCitationError ? error.status : 500)
-        .json({ error: error instanceof DocxNoteCitationError ? error.message : 'Vérification des sources impossible.' });
+        .json({ error: english
+          ? error instanceof DocxNoteCitationError && error.english !== 'Cannot save the link.' ? error.english : 'Cannot check document sources.'
+          : error instanceof DocxNoteCitationError ? error.message : 'Vérification des sources impossible.' });
     });
   });
   return router;

@@ -202,3 +202,10 @@ describe('registre MCP canonique', () => {
     }
   });
 });
+
+it('describes the read-only DOCX check and both output modes', () => {
+  const result = describeOperations('dossier', { operations: ['features.case.check_docx_sources'] });
+  const description = result.ok && result.operations[0]?.disponible ? result.operations[0].description : '';
+  expect(description.length).toBeLessThanOrEqual(800);
+  expect(description).toMatch(/read-only.*one element per note source. A note with no source gives one element.*type, number, status, source, explanation and note_text.*compact=true.*counts.*non-verified.*exact match does not establish legal relevance/i);
+});
