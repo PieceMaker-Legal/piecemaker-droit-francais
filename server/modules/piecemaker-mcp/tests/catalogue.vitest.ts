@@ -329,3 +329,27 @@ it.each([[0, 'add at least one question'], [41, 'use at most 40 questions']] as 
     await session.close();
   }
 });
+
+const listReviews = 'features.tabular_review.list_reviews';
+
+it('lists reviews without parameters and rejects unknown keys', async () => {
+  const result = describeOperations('dossier', { operations: [listReviews] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing review operation');
+  expect(operation.inputSchema.properties ?? {}).toEqual({});
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', listReviews, { file: 'example.json' }))
+      .toMatchObject({ refused: true, message: expect.stringContaining('file') });
+  } finally {
+    await session.close();
+  }
+});
+
+it('marks review listing as read-only and describes the output and next step', () => {
+  const result = describeOperations('dossier', { operations: [listReviews] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    annotations: { readOnlyHint: true },
+    description: expect.stringMatching(/one line per review.*file.*name.*kind.*status.*rows.*date.*case index.*read_review/i),
+  });
+});

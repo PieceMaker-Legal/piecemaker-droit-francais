@@ -837,3 +837,37 @@ test('create_template requires the existing ID to replace a duplicate name', asy
   await assert.rejects(createTemplate(save, ...args, '--modele', 'missing'), /Template not found: missing/);
   assert.match(await createTemplate(save, ...args, '--modele', 'm1'), /Template saved. ID: m1/);
 });
+
+function listReviews(analyses, projets = [], openPanel = async () => ({ listening: false })) {
+  return run(['tabular_review', 'lister', '--dossier', TEST_HOME], {
+    deps: { refuseIndex: volets.refuseIndex, tabularFn: async () => ({ analyses, projets }), openPanel },
+  });
+}
+
+test('list_reviews labels progress and the case index and preserves file and name', async () => {
+  assert.equal(await listReviews([
+    { fichier: 'exemple.json', nom: 'Pièces fictives', categorie: 'documents', statut: 'running', lignes: '0/12', date: '2026-01-01', index: true },
+    { fichier: 'tri.json', nom: 'Tri', categorie: 'tri-pieces', statut: 'done', lignes: '2/2', date: '2026-01-02' },
+  ]), [
+    'File: exemple.json | Name: Pièces fictives | Kind: document analysis | Status: running | Rows done/total: 0/12 | Date: 2026-01-01 | Case index',
+    'File: tri.json | Name: Tri | Kind: document sorting | Status: done | Rows done/total: 2/2 | Date: 2026-01-02',
+    'Use read_review with file.',
+  ].join('\n'));
+});
+
+test('list_reviews shows projects only when present and explains an empty list', async () => {
+  const empty = 'No reviews found.\nUse prepare_review to prepare a review.';
+  assert.equal(await listReviews([]), empty);
+  assert.equal(await listReviews([], [{ projet: 'p1', nom: 'Essai', mode: 'recherche' }]),
+    'Project: p1 | Name: Essai | Kind: legal research | Status: draft\n' + empty);
+});
+
+test('list_reviews opens the review panel and appends its notice', async () => {
+  const opened = [];
+  const text = await listReviews([], [], async ({ project, tab }) => {
+    opened.push({ project, tab });
+    return { id: '1' };
+  });
+  assert.deepEqual(opened, [{ project: TEST_HOME, tab: 'plugin:piecemaker-tabular-review' }]);
+  assert.equal(text, 'No reviews found.\nUse prepare_review to prepare a review.\nVisible : Analyse tabulaire.');
+});

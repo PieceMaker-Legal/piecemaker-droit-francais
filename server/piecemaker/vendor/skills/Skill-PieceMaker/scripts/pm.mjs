@@ -816,6 +816,18 @@ async function dossier(api, positional, flags, resolved) {
   return withNotice(JSON.stringify(result), await followPanel(api, panelRequest(project, analysis), analysis));
 }
 
+function listReviews({ analyses, projets }) {
+  const kinds = { documents: 'document analysis', 'recherche-juridique': 'legal research', 'tri-pieces': 'document sorting' };
+  const lines = analyses.map(({ fichier, nom, categorie, statut, lignes, date, index }) =>
+    `File: ${fichier} | Name: ${nom} | Kind: ${kinds[categorie] ?? categorie} | Status: ${statut} | Rows done/total: ${lignes} | Date: ${date}${index ? ' | Case index' : ''}`);
+  for (const { projet, nom, mode, erreur, a_completer, index } of projets) {
+    const status = erreur || a_completer?.length ? 'blocked' : 'draft';
+    lines.push(`Project: ${projet} | Name: ${nom} | Kind: ${mode === 'recherche' ? 'legal research' : 'analysis'} | Status: ${status}${index ? ' | Case index' : ''}`);
+  }
+  if (!analyses.length) return [...lines, 'No reviews found.', 'Use prepare_review to prepare a review.'].join('\n');
+  return [...lines, 'Use read_review with file.'].join('\n');
+}
+
 async function tabularReview(api, positional, flags, resolved) {
   const action = positional[1];
   if (!REVIEW_ACTIONS.includes(action)) usage('tabular_review attend une action connue.');
@@ -825,7 +837,7 @@ async function tabularReview(api, positional, flags, resolved) {
   if (action === 'create_template') return createTemplate(api.tabularFn, project, flags);
   if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));
   const result = await api.tabularFn({ ...reviewInput(flags), action, project });
-  const text = JSON.stringify(result);
+  const text = action === 'lister' ? listReviews(result) : JSON.stringify(result);
   if (result?.index) {
     const target = { ...voletTarget(project, 'index'), view: 'index-analysis' };
     return withNotice(text, await followPanel(api, panelRequest(project, target), target));

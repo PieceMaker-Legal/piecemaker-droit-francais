@@ -355,7 +355,9 @@
             "tabular_review",
             "lister"
           ],
-          "role": "List the reviews of the case."
+          "readOnly": true,
+          "role": "List one line per review with file, name, kind, status, rows done/total, date and a case index mark. Use read_review with file. If no reviews exist, use prepare_review.",
+          "parametres": {}
         },
         {
           "nom": "list_templates",
