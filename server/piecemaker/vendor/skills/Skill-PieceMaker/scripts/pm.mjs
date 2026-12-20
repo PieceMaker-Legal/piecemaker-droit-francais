@@ -123,9 +123,9 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       mémoire d'un projet : .piecemaker/memoires/NOM.md, récit sans frontmatter,
       nommée comme son acte ; sans --memoire : toutes ; rien si tout est conforme
 
-  okf verify
-      bundle OKF du dossier (.piecemaker/okf/, format Context-OKF) : lance le validateur
-      en mode strict et liste chaque ERROR et chaque LINT (frontmatter, lien cassé, concept orphelin)
+  okf verify [--compact]
+      Check metadata, links and case file paths. Regenerate persons/ and documents/ when available.
+      Use --compact for counts, errors grouped by message and lints by kind. Each error group shows up to 3 example files.
   okf ontologie
       socle Legal Ontologies Foundry (David Koepsell, CC BY 4.0) : les six patterns ODP-001 à 006
       qui qualifient les concepts du bundle ; lecture seule
@@ -842,11 +842,33 @@ async function okf(api, positional, flags, resolved) {
   if (!OKF_COMMANDS.includes(action)) usage(`okf attend ${OKF_COMMANDS.join(', ')}.`);
   const folder = path.resolve(resolved);
   if (action === 'verify') {
-    const { erreurs, lints, resume } = await api.okfFn({ action, folder });
+    const { erreurs, lints, resume } = await api.okfFn({ action, folder, language: 'en' });
+    const counts = resume || `${erreurs.length} error(s), ${lints.length} lint(s)`;
+    if (flags.compact) {
+      const errors = new Map();
+      for (const { fiche, erreur } of erreurs) {
+        const group = errors.get(erreur) ?? { count: 0, files: new Set() };
+        group.count++;
+        if (group.files.size < 3) group.files.add(fiche);
+        errors.set(erreur, group);
+      }
+      const groups = new Map();
+      for (const { erreur } of lints) {
+        const kind = erreur.replace(/^Broken link to .*/, 'Broken link').replace(/^intra-bundle link .*/, 'Missing .md extension')
+          .replace(/^file has .* lines,.*/, 'File too long').replace(/^missing recommended field .*/, 'Missing recommended field')
+          .replace(/: .*/, '').replace(/sources\[\d+\]/, 'sources[]');
+        groups.set(kind, (groups.get(kind) || 0) + 1);
+      }
+      return [
+        counts,
+        ...Array.from(errors, ([message, { count, files }]) => `ERROR  ${count} ${message} (${[...files].join(', ')})`),
+        ...Array.from(groups, ([kind, count]) => `LINT   ${count} ${kind}`),
+      ].join('\n');
+    }
     return [
       ...erreurs.map((entry) => `ERROR  ${entry.fiche}: ${entry.erreur}`),
       ...lints.map((entry) => `LINT   ${entry.fiche}: ${entry.erreur}`),
-      resume || `${erreurs.length} error(s), ${lints.length} lint(s)`,
+      counts,
     ].join('\n');
   }
   if (action === 'ontologie' && positional[2] === 'proposer') {

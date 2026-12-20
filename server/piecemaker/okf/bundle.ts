@@ -22,14 +22,17 @@ export const resourceOf = (projectPath: string, filePath: string): string => pos
 export const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
 export const pieceOf = (resource: unknown): string => text(resource).replace(/^\/+/, '').normalize('NFC');
 
-export function resourceError(projectPath: string, resource: string, folders: Array<{ name?: unknown; type?: unknown }>, pieceTypes: string[] = DEFAULT_GRAPH_TYPES): string | null {
+export function resourceError(projectPath: string, resource: string, folders: Array<{ name?: unknown; type?: unknown }>, pieceTypes: string[] = DEFAULT_GRAPH_TYPES, english = false): string | null {
   const value = text(resource).normalize('NFC');
+  if (english && !value.startsWith('/')) {
+    return resourceError(projectPath, `/${value}`, folders, pieceTypes, true) ?? 'Add a leading "/" to the resource field of this concept.';
+  }
   const normalized = path.posix.normalize(value);
-  const outside = `resource hors des pièces de l'arborescence : ${value}`;
+  const outside = english ? `The file is not a piece (piece folder types: ${pieceTypes.join(', ')}). Delete this concept. The file itself stays unchanged.` : `resource hors des pièces de l'arborescence : ${value}`;
   if (!value.startsWith('/') || normalized.split('/').includes('..') || normalized.startsWith('/.piecemaker/') || normalized.endsWith('/')) return outside;
   if (!folders.some((folder) => normalized.startsWith(`/${text(folder.name).normalize('NFC')}/`))) return outside;
-  if (!pieceTypes.includes(folderType(normalized.slice(1), folders))) return `resource hors d'un dossier de type ${pieceTypes.join(', ')} : ${value}`;
-  return fs.existsSync(path.join(projectPath, ...normalized.slice(1).split('/'))) ? null : `resource introuvable dans le dossier : ${value}`;
+  if (!pieceTypes.includes(folderType(normalized.slice(1), folders))) return english ? outside : `resource hors d'un dossier de type ${pieceTypes.join(', ')} : ${value}`;
+  return fs.existsSync(path.join(projectPath, ...normalized.slice(1).split('/'))) ? null : english ? 'File not found. Restore the file at this path, or delete this concept.' : `resource introuvable dans le dossier : ${value}`;
 }
 
 export function parseConcept(source: string): { frontmatter: Frontmatter; body: string } {

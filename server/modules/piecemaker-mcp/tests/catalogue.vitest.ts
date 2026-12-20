@@ -209,3 +209,11 @@ it('describes the read-only DOCX check and both output modes', () => {
   expect(description.length).toBeLessThanOrEqual(800);
   expect(description).toMatch(/read-only.*one element per note source. A note with no source gives one element.*type, number, status, source, explanation and note_text.*compact=true.*counts.*non-verified.*exact match does not establish legal relevance/i);
 });
+
+it('describes index checks, generated files and compact output', () => {
+  const result = describeOperations('dossier', { operations: ['features.index.verify_index'] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: expect.stringMatching(/metadata.*links.*case file paths.*writes files.*persons.*documents.*errors and lints.*compact=true.*grouped by message.*by kind.*3 example files/i),
+    inputSchema: { properties: { compact: { type: 'boolean' } } },
+  });
+});

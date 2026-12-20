@@ -707,3 +707,19 @@ test('filing in the same folder reports no change', async () => {
   assert.equal(await run(['dossier', 'classer', document, 'Plan/Notes'], { deps }), `The document is already in this folder. Nothing changed. ${document}`);
   await assert.rejects(run(['dossier', 'classer', document, 'plan/Notes'], { deps }), /Folder not in the filing plan.*Plan\.\nUsage: pm/);
 });
+
+test('okf verify requests English and groups compact errors by message and lints by kind', async () => {
+  const okfFn = async ({ language }) => {
+    assert.equal(language, 'en');
+    return {
+      resume: '5 file(s), 5 error(s), 3 lint(s)',
+      erreurs: ['A.pdf', 'B.pdf', 'C.pdf', 'D.pdf', 'E.pdf'].map(fiche => ({ fiche, erreur: fiche === 'E.pdf' ? 'Invalid path' : 'Missing file' })),
+      lints: ['Broken link to B', 'Orphan concept', 'Broken link to C'].map(erreur => ({ fiche: 'A.pdf', erreur })),
+    };
+  };
+  assert.equal(await run(['okf', 'verify', '--compact'], { deps: { okfFn } }),
+    '5 file(s), 5 error(s), 3 lint(s)\nERROR  4 Missing file (A.pdf, B.pdf, C.pdf)\nERROR  1 Invalid path (E.pdf)\nLINT   2 Broken link\nLINT   1 Orphan concept');
+  const full = await run(['okf', 'verify'], { deps: { okfFn } });
+  assert.equal(full.match(/^ERROR/gm).length, 5);
+  assert.match(full, /ERROR  D.pdf: Missing file/);
+});

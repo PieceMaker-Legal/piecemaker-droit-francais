@@ -172,6 +172,7 @@ function commandArguments(id: string): Record<string, z.ZodType> | undefined {
       document: z.string().min(1).describe('Path relative to the case folder. Include the file extension.'),
       folder: z.string().min(1).describe('Use the exact spelling of a plan folder from read_folder_tree. You can add a subfolder with "/". The tool creates the subfolder if it does not exist.'),
     };
+    case 'verify_index': return { compact: z.boolean().optional().describe('Show counts, errors grouped by message and lints by kind. Each error group shows up to 3 example files.') };
     case 'check_docx_sources': return { document: documentPath, compact: z.boolean().optional().describe('Return counts and issues only.') };
     case 'link_note_source': return { document: documentPath, ...noteFields, quote: z.string().min(1).describe('Exact quote from the source.') };
     case 'link_note_sources': return { document: documentPath, links: z.array(z.strictObject({

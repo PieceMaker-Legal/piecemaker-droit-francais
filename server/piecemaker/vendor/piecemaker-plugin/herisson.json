@@ -290,7 +290,8 @@
             "okf",
             "verify"
           ],
-          "role": "Run the Context-OKF validator in strict mode on the case bundle: errors and lints."
+          "role": "Check OKF metadata, links, orphan concepts and case file paths. This call writes files. Each call regenerates persons/ and, if a case index exists, documents/. It can update links. Return all errors and lints with counts. Set compact=true for counts, errors grouped by message and lints by kind. Each error group shows up to 3 example files.",
+          "parametres": { "compact": "--compact" }
         },
         {
           "nom": "read_ontology",
