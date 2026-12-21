@@ -97,6 +97,8 @@ const dataFields = z.object({
 const { collection, doc_id, data, if_version, field, old_str, new_str, replace_all, query, writes } = dataFields.shape;
 const requiredVersion = if_version.describe('Version from features.FeatureData.get or features.FeatureData.list.');
 const feature = name;
+export const listQuerySchema = query.pick({ limit: true, cursor: true }).strict().optional().describe('Paging options.');
+
 const commentFields = {
   feature: z.string().describe('Feature name, from features.Feature.list.'),
   thread_id: z.string().optional().describe('reply, resolve: the thread. read: just this thread.'),
@@ -140,7 +142,7 @@ export const featureToolContracts = {
         inputSchema: {
           feature,
           collection: collectionSchema,
-          query: query.pick({ limit: true, cursor: true }).strict().optional().describe('Paging options.'),
+          query: listQuerySchema,
         },
       },
       query: {

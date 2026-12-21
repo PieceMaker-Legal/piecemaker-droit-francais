@@ -25,6 +25,7 @@ export function runPmScript(args, cwd) {
   });
 }
 
+export const unknownListCursor = 'Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.';
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
 const failure = (error) => text(`${error.code ? `${error.code}: ` : ''}${error.message}`, true);
 const commands = CATALOGUE.flatMap(({ nom, commandes = [] }) => commandes.map((command) => ({
@@ -197,7 +198,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       }
       if (error.code === 'unknown_cursor') {
         if (action === 'query') return text('Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.', true);
-        return text('Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.', true);
+        return text(unknownListCursor, true);
       }
       if (error.code === 'version_target_not_found') return text(write + error.message, true);
       if (action === 'get' && error.code === 'not_found') {

@@ -1472,6 +1472,22 @@ const dotNameError = 'must not be "." or "..". Use letters, digits or _ - . ~ : 
 const emptyNameError = 'must not contain an empty name between "/". Remove the extra "/"';
 const characterError = 'contains a character that is not allowed: "?". Use letters, digits or _ - . ~ : @ +';
 
+it('limits ArtifactData.list to the collection and paging options', async ({ onTestFinished }) => {
+  const operation = 'artifacts.ArtifactData.list';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toContain('To filter or sort, call artifacts.ArtifactData.query.');
+  expect(inputSchema.required).toEqual(['url', 'collection']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'collection', 'query']);
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  for (const extra of [{ doc_id: 'a' }, { query: { where: [] } }, { query: { order_by: { field: 'name' } } }]) {
+    expect(await session.call('read', operation, { url: 'example', collection: 'items', ...extra }))
+      .toMatchObject({ refused: true });
+  }
+});
+
 it('limits ArtifactData.get to its three required parameters', async ({ onTestFinished }) => {
   const operation = 'artifacts.ArtifactData.get';
   const result = describeOperations('dossier', { operations: [operation] });

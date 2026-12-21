@@ -130,7 +130,34 @@ describe('dispatch des opérations Node', () => {
     expect(firstText(resultOf(get))).toBe(`not_found: "items/zz" does not exist. To see the documents, call artifacts.ArtifactData.list with {"url": "${url}", "collection": "items"}.`);
   });
 
-  it('uses Artifact.read errors for unknown and invalid ArtifactData.get links', async ({ onTestFinished }) => {
+  it('checks cursors only for ArtifactData.list', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    const page = `${root}/page.html`;
+    (await import('node:fs')).writeFileSync(page, '<html><title>Example</title></html>');
+    const published = await session.call('act', 'artifacts.Artifact.publish', { file_path: page });
+    const url = /piecemaker:\/\/artifact\/[a-z0-9-]+/.exec(firstText(resultOf(published)))?.[0];
+    const args = { url, collection: 'items' };
+    const list = async (cursor?: string) => firstText(resultOf(await session.call('read', 'artifacts.ArtifactData.list', {
+      ...args, query: { limit: 1, cursor },
+    })));
+    expect(JSON.parse(await list())).toEqual({ documents: [], next_cursor: null });
+    for (const doc_id of ['a', 'b']) {
+      await session.call('act', 'artifacts.ArtifactData.set', { ...args, doc_id, data: {} });
+    }
+    const first = JSON.parse(await list());
+    expect(first.next_cursor).toBe('a');
+    expect(JSON.parse(await list(first.next_cursor))).toMatchObject({ documents: [{ id: 'b' }], next_cursor: null });
+    await session.call('act', 'artifacts.ArtifactData.delete', { ...args, doc_id: 'a', if_version: 1 });
+    for (const cursor of ['missing', 'b', 'a']) {
+      expect(await list(cursor)).toBe('Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.');
+    }
+    const query = await session.call('read', 'artifacts.ArtifactData.query', { ...args, query: { cursor: 'missing' } });
+    expect(JSON.parse(firstText(resultOf(query))).documents).toMatchObject([{ id: 'b' }]);
+  });
+
+  it('uses Artifact.read errors for unknown and invalid ArtifactData.get and list links', async ({ onTestFinished }) => {
     const root = await newCaseRoot();
     const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
     onTestFinished(() => session.close());
@@ -138,6 +165,8 @@ describe('dispatch des opérations Node', () => {
       const read = await session.call('read', 'artifacts.Artifact.read', { url });
       const get = await session.call('read', 'artifacts.ArtifactData.get', { url, collection: 'items', doc_id: 'zz' });
       expect(firstText(resultOf(get))).toBe(firstText(resultOf(read)));
+      const list = await session.call('read', 'artifacts.ArtifactData.list', { url, collection: 'items' });
+      expect(firstText(resultOf(list))).toBe(firstText(resultOf(read)));
     }
   });
 
