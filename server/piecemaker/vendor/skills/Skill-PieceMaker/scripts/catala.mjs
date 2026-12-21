@@ -85,7 +85,15 @@ export function listPrograms(cwd) {
     .sort();
 }
 
-export function selectProgram(cwd, name) {
+export function selectProgram(cwd, name, language) {
+  if (language === 'en') {
+    const names = listPrograms(cwd);
+    if (!names.length) throw new TypeError('No Catala program found. Create .piecemaker/catala/<program>/clerk.toml.');
+    if (name === undefined && names.length > 1) throw new TypeError(`Several programs found. Set program to one of these names: ${names.join(', ')}.`);
+    if (name !== undefined && (!NAME.test(name) || !names.includes(name))) throw new TypeError(`Unknown program "${name}". Set program to one of these names: ${names.join(', ')}.`);
+    const selected = name ?? names[0];
+    return { name: selected, directory: path.join(programsRoot(cwd), selected) };
+  }
   if (name !== undefined) {
     if (!NAME.test(name)) throw new TypeError(`Nom de programme ${name} mal écrit. Format : ${NAME_SHAPE}.`);
     const directory = path.join(programsRoot(cwd), name);
@@ -107,28 +115,34 @@ function isDay(value) {
 function vigueurOf(context, program, flags = {}) {
   const taskDate = readJson(path.join(program.directory, 'tache.json'))?.date_vigueur;
   const [value, origine, libelle] = flags.au !== undefined && flags.au !== true ? [flags.au, '--au', 'date donnée par --au'] : taskDate !== undefined ? [taskDate, 'tache.json', 'date de tache.json'] : [];
+  if (context.language === 'en' && value === undefined && flags.au === undefined) throw new Error('Add date_vigueur to tache.json or set date to today or YYYY-MM-DD.');
+  if (context.language === 'en' && (flags.au === true || (value !== 'today' && !isDay(value)))) throw new Error('Set date to today or a valid date in YYYY-MM-DD format.');
   if (value === undefined) throw new Error('Date de vigueur absente : inscrivez date_vigueur dans tache.json ou passez --au, avec today ou AAAA-MM-JJ.');
   if (value === 'today') return { date: context.now().slice(0, 10), origine, libelle: `${libelle} (today)` };
   if (!isDay(value)) throw new Error(`${origine === '--au' ? '--au' : 'date_vigueur'} attend today ou une date valide AAAA-MM-JJ.`);
   return { date: value, origine, libelle };
 }
 
-function taskErrors(directory, files) {
+function taskErrors(directory, files, language) {
+  const en = language === 'en';
   const file = path.join(directory, 'tache.json');
-  if (!fs.existsSync(file)) return ['tâche absente : créez tache.json avec tache, type, date_vigueur et raisonnements.'];
+  if (!fs.existsSync(file)) return [en ? 'Create tache.json with tache, type, date_vigueur and raisonnements.' : 'tâche absente : créez tache.json avec tache, type, date_vigueur et raisonnements.'];
   let task;
-  try { task = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return ['tâche illisible : JSON invalide.']; }
+  try { task = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return [en ? 'Invalid JSON in tache.json. Correct the JSON syntax.' : 'tâche illisible : JSON invalide.']; }
   const sources = files.map((name) => fs.readFileSync(path.join(directory, name), 'utf8')).join('\n');
   const declared = (scope) => new RegExp(`(?:déclaration champ d'application|declaration scope)\\s+${String(scope).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`).test(sources);
   const parts = Array.isArray(task?.raisonnements) ? task.raisonnements : [];
   return [
-    typeof task?.tache === 'string' && task.tache.trim() ? '' : 'tâche sans nom : renseignez « tache ».',
-    TASK_TYPES.includes(task?.type) ? '' : `type de tâche inconnu : écrivez ${TASK_TYPES.join(', ')}.`,
-    task?.date_vigueur === undefined ? 'date_vigueur absente : écrivez today ou AAAA-MM-JJ.' : task.date_vigueur === 'today' || isDay(task.date_vigueur) ? '' : 'date_vigueur invalide : écrivez today ou AAAA-MM-JJ.',
-    parts.length ? '' : 'tâche sans raisonnement : renseignez « raisonnements ».',
+    typeof task?.tache === 'string' && task.tache.trim() ? '' : en ? 'The task has no name. Set tache to a nonempty string.' : 'tâche sans nom : renseignez « tache ».',
+    TASK_TYPES.includes(task?.type) ? '' : en ? `Unknown task type "${task?.type ?? ''}". Set type to litigation or transactional.` : `type de tâche inconnu : écrivez ${TASK_TYPES.join(', ')}.`,
+    task?.date_vigueur === undefined
+      ? en ? 'Add date_vigueur to tache.json. Use today or YYYY-MM-DD.' : 'date_vigueur absente : écrivez today ou AAAA-MM-JJ.'
+      : task.date_vigueur === 'today' || isDay(task.date_vigueur) ? ''
+      : en ? 'Invalid date_vigueur. Use today or YYYY-MM-DD.' : 'date_vigueur invalide : écrivez today ou AAAA-MM-JJ.',
+    parts.length ? '' : en ? 'The task has no reasoning steps. Add at least one entry to raisonnements.' : 'tâche sans raisonnement : renseignez « raisonnements ».',
     ...parts.flatMap((part) => [
-      part?.champ && declared(part.champ) ? '' : `raisonnement « ${part?.champ ?? ''} » : aucun champ d’application de ce nom.`,
-      typeof part?.objectif === 'string' && part.objectif.trim() ? '' : `raisonnement « ${part?.champ ?? ''} » sans objectif.`,
+      part?.champ && declared(part.champ) ? '' : en ? `Unknown scope "${part?.champ ?? ''}". Set champ to a declared scope name.` : `raisonnement « ${part?.champ ?? ''} » : aucun champ d’application de ce nom.`,
+      typeof part?.objectif === 'string' && part.objectif.trim() ? '' : en ? `Scope "${part?.champ ?? ''}" has no objective. Set objectif to a nonempty string.` : `raisonnement « ${part?.champ ?? ''} » sans objectif.`,
     ]),
   ].filter(Boolean);
 }
@@ -298,8 +312,100 @@ async function correctedCitations(context, program) {
   return report;
 }
 
+function citationDetails(cited, contents, program) {
+  const reasons = {
+    'Lien de source absent.': 'The source link is missing.',
+    'Source non prise en charge par le contrôle existant.': 'This source is not supported.',
+    'Source absente du programme Catala.': 'The source is missing from the program.',
+    'Citation absente du programme Catala.': 'The quote is missing from the program.',
+    'Pièce ou texte converti indisponible dans le dossier.': 'The document or its converted text is unavailable.',
+    'Texte officiel indisponible.': 'The official text is unavailable.',
+    'Pièce hors du dossier.': 'The document is outside the case folder.',
+    'Aucun extrait cité.': 'The quote is missing.',
+    'Citation non retrouvée dans la source.': 'The source does not contain the quote.',
+  };
+  const results = cited.results ?? [];
+  const failed = results.filter((result) => result.verified === false || ['failed', 'missing'].includes(result.status));
+  const lines = [`${results.length - failed.length}/${results.length} citations verified.`];
+  const fixes = new Set();
+  for (const result of failed) {
+    const file = path.isAbsolute(result.origin) ? path.relative(program.directory, result.origin) : result.origin;
+    const rows = contents.find(({ name }) => name === file)?.content.split(/\r?\n/) ?? [];
+    const id = result.id || result.target?.match(/(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)\d+|[a-f0-9]{24}/i)?.[0] || result.target || result.label;
+    const markers = [result.target, id, result.label, result.quote].filter(Boolean);
+    const heading = rows.findIndex((row) => /^#{1,6}\s/.test(row) && row.includes(id));
+    const line = result.line ?? (heading + 1 || markers.map((marker) => rows.findIndex((row) => row.includes(marker)) + 1).find(Boolean));
+    let reason = reasons[result.message];
+    if (/Identifiants Légifrance manquants/i.test(result.message)) {
+      reason = 'Légifrance credentials are missing.';
+      fixes.add('Configure Légifrance in PieceMaker settings.');
+    } else if (!reason && (/^(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)\d+$/.test(id) || /Légifrance|Legifrance|Erreur.*outil|tool error/i.test(result.message))) {
+      reason = 'Légifrance returned an error.';
+      fixes.add('See resultats/citations.json.');
+    } else {
+      reason ??= 'Cannot verify this source. See resultats/citations.json.';
+      fixes.add('Check each source ID and copy the exact quote from the source.');
+    }
+    lines.push(`${file}:${line || '?'} — ${id}: ${reason}`);
+  }
+  for (const result of results) {
+    if (result.recours?.length) lines.push(`${result.id}: See the appeal history in resultats/citations.json.`);
+  }
+  lines.push(...fixes);
+  return lines.join('\n  ');
+}
+
+function verificationText(report, program, contents, cited, formatted, documentationMessages) {
+  const names = { typecheck: 'type check', 'tests-python': 'Python tests', preuve: 'proof', explication: 'explanation' };
+  const messages = {
+    'Pack Catala absent.': 'Start the PieceMaker desktop app to install the Catala pack.',
+    'Compilation non validée.': 'Fix the type check errors first.',
+    'Aucun scénario #[test].': 'Add a #[test] scenario.',
+    'Python partagé absent.': 'The shared Python installation is missing.',
+    'Preuve indisponible dans ce pack.': 'This Catala pack does not support proofs.',
+    'Aucun champ métier à prouver.': 'Add a scope to prove.',
+    'Aucun scénario réussi identifiable pour expliquer son exécution.': 'No passing scenario is available for explanation.',
+    'catala explain échoue sur un scénario dont le test réussit.': 'Catala could not explain a passing scenario.',
+    'Identifiants PISTE absents.': 'PISTE credentials are missing. Configure Légifrance in PieceMaker settings.',
+    'Contrôle de citations indisponible : serveur PieceMaker requis.': 'Start the PieceMaker server to check citations.',
+    'Code modifié pendant la vérification : relancez verifier.': 'The sources changed. Run verify_program again.',
+  };
+  const lines = [`Program ${program.name}: ${report.passed ? 'passed' : 'failed'}.`];
+  for (const entry of report.checks) {
+    let message = messages[entry.message];
+    if (entry.name === 'citations' && cited && !cited.error) {
+      message = cited.results?.length ? citationDetails(cited, contents, program) : entry.passed ? 'No external citations.' : 'Add source links and exact quotes.';
+    } else if (entry.name === 'format' && formatted && entry.status !== 'blocked') {
+      message = formatted.rewritten.length ? `Reformatted: ${formatted.rewritten.join(', ')}.` : '';
+    } else if (!message && ['tests', 'explication'].includes(entry.name) && entry.exit_code !== 1) {
+      message = entry.message;
+    } else if (!message && entry.name === 'preuve' && entry.message) {
+      message = entry.message
+        .replaceAll('aucune obligation produite', 'No proof obligations generated.')
+        .replaceAll('Aucun champ à prouver.', 'No scope to prove.')
+        .replaceAll('Inventaire des champs échoué.', 'Cannot list scopes.')
+        .replaceAll('variable(s) non couverte(s) par Z3', 'variables outside Z3 coverage')
+        .replaceAll('Les autres obligations sont prouvées.', 'All other obligations passed.')
+        .replaceAll('ligne ', 'line ')
+        .replaceAll('contre-exemple', 'counterexample')
+        .replace(/catala proof a échoué \(code (\d+)\) : lisez/g, 'catala proof failed (code $1). See');
+    }
+    if (entry.name === 'catleg' && !entry.passed && !message && entry.exit_code === 0) message = 'Check the article IDs and validity dates in resultats/catleg.json.';
+    if (!entry.passed && !message && !entry.errors?.length) message = `See resultats/${entry.name}.log.`;
+    lines.push(`- ${names[entry.name] ?? entry.name}: ${entry.status}${message ? ` — ${message}` : ''}${entry.files?.length ? ` (${entry.files.join(', ')})` : ''}`);
+    for (const error of (entry.name === 'documentation' ? documentationMessages : entry.errors) ?? []) {
+      if (entry.name === 'documentation') lines.push(`  ${error}`);
+      else if (entry.name === 'explication') lines.push(`  ${error.split(' — ')[0]} — Check the scenario inputs in resultats/explication.log.`);
+      else lines.push('  ' + error.replace(/test sans assertion.*$/, 'Add an assertion for the expected result.').replace(/— Renommez le fichier « (.*?) » en « (.*?) ».*/, 'Rename $1 to $2.').replace('autre(s) ligne(s) dans le journal.', 'more lines in the log.'));
+    }
+  }
+  lines.push(`Reports: .piecemaker/catala/${program.name}/resultats/`);
+  return lines.join('\n');
+}
+
 async function verifier(context, program, flags = {}) {
   const files = sourceFiles(program.directory);
+  if (!files.length && context.language === 'en') throw new TypeError(`Add a .catala_fr file to program "${program.name}".`);
   if (!files.length) throw new TypeError(`Aucun fichier .catala_fr dans .piecemaker/catala/${program.name}/.`);
   vigueurOf(context, program, flags);
   const started = context.now();
@@ -327,9 +433,15 @@ async function verifier(context, program, flags = {}) {
   };
   const contents = files.map((file) => ({ name: file, content: fs.readFileSync(path.join(program.directory, file), 'utf8') }));
   const contract = readJson(path.join(program.directory, 'tache.json'))?.type === 'transactional';
+  const documentationErrors = (language) => {
+    const errors = contents.flatMap(({ name, content }) => catalaDocumentation(content, { test: /^test_/.test(path.basename(name)), contract, language }).errors.map((error) => `${name}:${error.line}: ${error.message}`));
+    errors.push(...taskErrors(program.directory, files, language).map((message) => `tache.json:1: ${message}`));
+    return errors;
+  };
+  let documentationMessages;
   await record('documentation', 'Titres, sources juridiques des règles, ouverture des blocs', async () => {
-    const errors = contents.flatMap(({ name, content }) => catalaDocumentation(content, { test: /^test_/.test(path.basename(name)), contract }).errors.map((error) => `${name}:${error.line}: ${error.message}`));
-    errors.push(...taskErrors(program.directory, files).map((message) => `tache.json:1: ${message}`));
+    const errors = documentationErrors('fr');
+    if (errors.length && context.language === 'en') documentationMessages = documentationErrors('en');
     return { passed: !errors.length, exit_code: errors.length ? 1 : 0, errors };
   });
   const missing = (message) => ({ exit_code: null, passed: false, status: 'missing', message });
@@ -434,6 +546,7 @@ async function verifier(context, program, flags = {}) {
   checks.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   const report = { started_utc: started, finished_utc: context.now(), programme: program.name, passed: checks.every((entry) => entry.passed), sources_sha256: digest, checks };
   writeResult(program.directory, 'verification.json', report);
+  if (context.language === 'en') return verificationText(report, program, contents, cited, formatted, documentationMessages);
   const labels = { passed: 'ok', failed: 'échec', blocked: 'bloqué', missing: 'non effectué' };
   return [`Programme ${program.name} : ${report.passed ? 'vérifié' : 'à corriger'}.`, ...checks.map((entry) => `- ${entry.name} : ${labels[entry.status]}${entry.message ? ` — ${entry.message}` : ''}${entry.files?.length ? ` (${entry.files.join(', ')})` : ''}${entry.errors?.length ? `\n  ${entry.errors.join('\n  ')}` : ''}${entry.warnings?.length ? `\n  ${entry.warnings.join('\n  ')}` : ''}`), `Détail : .piecemaker/catala/${program.name}/resultats/`].join('\n');
 }
@@ -833,12 +946,13 @@ async function section(context, program, flags) {
   return `Section ajoutée : .piecemaker/catala/${program.name}/${parts.join('/')}:${line} (${titre} | ${id}).${quote === extrait ? '' : ' Extrait aligné sur le texte officiel.'} Écrivez ensuite son bloc \`\`\`catala sous le texte.`;
 }
 
-export async function runCatala({ commande, cwd, programme, flags = {}, args = [], deps = {} }) {
+export async function runCatala({ commande, cwd, programme, language, flags = {}, args = [], deps = {} }) {
   const env = deps.env || process.env;
   const homeDir = deps.homeDir || os.homedir();
   const found = deps.findPack ? deps.findPack() : findCatalaPack({ env, homeDir });
   const context = {
     ...found,
+    language,
     env,
     homeDir,
     platform: deps.platform || process.platform,
@@ -859,7 +973,7 @@ export async function runCatala({ commande, cwd, programme, flags = {}, args = [
       return `${name} : ${report ? `${report.passed ? 'vérifié' : 'à corriger'} le ${report.finished_utc}` : 'jamais vérifié'}`;
     }).join('\n');
   }
-  if (commande === 'verifier') { const program = selectProgram(cwd, programme); return verifier(context, { ...program, root: cwd }, flags); }
+  if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
   if (commande === 'section') return section(context, selectProgram(cwd, programme), flags);
   const pack = requirePack(context);
   if (commande === 'exec') {

@@ -160,6 +160,11 @@ const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'verify_program':
+      return {
+        program: z.string().regex(/\S/, 'Set program to a valid name or omit it').optional().describe('Omit program to check the only program. If there are several programs, specify one name from list_programs.'),
+        date: featureFields.date.optional().describe('Use today or YYYY-MM-DD. Omit date to use date_vigueur from tache.json.'),
+      };
     case 'write_board': {
       const pathError = 'Set path to a board path, for example projects/cabinet/notes or projects/cabinet/matters/<id>. Do not use a file path';
       return {

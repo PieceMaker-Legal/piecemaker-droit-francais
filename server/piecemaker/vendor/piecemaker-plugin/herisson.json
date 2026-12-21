@@ -101,7 +101,7 @@
       "skill": "catala",
       "verifier": ["catala", "verifier", "--programme", "{nom}"],
       "format": "catala",
-      "erreur": ": à corriger\\.",
+      "erreur": ": (?:à corriger|failed)\\.",
       "delai": 60
     },
     {
@@ -585,7 +585,11 @@
             "catala",
             "verifier"
           ],
-          "role": "Format, type-check, test, prove and check the citations of a program."
+          "parametres": {
+            "program": "--programme",
+            "date": "--au"
+          },
+          "role": "Check the documentation and types of a Catala program. The tool formats the source files and runs Clerk tests, Python tests and proofs. It checks article validity with catleg, verifies citations and explains test scenarios. It writes reports to .piecemaker/catala/<program>/resultats/. Fix the errors and run verify_program again."
         },
         {
           "nom": "list_programs",

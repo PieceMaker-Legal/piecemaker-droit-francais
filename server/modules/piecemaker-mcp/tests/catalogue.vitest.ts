@@ -520,3 +520,29 @@ it('requests a JSON object for missing or invalid write_board data', async () =>
     await session.close();
   }
 });
+
+it('describes the Catala checks, reports and next step', () => {
+  const result = describeOperations('dossier', { operations: ['features.catala.verify_program'] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: expect.stringMatching(/documentation.*types.*formats.*Clerk.*Python.*proofs.*catleg.*citations.*explains.*writes reports to \.piecemaker\/catala\/<program>\/resultats\/.*Fix.*run verify_program again/),
+  });
+});
+
+it('limits Catala verification to program and date', async () => {
+  const id = 'features.catala.verify_program';
+  const result = describeOperations('dossier', { operations: [id] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala verification');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['program', 'date']);
+  expect(operation.inputSchema.required ?? []).toEqual([]);
+  expect(operation.inputSchema.properties?.program).toMatchObject({ description: expect.stringMatching(/Omit program.*only program.*several programs.*list_programs/) });
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', id, { file: 'unknown.catala_fr' })).toMatchObject({ refused: true, message: expect.stringContaining('file') });
+    for (const program of ['', '  ']) {
+      expect(await session.call('act', id, { program })).toMatchObject({ refused: true, message: expect.stringContaining('Set program to a valid name or omit it.') });
+    }
+  } finally {
+    await session.close();
+  }
+});

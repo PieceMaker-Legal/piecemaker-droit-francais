@@ -805,6 +805,17 @@ test('documentation rejects an inclusion outside the program and keeps a local o
   assert.deepEqual(documentationErrors('> Inclusion: sous/x.catala_fr\n'), []);
 });
 
+test('documentation explains how to cite a document only for invalid titles that look like paths', () => {
+  const errors = (title, language) => catalaDocumentation(['```catala', `## ${title}`, '```'].join('\n'), { language }).errors;
+  for (const title of ['okf:/_premises/prime.md', 'pieces/prime', 'prime.md']) {
+    assert.deepEqual(errors(title, 'en'), [{ line: 2, message: `Heading "${title}" is read as a title. To cite a document, write ## [Document](path) « exact quote ». For a title, use 2 to 7 words.` }]);
+    assert.deepEqual(errors(title), [{ line: 2, message: `La ligne « ${title} » est interprétée comme un titre. Pour citer une pièce, écrivez ## [Document](chemin) « extrait exact ». Pour un titre, utilisez 2 à 7 mots.` }]);
+  }
+  assert.deepEqual(errors('[Document](pieces/prime.md) « Prime fictive »', 'en'), []);
+  assert.deepEqual(errors('Montant brut/net', 'en'), []);
+  assert.match(errors('Prime', 'en')[0].message, /^Invalid title "Prime"/);
+});
+
 test('documentation requires the article number and text in a label', () => {
   const labelled = (label) => `${ANCHORED()}\`\`\`catala\nchamp d'application Prime:\n  étiquette ${label}\n  définition montant égal à 1 €\n\`\`\`\n`;
   assert.match(documentationErrors(labelled('article_2')).join('\n'), /étiquette « article_2 »/);
@@ -969,4 +980,130 @@ test('a contract anchors its rules to clauses and needs no premise for its hypot
   assert.deepEqual(catalaDocumentation(scenarios, { test: true, contract: true }).errors, []);
   const unanchored = module.replace(/^## Article 5 — .*$/m, '## Pénalités');
   assert.match(catalaDocumentation(unanchored, { contract: true }).errors.map((error) => error.message).join('\n'), /règle sans clause ni texte/);
+});
+
+function verifyFixture(t) {
+  const { home, dossier, cleanup } = scratch();
+  t.after(cleanup);
+  const directory = program(dossier, 'prime');
+  const { runner } = fakeRun({ proofOutput: 'This verification condition was generated\nNo errors found during the proof mode run.\n' });
+  const deps = { homeDir: home, env: { PIECEMAKER_HOME: home }, run: runner, python: '/python', credentials: {}, citations: async () => ({ passed: true, status: 'passed', results: [] }) };
+  const verify = (...args) => run(['catala', 'verifier', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { dossier, directory, deps, verify };
+}
+
+test('verify_program rejects empty, blank and invalid names before verification', async (t) => {
+  const { verify, directory } = verifyFixture(t);
+  for (const name of ['', '  ', '../x']) await assert.rejects(verify('--programme', name), /Set program/);
+  assert.equal(fs.existsSync(path.join(directory, 'resultats')), false);
+});
+
+test('verify_program lists available names for unknown or ambiguous programs', async (t) => {
+  const { verify, dossier } = verifyFixture(t);
+  program(dossier, 'bonus');
+  for (const name of ['nope', '../x']) {
+    await assert.rejects(verify('--programme', name), { message: `Unknown program "${name}". Set program to one of these names: bonus, prime.` });
+  }
+  await assert.rejects(verify(), /Several programs.*bonus, prime/);
+});
+
+test('verify_program names the date parameter and accepted formats', async (t) => {
+  const { verify } = verifyFixture(t);
+  for (const date of ['not-a-date', '2025-02-29']) await assert.rejects(verify('--au', date), { message: 'Set date to today or a valid date in YYYY-MM-DD format.' });
+});
+
+test('verify_program uses English for pm and preserves French for the panel and workflow verdicts', async (t) => {
+  const { verify, dossier, deps } = verifyFixture(t);
+  const registry = JSON.parse(fs.readFileSync(new URL('../../../piecemaker-plugin/herisson.json', import.meta.url), 'utf8'));
+  const failure = new RegExp(registry.features.find((entry) => entry.nom === 'catala').erreur);
+  const passed = await verify('--au', 'today');
+  assert.match(passed, /^Program prime: passed\./);
+  assert.doesNotMatch(passed, failure);
+  deps.findPack = () => ({ pack: null });
+  const failed = await verify();
+  assert.match(failed, failure);
+  assert.match(failed, /type check: missing.*install the Catala pack/);
+  assert.match(failed, /proof: blocked.*Fix the type check/);
+  assert.match(failed, /explanation: blocked/);
+  const panel = await runCatala({ commande: 'verifier', cwd: dossier, deps });
+  assert.match(panel, /Programme prime : à corriger\./);
+  assert.match(panel, /preuve : bloqué — Compilation non validée/);
+});
+
+test('verify_program gives the location, ID and reason for each failed citation and one fix', async (t) => {
+  const { verify, directory, deps } = verifyFixture(t);
+  const origin = path.join(directory, 'prime.catala_fr');
+  fs.appendFileSync(origin, '## Article 1 | LEGIARTI000000000001\n« Exemple »\n## Article 2 | LEGIARTI000000000002\n');
+  deps.citations = async () => ({ passed: false, status: 'failed', results: [
+    { origin, verified: false, id: 'LEGIARTI000000000001', message: 'Citation non retrouvée dans la source.' },
+    { origin, verified: false, target: 'https://example.invalid/LEGIARTI000000000002', message: 'Texte officiel indisponible.' },
+    { origin, verified: true, id: 'LEGIARTI000000000003' },
+  ] });
+  const text = await verify();
+  assert.match(text, /1\/3 citations verified/);
+  assert.match(text, /prime\.catala_fr:7 — LEGIARTI000000000001: The source does not contain the quote/);
+  assert.match(text, /prime\.catala_fr:9 — LEGIARTI000000000002: The official text is unavailable/);
+  assert.doesNotMatch(text, /LEGIARTI000000000003/);
+  assert.equal(text.match(/Check each source ID/g)?.length, 1);
+});
+
+test('verify_program explains how to configure PISTE and leaves the saved panel message in French', async (t) => {
+  const { verify, deps, directory } = verifyFixture(t);
+  deps.credentials = null;
+  assert.match(await verify(), /catleg: missing.*PISTE credentials are missing. Configure Légifrance in PieceMaker settings/);
+  const report = JSON.parse(fs.readFileSync(path.join(directory, 'resultats', 'verification.json'), 'utf8'));
+  assert.equal(report.checks.find((entry) => entry.name === 'catleg').message, 'Identifiants PISTE absents.');
+});
+
+test('verify_program explains both ways to supply a missing date', async (t) => {
+  const { directory, verify } = verifyFixture(t);
+  fs.writeFileSync(path.join(directory, 'tache.json'), JSON.stringify({ ...TASK, date_vigueur: undefined }));
+  await assert.rejects(verify(), { message: 'Add date_vigueur to tache.json or set date to today or YYYY-MM-DD.' });
+  assert.match(await verify('--au', 'today'), /tache.json:1: Add date_vigueur to tache.json/);
+});
+
+test('verify_program preserves each documentation error and fix in the requested language', async (t) => {
+  const { directory, verify } = verifyFixture(t);
+  fs.writeFileSync(path.join(directory, 'prime.catala_fr'), [
+    '## Article 1 | LEGIARTI000000000001',
+    '```catala',
+    "champ d'application Prime:",
+    '  ## Montant demandé ?',
+    '  étiquette article_2',
+    '  définition montant égal à 1 €',
+    '```',
+  ].join('\n'));
+  fs.writeFileSync(path.join(directory, 'tache.json'), JSON.stringify({ ...TASK, raisonnements: [{ champ: 'PrimeAnnuelle' }] }));
+  const text = await verify();
+  assert.match(text, /prime\.catala_fr:1: "LEGIARTI000000000001" has no source section. Add ## Article N/);
+  assert.match(text, /prime\.catala_fr:4: Invalid title "Montant demandé \?". Use 2 to 7 words/);
+  assert.match(text, /prime\.catala_fr:5: Label "article_2" lacks the source name. Add it/);
+  assert.match(text, /prime\.catala_fr:6: This rule has no legal source. Add/);
+  assert.match(text, /tache\.json:1: Unknown scope "PrimeAnnuelle". Set champ/);
+  assert.match(text, /tache\.json:1: Scope "PrimeAnnuelle" has no objective. Set objectif/);
+  const report = JSON.parse(fs.readFileSync(path.join(directory, 'resultats', 'verification.json'), 'utf8'));
+  const errors = report.checks.find((entry) => entry.name === 'documentation').errors.join('\n');
+  assert.match(errors, /prime\.catala_fr:4: titre « Montant demandé \? »/);
+  assert.match(errors, /tache\.json:1: raisonnement « PrimeAnnuelle » sans objectif/);
+});
+
+test('verify_program gives one fix for repeated Légifrance errors and keeps the original panel messages', async (t) => {
+  const { verify, directory, deps } = verifyFixture(t);
+  const origin = path.join(directory, 'prime.catala_fr');
+  const ids = ['LEGIARTI000000000001', 'LEGIARTI000000000002'];
+  fs.appendFileSync(origin, ids.map((id, i) => `## Article ${i + 1} | ${id}\n« Exemple »\n`).join(''));
+  for (const [cause, reason, fix] of [
+    ['Identifiants Légifrance manquants', 'Légifrance credentials are missing.', 'Configure Légifrance in PieceMaker settings.'],
+    ['Erreur lors de la requête API', 'Légifrance returned an error.', 'See resultats/citations.json.'],
+  ]) {
+    const results = ids.map((id) => ({ origin, target: `https://example.invalid/${id}`, verified: false, message: `Erreur de l’outil pour ${id} : ${cause}.` }));
+    deps.citations = async () => ({ passed: false, status: 'failed', results });
+    const text = await verify();
+    for (const id of ids) assert.ok(text.includes(`${id}: ${reason}`));
+    assert.equal(text.split(fix).length, 2);
+    assert.ok(text.includes(`${reason}\n  ${fix}`));
+    assert.doesNotMatch(text, /Check each source ID|Cannot verify this source|Erreur de l’outil/);
+    const report = JSON.parse(fs.readFileSync(path.join(directory, 'resultats', 'citations.json'), 'utf8'));
+    assert.deepEqual(report.results, results);
+  }
 });

@@ -133,10 +133,9 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   okf ontologie proposer --json '{"arborescence":[{"nom":"Example"}]}' [--motif "reason"]
       Store a proposal for the lawyer. The current tree clears any pending proposal.
 
-  catala verifier [--au today|AAAA-MM-JJ] [--programme NOM]
-      programme Catala : .piecemaker/catala/NOM/ (clerk.toml, *.catala_fr) ;
-      mise au format, typage, tests Clerk/Python, preuves, Catleg, citations, explication → resultats/verification.json ;
-      --programme est requis quand le dossier en compte plusieurs
+  catala verifier [--au today|YYYY-MM-DD] [--programme NAME]
+      Check documentation, types, formatting, Clerk and Python tests, proofs, article validity, citations and explanations.
+      Specify --programme if the case has several programs. See .piecemaker/catala/<program>/resultats/.
   catala lister | env
   catala formater [--programme NOM]
   catala preuve --scope CHAMP [--fichier F] [--programme NOM]
@@ -1177,18 +1176,22 @@ function memoire(positional, flags, resolved) {
 async function catala(api, positional, flags, resolved) {
   const [, commande, ...args] = positional;
   if (!CATALA_COMMANDS.includes(commande)) usage(`catala attend ${CATALA_COMMANDS.join(', ')}.`);
+  const verify = commande === 'verifier';
+  if (verify && (flags.programme === true || flags.programme?.trim() === '')) fail('Set program to a valid name or omit it.');
   if (flags.programme === true) usage('Indiquez une valeur pour --programme.');
   const input = { commande, cwd: path.resolve(resolved), flags, args, ...(flags.programme ? { programme: String(flags.programme) } : {}) };
-  if (commande === 'verifier' && api.catalaCitations) input.deps = { citations: api.catalaCitations };
+  if (verify) input.language = 'en';
+  if (verify && api.catalaCitations) input.deps = { citations: api.catalaCitations };
   const updatePanel = ['verifier', 'preuve', 'catleg', 'expliquer'].includes(commande) && api.catalaUpdated;
   try {
     const result = await (api.catalaFn || runCatala)(input);
     if (updatePanel) {
-      try { await api.catalaUpdated({ cwd: input.cwd }); } catch { return `${result}\nVolet non actualisé : rouvrez le volet Catala.`; }
+      try { await api.catalaUpdated({ cwd: input.cwd }); } catch { return `${result}\n${verify ? 'Reopen the Catala panel to refresh it.' : 'Volet non actualisé : rouvrez le volet Catala.'}`; }
     }
     return result;
   } catch (error) {
     if (updatePanel) { try { await api.catalaUpdated({ cwd: input.cwd }); } catch {} }
+    if (verify && error instanceof TypeError) throw Object.assign(error, { exitCode: 2 });
     if (error instanceof TypeError) usage(error.message);
     fail(error.message);
   }

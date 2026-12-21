@@ -2,7 +2,7 @@ const decode = (value) => value.replace(/\\\r?\n[ \t]*/g, '').replace(/\\([\s\S]
 
 const ANCHOR = /\|\s*(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)\d+/;
 const CITED = /\b(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)\d{12}\b/g;
-const MALFORMED = /\b(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)(?!\d{12}\b)/;
+const MALFORMED = /\b(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)(?!\d{12}\b)[\w-]*/;
 const WHOLE_TEXT = /\b(?:LEGITEXT|JORFTEXT)\d+/;
 const ARTICLE_LABEL = /\d[\p{L}\p{N}]*_\p{L}[\p{L}_]*$/u;
 const ESTABLISHED = /^\S+\s+\S+\s+(?:rempli\b|(?:égal à|equals)\s+(?:-?\d|\||vrai\b|faux\b|true\b|false\b))/u;
@@ -20,9 +20,10 @@ export function clauseHeading(title, next, contract = false) {
   return CONTRACT_WORDS.test(text) || contract && CLAUSE_TITLE.test(text);
 }
 
-export function catalaDocumentation(content, { test = false, contract = false } = {}) {
+export function catalaDocumentation(content, { test = false, contract = false, language = 'fr' } = {}) {
   const entries = [];
   const errors = [];
+  const issue = (line, fr, en) => errors.push({ line, message: language === 'en' ? en : fr });
   const tests = new Set([...content.matchAll(DECLARED_TEST)].map((match) => match[1]));
   const lines = content.split(/\r?\n/);
   let headings = [];
@@ -56,7 +57,9 @@ export function catalaDocumentation(content, { test = false, contract = false } 
         if (token[1] !== undefined) {
           pending.push(decode(token[1]));
           const field = decode(token[1]).match(/^\s*(titre|source|quote)\s*:/im)?.[1];
-          if (field) errors.push({ line: lineAt(token.index), message: `#[doc] contient « ${field}: » : le titre va dans ## texte court, la source juridique dans le titre de section.` });
+          if (field) issue(lineAt(token.index),
+            `#[doc] contient « ${field}: » : le titre va dans ## texte court, la source juridique dans le titre de section.`,
+            `#[doc] contains "${field}:". Put the title after ## and the legal source in the section heading.`);
         } else if (PIECE.test(token[2].trim())) {
           const [, label, target, quote] = PIECE.exec(token[2].trim());
           pending.push(`[${label}](${target})\n« ${quote} »`);
@@ -64,13 +67,22 @@ export function catalaDocumentation(content, { test = false, contract = false } 
         } else {
           meta.title = token[2].trim();
           const words = meta.title.split(/\s+/).filter(Boolean);
-          if (words.length < 2 || words.length > 7 || /[_?]/.test(meta.title)) errors.push({ line: lineAt(token.index), message: `titre « ${meta.title} » : écrivez 2 à 7 mots, sans identifiant de variable ni « ? ».` });
+          if (words.length < 2 || words.length > 7 || /[_?]/.test(meta.title)) {
+            if (meta.title.includes('/') || /\.md$/i.test(meta.title)) issue(lineAt(token.index),
+              `La ligne « ${meta.title} » est interprétée comme un titre. Pour citer une pièce, écrivez ## [Document](chemin) « extrait exact ». Pour un titre, utilisez 2 à 7 mots.`,
+              `Heading "${meta.title}" is read as a title. To cite a document, write ## [Document](path) « exact quote ». For a title, use 2 to 7 words.`);
+            else issue(lineAt(token.index),
+              `titre « ${meta.title} » : écrivez 2 à 7 mots, sans identifiant de variable ni « ? ».`,
+              `Invalid title "${meta.title}". Use 2 to 7 words. Remove variable names, underscores and question marks.`);
+          }
         }
         continue;
       }
       if (/^(?:étiquette|label|exception)$/.test(token[0])) {
         const label = text.slice(token.index + token[0].length).match(/^\s+([\p{L}\p{N}_]+)/u)?.[1] ?? '';
-        if (/article/i.test(label) && /\d/.test(label) && !ARTICLE_LABEL.test(label)) errors.push({ line: lineAt(token.index), message: `étiquette « ${label} » : ajoutez le texte après le numéro (ex. article_2_code_civil).` });
+        if (/article/i.test(label) && /\d/.test(label) && !ARTICLE_LABEL.test(label)) issue(lineAt(token.index),
+          `étiquette « ${label} » : ajoutez le texte après le numéro (ex. article_2_code_civil).`,
+          `Label "${label}" lacks the source name. Add it after the article number, as in article_2_code_civil.`);
         continue;
       }
       if (/^[#"]/.test(token[0])) continue;
@@ -83,12 +95,16 @@ export function catalaDocumentation(content, { test = false, contract = false } 
       const entry = { startLine: pendingLine || line, endLine: startLine + block.length, doc, hasDoc: pending.length > 0, title };
       entries.push(entry);
       previous = entry;
-      if (/^(?:entrée|input)$/.test(token[0]) && !meta.title) errors.push({ line, message: 'titre manquant pour cette entrée. Écrivez ## texte court au-dessus.' });
+      if (/^(?:entrée|input)$/.test(token[0]) && !meta.title) issue(line,
+        'titre manquant pour cette entrée. Écrivez ## texte court au-dessus.',
+        'This input has no title. Add ## followed by a short title above the input.');
       if (/^(?:définition|definition|règle|rule)$/.test(token[0]) && !contract && tests.has(scope)) {
         if (meta.piece) cited.add(scope);
         else if (ESTABLISHED.test(text.slice(token.index).split('\n')[0])) uncited.push({ scope, line });
       }
-      if (/^(?:définition|definition|règle|rule)$/.test(token[0]) && !test && !tests.has(scope) && !anchored) errors.push({ line, message: contract ? "règle sans clause ni texte : placez-la sous le titre de sa clause (## Article N — Intitulé), suivi du texte exact de la clause entre « », ou sous un titre ## Article N | LEGIARTI… suivi de l'extrait." : "règle sans source juridique : placez-la sous un titre ## Article N | LEGIARTI… (JORFARTI) ou ## Décision | JURITEXT… (CETATEXT, CONSTEXT), suivi de l'extrait exact entre « »." });
+      if (/^(?:définition|definition|règle|rule)$/.test(token[0]) && !test && !tests.has(scope) && !anchored) issue(line,
+        contract ? "règle sans clause ni texte : placez-la sous le titre de sa clause (## Article N — Intitulé), suivi du texte exact de la clause entre « », ou sous un titre ## Article N | LEGIARTI… suivi de l'extrait." : "règle sans source juridique : placez-la sous un titre ## Article N | LEGIARTI… (JORFARTI) ou ## Décision | JURITEXT… (CETATEXT, CONSTEXT), suivi de l'extrait exact entre « ».",
+        contract ? 'This rule has no clause or legal source. Put it below ## Article N — Intitulé or ## Article N | LEGIARTI… and the exact quote in « ».' : 'This rule has no legal source. Add ## Article N | LEGIARTI… or ## Décision | JURITEXT… above the rule. Put the exact quote in « » below the heading.');
       pending = [];
       meta = {};
       pendingLine = 0;
@@ -102,32 +118,49 @@ export function catalaDocumentation(content, { test = false, contract = false } 
     for (const id of line.match(CITED) ?? []) anchoredIds.add(id);
   });
   lines.forEach((line, index) => {
-    if (MALFORMED.test(line)) errors.push({ line: index + 1, message: 'identifiant Légifrance mal formé : le préfixe est suivi de 12 chiffres, sans espace.' });
-    if (/^#{1,6}\s/.test(line) && WHOLE_TEXT.test(line)) errors.push({ line: index + 1, message: "citez l'article (LEGIARTI ou JORFARTI), pas le texte entier (LEGITEXT ou JORFTEXT)." });
+    const malformed = line.match(MALFORMED);
+    if (malformed) issue(index + 1,
+      'identifiant Légifrance mal formé : le préfixe est suivi de 12 chiffres, sans espace.',
+      `Invalid Légifrance ID "${malformed[0]}". Put 12 digits directly after the prefix.`);
+    if (/^#{1,6}\s/.test(line) && WHOLE_TEXT.test(line)) issue(index + 1,
+      "citez l'article (LEGIARTI ou JORFARTI), pas le texte entier (LEGITEXT ou JORFTEXT).",
+      `"${line.match(WHOLE_TEXT)[0]}" identifies a complete text. Cite the article with a LEGIARTI or JORFARTI ID.`);
     const inclusion = line.match(/^>\s*(?:Inclusion|Include)\s*:\s*(\S+)/)?.[1];
-    if (inclusion && !/^(?:LEGIARTI|JORFARTI)\d+$/.test(inclusion) && (inclusion.startsWith('/') || inclusion.split(/[\\/]/).includes('..'))) errors.push({ line: index + 1, message: `inclusion « ${inclusion} » hors du dossier du programme : placez le fichier dans le programme.` });
+    if (inclusion && !/^(?:LEGIARTI|JORFARTI)\d+$/.test(inclusion) && (inclusion.startsWith('/') || inclusion.split(/[\\/]/).includes('..'))) issue(index + 1,
+      `inclusion « ${inclusion} » hors du dossier du programme : placez le fichier dans le programme.`,
+      `The included file "${inclusion}" is outside the program folder. Move it into the folder and use a relative path.`);
     const heading = !fence && line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
       const next = lines.slice(index + 1).find((following) => following.trim()) ?? '';
       headings = [...headings.filter((entry) => entry.level < heading[1].length), { level: heading[1].length, anchored: ANCHOR.test(heading[2]) && next.trim().startsWith('«') || clauseHeading(heading[2], next, contract) }];
       own = heading[2].match(CITED) ?? [];
-      if (own.length > 1) errors.push({ line: index + 1, message: 'une section = une source : ce titre cite plusieurs identifiants. Écrivez une section ## Article N | LEGIARTI… par source, avec son extrait et sa règle.' });
+      if (own.length > 1) issue(index + 1,
+        'une section = une source : ce titre cite plusieurs identifiants. Écrivez une section ## Article N | LEGIARTI… par source, avec son extrait et sa règle.',
+        `This heading cites several IDs: ${own.join(', ')}. Create a separate section for each source with its quote and rule.`);
     }
     for (const id of line.match(CITED) ?? []) {
-      if (!anchoredIds.has(id)) errors.push({ line: index + 1, message: `${id} cité sans section propre : écrivez ## Article N | ${id} suivi de l'extrait entre « ».` });
-      else if (!own.includes(id) && !inclusion) errors.push({ line: index + 1, message: `${id} cité hors de sa section : une règle = une source. Ne citez ${id} que dans son titre ## Article N | ${id}, jamais dans le texte d'une autre section.` });
+      if (!anchoredIds.has(id)) issue(index + 1,
+        `${id} cité sans section propre : écrivez ## Article N | ${id} suivi de l'extrait entre « ».`,
+        `"${id}" has no source section. Add ## Article N | ${id} followed by the exact quote in « ».`);
+      else if (!own.includes(id) && !inclusion) issue(index + 1,
+        `${id} cité hors de sa section : une règle = une source. Ne citez ${id} que dans son titre ## Article N | ${id}, jamais dans le texte d'une autre section.`,
+        `"${id}" occurs outside its section. Cite it only in its own heading, ## Article N | ${id}.`);
     }
     const marker = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
     if (marker && fence && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
       if (code) inspect();
       fence = ''; code = false;
     } else if (marker && !fence) {
-      if (/catala/i.test(marker[2]) && !/^catala(?:-metadata)?\s*$/.test(marker[2])) errors.push({ line: index + 1, message: 'bloc ignoré par Catala : ouvrez-le exactement par ```catala ou ```catala-metadata, sans espace ni majuscule.' });
+      if (/catala/i.test(marker[2]) && !/^catala(?:-metadata)?\s*$/.test(marker[2])) issue(index + 1,
+        'bloc ignoré par Catala : ouvrez-le exactement par ```catala ou ```catala-metadata, sans espace ni majuscule.',
+        'Catala ignores this block. Start it with exactly ```catala or ```catala-metadata.');
       fence = marker[1]; code = /^catala(?:-metadata)?\s*$/.test(marker[2].trim()); startLine = index + 1;
     } else if (fence && code) block.push(line);
   });
   if (code) inspect();
-  for (const { scope: name, line } of uncited) if (cited.has(name)) errors.push({ line, message: 'fait sans pièce : écrivez juste au-dessus une ligne ## [Pièce](chemin de la pièce) « extrait exact » par pièce qui l’établit. Un fait que les pièces n’établissent pas s’écrit règle cas.fait non rempli.' });
+  for (const { scope: name, line } of uncited) if (cited.has(name)) issue(line,
+    'fait sans pièce : écrivez juste au-dessus une ligne ## [Pièce](chemin de la pièce) « extrait exact » par pièce qui l’établit. Un fait que les pièces n’établissent pas s’écrit règle cas.fait non rempli.',
+    'This fact has no supporting document. Add ## [Pièce](path) « exact quote » above it for each document. For an unsupported fact, use règle cas.fait non rempli.');
   return { entries, errors };
 }
 
