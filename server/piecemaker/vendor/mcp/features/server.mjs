@@ -8,7 +8,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { featureNamed, listFeatures, readFeature, readReference } from './catalogue.mjs';
 import { openComments, openStore } from './store.mjs';
 import { CATALOGUE, commandOf, pmArgv } from '../../piecemaker-plugin/scripts/lib/herisson.mjs';
-import { featureToolContracts, INTENTS } from './contracts.mjs';
+import { featureToolContracts, INTENTS, intentByFeature } from './contracts.mjs';
 
 export { INTENTS };
 
@@ -109,9 +109,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       if (action === 'quickstart') {
         const feature = INTENTS[required(intent, 'intent', action)];
         if (intent === 'other') {
-          const intents = new Map(Object.entries(INTENTS).map(([key, value]) => [value, key]));
           return text([
-            ...listFeatures().map(({ name, description }) => `${name} (intent: ${intents.get(name)}) — ${description}`),
+            ...listFeatures().map(({ name, description }) => `${name} (intent: ${intentByFeature.get(name)}) — ${description}`),
             'Call quickstart with the matching intent.',
           ].join('\n'));
         }

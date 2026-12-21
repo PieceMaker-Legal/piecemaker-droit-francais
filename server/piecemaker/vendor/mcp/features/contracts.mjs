@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const INTENTS = { case: 'case', index: 'index', review: 'tabular_review', stamp: 'exhibits', deadlines: 'deadlines', catala: 'catala', draft: 'projects', other: null };
+export const intentByFeature = new Map(Object.entries(INTENTS).map(([intent, name]) => [name, intent]));
 
 const SEGMENT_PATTERN = '[A-Za-z0-9_\\-.~:@+]{1,200}';
 const collectionSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}(/${SEGMENT_PATTERN}){0,14}$`));
@@ -29,7 +30,7 @@ export const featureToolContracts = {
         description: "Start new work in the case. Set intent to the value that matches the lawyer's request. Returns the feature, its tools, the pages to read first, the case state and the first calls.",
         inputSchema: { intent },
       },
-      list: { description: 'List all features of the case.', inputSchema: {} },
+      list: { description: 'List all features of the case. Takes no parameters. Call features.Feature.quickstart with an intent to start work.', inputSchema: {} },
       read: { description: 'Read a feature or a skill reference. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".', inputSchema: { name, path } },
       open: { description: 'Show the lawyer a tab or a file in the case.', inputSchema: { name, file } },
     },

@@ -30,6 +30,54 @@ test('the server exposes four tools', async () => {
   assert.doesNotMatch(JSON.stringify(tools), /"items":\[/);
 });
 
+test('Feature list gives the quickstart call for each feature', async () => {
+  const { INTENTS } = await import('./contracts.mjs');
+  const { call } = await connect();
+  for (const { name, next } of JSON.parse((await call('Feature', { action: 'list' })).text)) {
+    const [, args] = next.match(/^features\.Feature\.quickstart (.+)$/);
+    assert.equal(INTENTS[JSON.parse(args).intent], name);
+  }
+});
+
+test('Feature list omits tab and skills', async () => {
+  const { call } = await connect();
+  for (const feature of JSON.parse((await call('Feature', { action: 'list' })).text)) {
+    assert.ok(!('tab' in feature) && !('skills' in feature));
+  }
+});
+
+test('Feature list does not require specific file tools', async () => {
+  const { call } = await connect();
+  const features = JSON.parse((await call('Feature', { action: 'list' })).text);
+  assert.match(features.find(({ name }) => name === 'index').description, /your file tools/);
+  for (const { description } of features) assert.doesNotMatch(description, /\b(Write|Edit)\b/);
+});
+
+for (const [name, expected] of [
+  ['case', /filing documents in the folder tree.*document index \(build_index, read_index\)/],
+  ['index', /OKF \(Open Knowledge Format\).*For the document index, use the case feature\..*LOF \(Legal Ontologies Foundry\) pattern.*David R\. Koepsell, CC BY 4\.0\.$/],
+  ['deadlines', /Suivi des dossiers board.*Each goal’s memory records decisions and next steps\.$/],
+  ['catala', /facts of the case in each scenario.*A proof checks for conflicts between rules and missing cases/],
+]) {
+  test('Feature list explains ' + name, async () => {
+    const { call } = await connect();
+    const features = JSON.parse((await call('Feature', { action: 'list' })).text);
+    assert.match(features.find((feature) => feature.name === name).description, expected);
+  });
+}
+
+test('Feature list gives the exact call to read the Word instructions', async () => {
+  const { call } = await connect();
+  const features = JSON.parse((await call('Feature', { action: 'list' })).text);
+  const { description } = features.find(({ name }) => name === 'projects');
+  assert.ok(description.startsWith('Draft and edit Word documents for the case. First call features.Feature.read {"name":"projects","path":"docx-cli/SKILL.md"}'));
+});
+
+test('Feature list describes its empty input and the next call', async () => {
+  const { featureToolContracts } = await import('./contracts.mjs');
+  assert.match(featureToolContracts.Feature.actions.list.description, /Takes no parameters\. Call features\.Feature\.quickstart with an intent/);
+});
+
 test('Feature list, read and open', async () => {
   const { call, calls, root } = await connect();
   const list = JSON.parse((await call('Feature', { action: 'list' })).text);

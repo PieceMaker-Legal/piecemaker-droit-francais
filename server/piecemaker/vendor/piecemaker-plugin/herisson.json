@@ -121,7 +121,7 @@
       "demarrage": ["features.case.check_case {}"],
       "titre": "Dossier",
       "volet": "dossier",
-      "description": "Case state, document conversion, folder tree, filing and the case database: start here with check_case.",
+      "description": "Case state, document conversion, filing documents in the folder tree, document index (build_index, read_index) and case database. Start with features.case.check_case {}.",
       "skills": [
         {
           "chemin": "vendor/skills/Skill-PieceMaker",
@@ -276,7 +276,7 @@
       "nom": "index",
       "titre": "Index",
       "volet": "index",
-      "description": "OKF bundle of the case (Context-OKF, OKF 0.3 on the Legal Ontologies Foundry, David Koepsell, CC BY 4.0): Markdown concepts written with Write and Edit, each fact qualified by a LOF pattern and quoted from a piece.",
+      "description": "OKF (Open Knowledge Format) bundle for concepts and ontology. For the document index, use the case feature. Use your file tools to write concepts in Markdown. For each fact, specify the LOF (Legal Ontologies Foundry) pattern and quote the source document. LOF by David R. Koepsell, CC BY 4.0.",
       "skills": [
         {
           "chemin": "vendor/skills/okf"
@@ -492,7 +492,7 @@
       "nom": "deadlines",
       "titre": "Suivi des dossiers",
       "volet": "suivi_dossiers",
-      "description": "Procedural events and deadlines of each act, project memories and the Matter board.",
+      "description": "Procedural events and deadlines for each act and the Suivi des dossiers board. Each goal’s memory records decisions and next steps.",
       "skills": [
         {
           "chemin": "vendor/skills/Skill-PieceMaker",
@@ -560,7 +560,7 @@
       "nom": "catala",
       "titre": "Catala",
       "volet": "catala",
-      "description": "A legal rule as a Catala program, run and proved on the case premises.",
+      "description": "The Catala program applies a legal rule to the facts of the case in each scenario. A proof checks for conflicts between rules and missing cases.",
       "skills": [
         {
           "chemin": "vendor/skills/catala"
@@ -731,7 +731,7 @@
       "nom": "projects",
       "titre": "Projets",
       "volet": null,
-      "description": "For Word, read docx-cli first. Use features.case.link_note_source, features.case.link_note_sources and features.case.check_docx_sources for citations.",
+      "description": "Draft and edit Word documents for the case. First call features.Feature.read {\"name\":\"projects\",\"path\":\"docx-cli/SKILL.md\"}. Use features.case.link_note_source, features.case.link_note_sources and features.case.check_docx_sources for citations.",
       "keywords": "word docx docx-cli document fichier rédaction rédiger un acte créer lire modifier éditer ajouter un commentaire commentaires propositions choix révision révisions suivi des modifications répondre affiner annuler modèle style draft edit comment proposal review tracked changes",
       "demarrage": ["features.Feature.read {\"name\":\"projects\",\"path\":\"docx-cli/SKILL.md\"}"],
       "skills": [

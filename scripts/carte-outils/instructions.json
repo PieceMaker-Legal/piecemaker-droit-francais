@@ -2824,6 +2824,36 @@
       "ancre": "Start new work in the case. Set intent"
     },
     {
+      "id": "mcp-features--description-list",
+      "titre": "Description de list",
+      "quand": "Quand le modèle consulte l’action list de Feature.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "List all features of the case. Takes no parameters."
+    },
+    {
+      "id": "mcp-features--description-index",
+      "titre": "Description de l’index",
+      "quand": "Quand le modèle consulte la description de l’index.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/piecemaker-plugin/herisson.json",
+      "guillemet": "\"",
+      "ancre": "OKF (Open Knowledge Format) bundle for concepts and ontology."
+    },
+    {
+      "id": "mcp-features--description-projects",
+      "titre": "Description de projects",
+      "quand": "Quand le modèle consulte la description de projects.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/piecemaker-plugin/herisson.json",
+      "guillemet": "\"",
+      "ancre": "Draft and edit Word documents for the case. First call features.Feature.read"
+    },
+    {
       "id": "mcp-features--parametre-intent-de-feature",
       "titre": "Paramètre intent de Feature",
       "quand": "Quand le modèle remplit le paramètre intent de l'action quickstart (schéma de l'outil Feature).",

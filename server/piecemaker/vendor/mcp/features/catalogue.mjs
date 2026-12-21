@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { intentByFeature } from './contracts.mjs';
 
 const PIECEMAKER_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const REGISTRY = path.join(PIECEMAKER_ROOT, 'vendor', 'piecemaker-plugin', 'herisson.json');
@@ -21,7 +22,10 @@ export function featureNamed(name) {
 }
 
 export function listFeatures() {
-  return CATALOGUE.map((feature) => ({ name: feature.nom, title: feature.titre, description: feature.description, tab: feature.volet, skills: feature.skills.map(skillName) }));
+  return CATALOGUE.map(({ nom: name, titre: title, description }) => ({
+    name, title, description,
+    next: `features.Feature.quickstart ${JSON.stringify({ intent: intentByFeature.get(name) })}`,
+  }));
 }
 
 export function readFeature(name) {
