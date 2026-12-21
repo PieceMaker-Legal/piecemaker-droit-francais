@@ -973,6 +973,34 @@ it.each([
   }
 });
 
+it('describes the case view and its HTML input only', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.save_view'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('save_view');
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toMatch(/Vue personnalisée.*updates automatically.*artifacts.Artifact.read.*piecemaker:\/\/artifact\/vue-personnalisee.*not_found.*version.*artifacts.ArtifactData/);
+  expect(JSON.stringify({ description, inputSchema })).not.toMatch(/publish/i);
+  expect(inputSchema.required).toEqual(['file_path']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['file_path', 'description', 'label', 'edits', 'files', 'capabilities', 'force']);
+});
+
+it.each<[Record<string, unknown>, string]>([
+  [{}, 'file_path: required string.'],
+  [{ file_path: '' }, 'file_path: must not be empty.'],
+  ...['docx', 'txt', 'htm'].map(ext => [{ file_path: `view.${ext}` }, 'file_path: must be an .html page.'] as [Record<string, unknown>, string]),
+  ...['url', 'type_url', 'asset', 'title', 'icon', 'file_paths', 'pin', 'x'].map(key => [
+    { file_path: 'view.html', [key]: true },
+    `Unknown parameter: ${key}. Parameters: file_path, description, label, edits, files, capabilities, force.`,
+  ] as [Record<string, unknown>, string]),
+])('rejects invalid save_view arguments %#', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.Artifact.save_view', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
 it('exposes only the publish contract for artifacts.Artifact.publish', () => {
   const operation = 'artifacts.Artifact.publish';
   const result = describeOperations('dossier', { operations: [operation] });

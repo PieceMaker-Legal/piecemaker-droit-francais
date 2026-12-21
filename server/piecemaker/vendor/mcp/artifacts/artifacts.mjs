@@ -328,11 +328,11 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
         const live = meta.versions.at(-1)?.version ?? 0;
         if (!seen.has(id)) {
           seen.set(id, live);
-          fail('conflict', `${urlOf(id)} was not read or published in this session. Call artifacts.Artifact.read with this url to load version ${live}, then publish again.`);
+          fail('conflict', `${urlOf(id)} was not read or published in this session. Call artifacts.Artifact.read with this url to load version ${live}, then ${customView ? 'call save_view' : 'publish'} again.`);
         }
         if (seen.get(id) !== live && !force) {
           seen.set(id, live);
-          fail('conflict', `${urlOf(id)} changed since you read it: version ${live} is newer. Read it again, merge your changes onto it and publish again. With force=true, your version becomes the live version. Version ${live} stays in the version history. Use force only when the lawyer said so.`);
+          fail('conflict', `${urlOf(id)} changed since you read it: version ${live} is newer. Read it again, merge your changes onto it and ${customView ? 'call save_view' : 'publish'} again. With force=true, your version becomes the live version. Version ${live} stays in the version history. Use force only when the lawyer said so.`);
         }
       } else {
         const resolvedTitle = titleOf(page) || title || (sourcePath ? path.basename(sourcePath, path.extname(sourcePath)) : '') || 'Artifact';

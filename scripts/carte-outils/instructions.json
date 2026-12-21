@@ -1592,6 +1592,96 @@
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
     {
+      "id": "mcp-artifacts--save-view",
+      "titre": "Description (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "`",
+      "ancre": "Create or update the single interactive HT"
+    },
+    {
+      "id": "mcp-artifacts--save-view-file-path",
+      "titre": "Paramètre file_path (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The .html page in the case folder."
+    },
+    {
+      "id": "mcp-artifacts--save-view-description",
+      "titre": "Paramètre description (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "A short description of the view."
+    },
+    {
+      "id": "mcp-artifacts--save-view-label",
+      "titre": "Paramètre label (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "A short name for this view version."
+    },
+    {
+      "id": "mcp-artifacts--save-view-edits",
+      "titre": "Paramètre edits (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Replace each old_str with new_str in file_"
+    },
+    {
+      "id": "mcp-artifacts--save-view-files",
+      "titre": "Paramètre files (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Map each view file to a source path or {fr"
+    },
+    {
+      "id": "mcp-artifacts--save-view-capabilities",
+      "titre": "Paramètre capabilities (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Services for the view, such as {\"db\": {}}"
+    },
+    {
+      "id": "mcp-artifacts--save-view-force",
+      "titre": "Paramètre force (Artifact.save_view)",
+      "quand": "À la consultation de artifacts.Artifact.save_view.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Replace a newer view only if the lawyer ap"
+    },
+    {
+      "id": "mcp-artifacts--save-view-html",
+      "titre": "Format de la vue",
+      "quand": "Quand la vue ne reçoit pas de page HTML.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. file_path: must be an .html page."
+    },
+    {
       "id": "mcp-artifacts--publish",
       "titre": "Description (Artifact.publish)",
       "quand": "À la consultation de artifacts.Artifact.publish.",
@@ -1644,7 +1734,7 @@
     {
       "id": "mcp-artifacts--publish-absent",
       "titre": "Fichier source introuvable",
-      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "quand": "Lors du refus par Artifact.publish ou Artifact.save_view.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -1654,7 +1744,7 @@
     {
       "id": "mcp-artifacts--publish-hors-dossier",
       "titre": "Chemin hors du dossier",
-      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "quand": "Lors du refus par Artifact.publish ou Artifact.save_view.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -1664,7 +1754,7 @@
     {
       "id": "mcp-artifacts--publish-texte-absent",
       "titre": "Texte à remplacer introuvable",
-      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "quand": "Lors du refus par Artifact.publish ou Artifact.save_view.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -1674,7 +1764,7 @@
     {
       "id": "mcp-artifacts--publish-texte-repete",
       "titre": "Texte à remplacer présent plusieurs fois",
-      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "quand": "Lors du refus par Artifact.publish ou Artifact.save_view.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",

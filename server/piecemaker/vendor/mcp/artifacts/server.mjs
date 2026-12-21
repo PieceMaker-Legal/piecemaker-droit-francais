@@ -109,8 +109,12 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         return text([result.stdout, result.stderr].map((part) => String(part || '').trim()).filter(Boolean).join('\n') || `exit code ${result.code}`, result.code !== 0);
       }
       const customView = action === 'save_view';
-      if (customView && (!input.file_path || input.url || input.asset || input.file_paths || input.type_url || /\.docx$/i.test(input.file_path))) {
-        throw Object.assign(new Error('save_view takes an HTML page for this project and uses its fixed URL. Use files to attach supporting files.'), { code: 'invalid_argument' });
+      if (customView) {
+        const parameters = Object.keys(artifactToolContracts.Artifact.actions.save_view.inputSchema);
+        const unknown = Object.keys(input).filter(key => key !== 'action' && !parameters.includes(key));
+        if (unknown.length) return text(`Invalid arguments. Unknown parameter: ${unknown.join(', ')}. Parameters: ${parameters.join(', ')}.`, true);
+        if (!input.file_path) return text(`Invalid arguments. file_path: ${input.file_path === undefined ? 'required string' : 'must not be empty'}.`, true);
+        if (!/\.html$/i.test(input.file_path)) return text('Invalid arguments. file_path: must be an .html page.', true);
       }
       // publish
       if (action === 'publish' && input.url !== undefined && input.icon !== undefined) {
@@ -151,7 +155,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (customView) return text(header(result, ['Preview: Agent › Vue personnalisée']));
       return text([header(result, [`published: ${result.published_files.join(', ')}`]), result.created ? `\nShown in the Artifacts tab. Give the lawyer the link ${result.url}.` : '\nThe Artifacts tab shows the new version.'].join('\n'));
     } catch (error) {
-      if (action === 'publish') {
+      if (action === 'publish' || action === 'save_view') {
         if (error.code === 'not_found') {
           if (error.message.startsWith('no artifact ')) error.message += ' Call artifacts.Artifact.list to see the artifact links.';
           if (error.message.startsWith('no template ')) {

@@ -26,6 +26,18 @@ export const artifactToolContracts = {
             asset,
           },
         },
+        save_view: {
+          description: `Create or update the single interactive HTML view of the case in Agent › Vue personnalisée. The open panel updates automatically. First call artifacts.Artifact.read with url=${urlOf(CUSTOM_VIEW_ID)}. If it returns not_found, the view is empty. Call save_view to create it. Give file_path. Optional parameters are description, label, edits, files, capabilities and force. The result includes the view link, title, version, update time and preview location. Use artifacts.ArtifactData with the same url to store view data.`,
+          inputSchema: {
+            file_path: file_path.unwrap().min(1, { abort: true }).regex(/\.html$/i, 'must be an .html page').describe('The .html page in the case folder.'),
+            description: description.describe('A short description of the view.'),
+            label: label.describe('A short name for this view version.'),
+            edits: edits.describe('Replace each old_str with new_str in file_path. Each old_str must occur once. All edits succeed or none apply.'),
+            files: files.describe('Map each view file to a source path or {from, contentType}. Set a file to null to remove it. Omit unchanged files.'),
+            capabilities: capabilities.describe('Services for the view, such as {"db": {}} for data storage. Omit this parameter to keep the current services.'),
+            force: force.describe('Replace a newer view only if the lawyer approved the change. The previous version stays in the history.'),
+          },
+        },
       };
     },
     description: [

@@ -129,6 +129,8 @@ test('save_view keeps one versioned project view outside artifact galleries', as
   await createServer({ root }).connect(serverSide);
   const other = new Client({ name: 'other', version: '0' });
   await other.connect(clientSide);
+  const conflict = await other.callTool({ name: 'Artifact', arguments: { action: 'save_view', file_path: 'view.html' } });
+  assert.match(conflict.content[0].text, /then call save_view again\.$/);
   const read = await other.callTool({ name: 'Artifact', arguments: { action: 'read', url: viewUrl } });
   assert.match(read.content[0].text, /<h1>v1<\/h1>/);
   const second = await other.callTool({ name: 'Artifact', arguments: { action: 'save_view', file_path: 'view.html', edits: [{ old_str: '<h1>v1</h1>', new_str: '<h1>v2</h1>' }] } });
@@ -151,21 +153,28 @@ test('edits are all or nothing and saved to disk only when published', async () 
   assert.match(fs.readFileSync(path.join(root, 'page.html'), 'utf8'), /<h1>ok<\/h1>/);
 });
 
-test('publish explains how to make a repeated edit unique', async () => {
+test('save_view identifies missing edit text', async () => {
+  const { call, write } = await connect();
+  write('view.html', PAGE);
+  const result = await call('Artifact', { action: 'save_view', file_path: 'view.html', edits: [{ old_str: 'absent', new_str: 'example' }] });
+  assert.match(result.text, /Read file_path and copy old_str exactly\.$/);
+});
+
+test('publish and save_view explain how to make a repeated edit unique', async () => {
   const { call, write } = await connect();
   write('page.html', '<p>Example</p><b>Example</b>');
   const input = { file_path: 'page.html', edits: [{ old_str: 'Example', new_str: 'Sample' }] };
   const message = 'Invalid arguments. Edit 1: old_str occurs 2 times; it must occur exactly once. Nothing was changed or published.';
   assert.equal((await call('Artifact', input)).text, message + ' Add more context to old_str so it is unique.');
-  assert.equal((await call('Artifact', { ...input, action: 'save_view' })).text, message);
+  assert.equal((await call('Artifact', { ...input, action: 'save_view' })).text, message + ' Add more context to old_str so it is unique.');
 });
 
-test('only publish explains where to find a missing file', async () => {
+test('publish and save_view explain where to find a missing file', async () => {
   const { call } = await connect();
   const file_path = 'missing.html';
   const message = 'not_found: "missing.html" does not exist or is not a file.';
   assert.equal((await call('Artifact', { file_path })).text, message + ' file_path is relative to the case folder.');
-  assert.equal((await call('Artifact', { action: 'save_view', file_path })).text, message);
+  assert.equal((await call('Artifact', { action: 'save_view', file_path })).text, message + ' file_path is relative to the case folder.');
 });
 
 test('publish accepts icon only on the first publish', async () => {
@@ -252,7 +261,7 @@ test('files outside the case folder and reserved paths are refused', async () =>
   const file_path = path.resolve(os.tmpdir(), '..', 'example.html');
   const message = `permission_denied: "${file_path}" is outside the case folder.`;
   assert.equal((await call('Artifact', { file_path })).text, message + ' Give a path inside the case folder.');
-  assert.equal((await call('Artifact', { action: 'save_view', file_path })).text, message);
+  assert.equal((await call('Artifact', { action: 'save_view', file_path })).text, message + ' Give a path inside the case folder.');
   assert.match((await call('Artifact', { file_path: 'page.html', files: { '../x.js': 'page.html' } })).text, /not a valid published path/);
   assert.match((await call('Artifact', { file_path: 'page.html', files: { 'preflight.js': 'page.html' } })).text, /reserved/);
 });
