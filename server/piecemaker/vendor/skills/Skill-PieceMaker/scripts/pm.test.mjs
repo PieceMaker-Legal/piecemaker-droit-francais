@@ -166,16 +166,22 @@ test('tabular_review transmet les actions et refuse les actions retirées', asyn
     },
     tabularFn: async (input) => {
       calls.push(input);
-      return { projet: 'p-1' };
+      return { projet: 'p-1', nom: input.nom, mode: input.mode, ia: 'claude', modele_ia: 'haiku', questions: ['Date'],
+        documents: input.documents, recherche: input.recherche, a_completer: input.recherche ? ['search.matieres'] : [] };
     },
   };
   const prepared = await run([
     'tabular_review', 'preparer', '--dossier', dossier, '--mode', 'recherche', '--nom', 'Faute grave',
-    '--recherche', '{"query":"faute","sources":["cassation"]}',
+    '--recherche', '{"query":"faute","sources":["cassation"],"dispositifOnly":false,"sieges":[]}',
   ], { deps });
-  assert.match(prepared, /"projet":"p-1"/);
+  assert.match(prepared, /Draft: p-1\nName: Faute grave\nMode: research\nTemplate: none\nAI: claude \| Model: haiku\nQuestion 1: Date\nSearch: query: faute \| sources: cassation \| dispositifOnly: false\nMissing: search.matieres\nCall prepare_review/);
+  assert.equal(calls.find((call) => call.action === 'preparer').language, 'en');
+  const paths = Array.from({ length: 21 }, (_, i) => `Example, ${i}.md`);
+  const ready = await run(['tabular_review', 'preparer', '--dossier', dossier, '--nom', 'Example', '--documents', JSON.stringify(paths)], { deps });
+  assert.match(ready, /Documents: 21\nExample, 0.md/);
+  assert.match(ready, /Example, 19.md\nAsk the lawyer to approve, then call run_review with draft p-1\./);
   assert.match(prepared, /visible : Analyse tabulaire/i);
-  assert.deepEqual(calls.find((call) => call.action === 'preparer').recherche, { query: 'faute', sources: ['cassation'] });
+  assert.deepEqual(calls.find((call) => call.action === 'preparer').recherche, { query: 'faute', sources: ['cassation'], dispositifOnly: false, sieges: [] });
   for (const action of ['ouvrir', 'documents', 'enregistrer_modele', 'classement']) {
     await assert.rejects(() => run(['tabular_review', action, '--dossier', dossier], { deps }), /action connue/);
   }

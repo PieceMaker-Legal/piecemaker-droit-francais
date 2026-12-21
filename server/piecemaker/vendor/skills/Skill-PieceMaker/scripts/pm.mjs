@@ -868,17 +868,44 @@ async function readReview(api, project, flags) {
   return lines.map(line => line.replace(/[\r\n]+/g, ' ')).join('\n');
 }
 
+function preparedReview(result) {
+  if (result.suite) return 'Use the existing case index. Call read_index.';
+  const { projet, nom, mode, modele, ia, modele_ia, questions = [], documents = [], recherche = {}, a_completer = [] } = result;
+  return [
+    `Draft: ${projet}`,
+    `Name: ${nom}`,
+    `Mode: ${mode === 'recherche' ? 'research' : 'analysis'}`,
+    `Template: ${modele || 'none'}`,
+    `AI: ${ia} | Model: ${modele_ia || 'missing'}`,
+    ...questions.map((name, index) => `Question ${index + 1}: ${name}`),
+    ...(mode === 'recherche'
+      ? [`Search: ${Object.entries(recherche)
+          .filter(([, value]) => value != null && String(value) !== '')
+          .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
+          .join(' | ') || 'none'}`]
+      : [`Documents: ${documents.length}`, ...documents.slice(0, 20)]),
+    ...(a_completer.length
+      ? [`Missing: ${a_completer.join(', ')}`, `Call prepare_review with draft ${projet} to add the missing items.`]
+      : [`Ask the lawyer to approve, then call run_review with draft ${projet}.`]),
+  ].join('\n');
+}
+
 async function tabularReview(api, positional, flags, resolved) {
   const action = positional[1];
   if (!REVIEW_ACTIONS.includes(action)) usage('tabular_review attend une action connue.');
   const project = path.resolve(resolved);
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
   if (action === 'lire') return readReview(api, project, flags);
-  await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet });
+  await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet, language: action === 'preparer' ? 'en' : undefined });
   if (action === 'create_template') return createTemplate(api.tabularFn, project, flags);
   if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));
-  const result = await api.tabularFn({ ...reviewInput(flags), action, project });
-  const text = action === 'lister' ? listReviews(result) : JSON.stringify(result);
+  const input = reviewInput(flags);
+  if (action === 'preparer') {
+    input.language = 'en';
+    if (String(flags.documents).trimStart().startsWith('[')) input.documents = parseJson(flags.documents, 'documents');
+  }
+  const result = await api.tabularFn({ ...input, action, project });
+  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : JSON.stringify(result);
   if (result?.index) {
     const target = { ...voletTarget(project, 'index'), view: 'index-analysis' };
     return withNotice(text, await followPanel(api, panelRequest(project, target), target));

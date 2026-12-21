@@ -189,13 +189,13 @@ describe('le dispatch transmet l’identité canonique en sortie d’appel', () 
         classification: 'action',
         arguments: { file_path: path.join(root, 'page.html') },
       });
-      const forwarded = await session.call('act', 'features.tabular_review.prepare_review', { mode: 'recherche' }, { meta: 'pm_act' });
+      const forwarded = await session.call('act', 'features.tabular_review.prepare_review', { mode: 'research' }, { meta: 'pm_act' });
       expect(forwarded.refused === false && forwarded.identity).toMatchObject({
         operationId: 'features.tabular_review.prepare_review',
         fixedParameters: { feature: 'tabular_review', command: 'prepare_review' },
         classification: 'action',
         meta: 'pm_act',
-        arguments: { mode: 'recherche' },
+        arguments: { mode: 'research' },
       });
     } finally {
       await session.close();

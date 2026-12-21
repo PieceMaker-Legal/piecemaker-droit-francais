@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { columnQuestions } from '../../../plugins/piecemaker-tabular-review/src/server/column-questions.js';
-import { COLUMN_FORMATS, REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
+import { APPEL_SIEGES, BULLETIN_PUBLICATIONS, CAA_VILLES, CASSATION_MATIERES, COLUMN_FORMATS, LEBON_PUBLICATIONS, PREMIERE_INSTANCE_TYPES, RESEARCH_SOURCES, REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
 import { threadToolContracts } from '../../piecemaker/vendor/mcp/fil/contracts.mjs';
 import { orchestratorToolContracts } from '../../piecemaker/vendor/mcp/orchestrateur/contracts.mjs';
 import { featureToolContracts } from '../../piecemaker/vendor/mcp/features/contracts.mjs';
@@ -160,6 +160,37 @@ const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'prepare_review': {
+      const option = (options: { value: string }[]) => z.enum(options.map(entry => entry.value));
+      return {
+        name: z.string().trim().min(1).max(120).optional().describe('Required for a new draft.'),
+        mode: z.enum(['analysis', 'research']).optional().describe('New drafts use analysis by default.'),
+        template: z.string().trim().min(1).optional().describe('ID or name from list_templates.'),
+        questions: z.array(z.strictObject({
+          name: z.string().trim().min(1).max(120),
+          instruction: z.string({ error: 'Enter an instruction for each question' }).trim().min(1, 'Enter an instruction for each question').max(4000),
+          format: z.enum(templateFormats).optional().describe('Default: text.'),
+        })).min(1, 'Add at least one question').optional().describe('Required if the review has no template or questions.'),
+        documents: z.array(z.string().trim().min(1)).optional().describe('Analysis requires case-relative Markdown paths. Include a folder to select all its documents.'),
+        search: z.strictObject({
+          query: z.string().trim().min(1).max(2000).optional(),
+          sources: z.array(option(RESEARCH_SOURCES)).min(1).optional(),
+          matieres: z.array(option(CASSATION_MATIERES)).optional().describe('Required for cassation.'),
+          publicationBulletin: option(BULLETIN_PUBLICATIONS).optional(),
+          sieges: z.array(option(APPEL_SIEGES)).optional(),
+          publicationConseilEtat: option(LEBON_PUBLICATIONS).optional().describe('Lebon publication status for Conseil d’État decisions.'),
+          villesCaa: z.array(option(CAA_VILLES)).optional().describe('Cities of the administrative appeal courts.'),
+          publicationCaa: option(LEBON_PUBLICATIONS).optional().describe('Lebon publication status for administrative appeal court decisions.'),
+          typesPremiereInstance: z.array(option(PREMIERE_INSTANCE_TYPES)).optional().describe('Required for premiere_instance.'),
+          dateDebut: z.iso.date().optional().describe('First decision date (YYYY-MM-DD).'),
+          dateFin: z.iso.date().optional().describe('Last decision date (YYYY-MM-DD).'),
+          dispositifOnly: z.boolean().optional().describe('Search only the operative part of each decision. Default: true.'),
+        }).optional().describe('Research requires query and sources.'),
+        ai: z.enum(['claude', 'codex', 'mistral']).optional().describe('AI provider for the review.'),
+        ai_model: z.string().trim().min(1).optional().describe('Model name. Required for codex.'),
+        draft: z.string().trim().min(1).optional().describe('Draft ID to update.'),
+      };
+    }
     case 'read_review': {
       const message = 'Required. Use the File value from list_reviews';
       return {

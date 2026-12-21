@@ -237,3 +237,37 @@ describe('build_index', () => {
     await expect(launchEnvironment(null)).rejects.toThrow('Proxy d’anonymisation indisponible');
   });
 });
+
+describe('prepare_review', () => {
+  const prepare = (input: Record<string, unknown>) => assistant({ project, action: 'preparer', language: 'en', ...input }, launchers());
+
+  it.each([
+    [{ mode: 'foo' }, 'analysis or research'],
+    [{ ia: 'foo-provider' }, 'claude, codex or mistral'],
+    [{ questions: [] }, 'Add at least one question'],
+    [{ nom: '' }, 'Set name'],
+    [{ questions: [{ name: 'Date' }] }, 'Enter an instruction'],
+    [{ documents: ['Missing/'] }, 'Path not found: Missing/. Use one of these case folders: Pièces.'],
+    [{ modele: 'Missing' }, 'list_templates'],
+  ] as const)('rejects %j with a fix', async (input, message) => {
+    await expect(prepare({ nom: 'Example', ...input })).rejects.toThrow(message);
+  });
+
+  it('distinguishes empty folders and lists up to ten top-level folders with Markdown', async () => {
+    fs.mkdirSync(path.join(project, 'Empty'));
+    for (let i = 0; i < 11; i++) {
+      const folder = path.join(project, `Folder${i}`, 'Nested');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'Example.md'), 'Example');
+    }
+    await expect(prepare({ nom: 'Example', documents: ['Empty'] })).rejects.toThrow(/^No Markdown documents at Empty\. Use one of these case folders: Folder0(, Folder\d+){9}\.$/);
+  });
+
+  it('updates a research draft with English questions and reports missing filters', async () => {
+    const draft = await prepare({ nom: 'Example', mode: 'research', ia: 'codex' }) as { projet: string };
+    expect(draft).toMatchObject({ a_completer: ['questions', 'search.query', 'search.sources', 'ai_model'] });
+    expect(await prepare({ projet: draft.projet, recherche: { query: 'example', sources: ['cassation'] },
+      questions: [{ name: 'Date', instruction: 'Find the date.', format: 'text' }], modele_ia: 'example' }))
+      .toMatchObject({ projet: draft.projet, mode: 'recherche', questions: ['Date'], a_completer: ['search.matieres'] });
+  });
+});

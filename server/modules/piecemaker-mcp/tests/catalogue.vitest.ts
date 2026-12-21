@@ -387,3 +387,36 @@ it('marks read_review as read-only and describes the page and file source', () =
     description: expect.stringMatching(/status.*questions.*rows with short answers.*50 rows.*list_reviews.*Use offset to read the next rows. The output gives the next offset/i),
   });
 });
+
+const prepareReview = 'features.tabular_review.prepare_review';
+
+it('accepts only typed draft fields for prepare_review', () => {
+  const contract = findOperation(prepareReview)?.contract as { inputSchema: { args: { parse(input: unknown): unknown } } };
+  const args = contract.inputSchema.args;
+  const draft = {
+    name: 'Example', mode: 'research', template: 'Example', draft: 'd1', ai: 'codex', ai_model: 'example',
+    questions: [{ name: 'Date', instruction: 'Find the date.', format: 'text' }], documents: ['Example/'],
+    search: { query: 'example', sources: ['cassation'], matieres: ['SOCIAL'], publicationBulletin: 'TOUS', dispositifOnly: false },
+  };
+  expect(args.parse(draft)).toEqual(draft);
+  for (const input of [{ file: 'x' }, { project: 'x' }, { description: 'x' }, { mode: 'foo' }, { ai: 'foo-provider' },
+    { questions: [] }, { questions: [{ name: 'Date' }] }, { documents: 'x' }, { search: { sources: ['foo'] } }, { search: { foo: true } }]) {
+    expect(() => args.parse(input)).toThrow();
+  }
+});
+
+it('describes draft requirements and approval without marking prepare_review read-only', () => {
+  const result = describeOperations('dossier', { operations: [prepareReview] });
+  if (!result.ok) throw new Error('Missing prepare_review');
+  const operation = result.operations[0];
+  if (!('description' in operation)) throw new Error('Missing description');
+  expect(operation.annotations.readOnlyHint).not.toBe(true);
+  expect(operation.description).toMatch(/does not start the AI.*list_templates.*analysis.*case folder.*research.*search.query.*search.sources.*approve.*run_review/i);
+  expect(operation.description).toMatch(/documents.*folder or Markdown file paths relative to the case folder.*unknown path error lists valid folders/i);
+  expect(operation.description).toMatch(/template or questions.*replace all draft questions/i);
+  expect(operation.description.length).toBeLessThanOrEqual(800);
+  const search = operation.inputSchema.properties?.search as { properties: Record<string, unknown> };
+  for (const key of ['dispositifOnly', 'publicationConseilEtat', 'publicationCaa', 'villesCaa', 'dateDebut', 'dateFin']) {
+    expect(search.properties[key]).toMatchObject({ description: expect.stringMatching(/\S/) });
+  }
+});

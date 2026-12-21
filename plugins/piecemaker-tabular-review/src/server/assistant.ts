@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
@@ -8,7 +9,7 @@ import { addClassification, proposeClassification, readClassification, readClass
 import { columnQuestions } from './column-questions.js';
 import { listMarkdownDocuments } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
-import { assertProject, assertReviewFile, UserError } from './paths.js';
+import { assertProject, assertReviewFile, isInside, isRealPathInside, UserError } from './paths.js';
 import { researchState, startResearch, validateFilters } from './research.js';
 import { deriveStatus, listReviews, readReview, updateReview } from './reviews.js';
 import { INDEX_TEMPLATE, MAX_COLUMNS, MENTIONS_COLUMN, normalizeColumn, readTemplates, upsertTemplate } from './templates.js';
@@ -32,30 +33,39 @@ const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
 const question = (column: TemplateColumn) => ({ nom: column.name, consigne: column.prompt, format: column.format, ...(column.tags ? { etiquettes: column.tags } : {}) });
 
-function columns(value: unknown): TemplateColumn[] {
-  if (!Array.isArray(value)) throw new UserError('questions : liste attendue.');
+function columns(value: unknown, english = false): TemplateColumn[] {
+  if (!Array.isArray(value)) throw new UserError(english ? 'Use an array of questions.' : 'questions : liste attendue.');
   return value.map((entry) => {
     const input = (entry ?? {}) as Input;
-    const prompt = text(input.consigne);
-    return normalizeColumn({ name: text(input.nom) || prompt.replace(/\s+/g, ' ').slice(0, 60), prompt, format: input.format, tags: input.etiquettes });
+    const prompt = text(english ? input.instruction ?? input.consigne : input.consigne);
+    if (english && !prompt) throw new UserError('Enter an instruction for each question.');
+    return normalizeColumn({ name: text(english ? input.name ?? input.nom : input.nom) || prompt.replace(/\s+/g, ' ').slice(0, 60), prompt, format: input.format, tags: input.etiquettes });
   });
 }
 
-function findTemplate(value: unknown): Template {
+function findTemplate(value: unknown, english = false): Template {
   const wanted = text(value).toLowerCase();
   const template = readTemplates().find((entry) => entry.id === text(value) || entry.name.toLowerCase() === wanted);
-  if (!template) throw new UserError(`Modèle introuvable : ${text(value)} (action modeles).`);
+  if (!template) throw new UserError(english ? `Unknown template: ${text(value)}. Use an ID or name from list_templates.` : `Modèle introuvable : ${text(value)} (action modeles).`);
   return template;
 }
 
-function documentRows(project: string, value: unknown): RowRequest[] {
-  if (!Array.isArray(value)) throw new UserError('documents : liste de fichiers ou de dossiers attendue.');
+function documentRows(project: string, value: unknown, english = false): RowRequest[] {
+  if (!Array.isArray(value)) throw new UserError(english ? 'Use an array of document or folder paths.' : 'documents : liste de fichiers ou de dossiers attendue.');
   const available = listMarkdownDocuments(project).map((document) => document.path);
   const rows: RowRequest[] = [];
   for (const entry of value) {
     const wanted = text(entry).replace(/\\/g, '/').replace(/^\.(\/|$)/, '').replace(/\/+$/, '');
     const matches = available.includes(wanted) ? [wanted] : available.filter((document) => !wanted || document.startsWith(`${wanted}/`));
-    if (!matches.length) throw new UserError(`Aucun document Markdown pour « ${text(entry)} » (Glob sur les .md du dossier).`);
+    if (!matches.length) {
+      if (!english) throw new UserError(`Aucun document Markdown pour « ${text(entry)} » (Glob sur les .md du dossier).`);
+      const absolute = path.resolve(project, wanted);
+      const exists = absolute === project || (isInside(project, absolute) && fs.existsSync(absolute) && isRealPathInside(project, absolute));
+      const reason = exists ? 'No Markdown documents at' : 'Path not found:';
+      const folders = [...new Set(available.map(file => file.includes('/') ? file.split('/')[0] : '.'))].slice(0, 10);
+      const fix = folders.length ? `Use one of these case folders: ${folders.join(', ')}.` : 'Add a Markdown document to the case folder.';
+      throw new UserError(`${reason} ${text(entry)}. ${fix}`);
+    }
     for (const match of matches) {
       if (!rows.some((row) => row.documents[0] === match)) rows.push({ label: path.posix.basename(match, '.md'), documents: [match] });
     }
@@ -78,22 +88,28 @@ function indexSettings(input: Input, current: { provider?: Provider; model?: str
   return { provider, model };
 }
 
-function missing(draft: Draft): string[] {
+function missing(draft: Draft, english = false): string[] {
   const absent: string[] = [];
   if (!draft.columns.length) absent.push('questions');
   if (draft.mode === 'recherche') {
-    if (!text(draft.research?.query)) absent.push('recherche.query');
+    if (!text(draft.research?.query)) absent.push(english ? 'search.query' : 'recherche.query');
     try {
       validateFilters(draft.research);
     } catch (error) {
-      absent.push(`recherche : ${error instanceof Error ? error.message : String(error)}`);
+      if (english) {
+        const filters = draft.research;
+        if (!filters?.sources?.length) absent.push('search.sources');
+        if (filters?.sources?.includes('cassation') && !filters.matieres?.length) absent.push('search.matieres');
+        if (filters?.sources?.includes('premiere_instance') && !filters.typesPremiereInstance?.length) absent.push('search.typesPremiereInstance');
+        if (!absent.some(item => item.startsWith('search.'))) absent.push('valid search query and date range');
+      } else absent.push(`recherche : ${error instanceof Error ? error.message : String(error)}`);
     }
   } else if (!draft.rows.length) absent.push('documents');
-  if (!resolved(draft).model) absent.push('modele_ia');
+  if (!resolved(draft).model) absent.push(english ? 'ai_model' : 'modele_ia');
   return absent;
 }
 
-function draftSummary(draft: Draft) {
+function draftSummary(draft: Draft, english = false) {
   const { provider, model } = resolved(draft);
   return {
     projet: draft.id,
@@ -106,7 +122,7 @@ function draftSummary(draft: Draft) {
     ia: provider,
     modele_ia: model,
     ...(draft.error ? { erreur: draft.error } : {}),
-    a_completer: missing(draft),
+    a_completer: missing(draft, english),
   };
 }
 
@@ -114,30 +130,41 @@ function reviewSummary(review: ReviewSummary) {
   return { fichier: review.file, nom: review.title, ...(isCaseIndex(review) ? { index: true } : {}), categorie: review.category, statut: review.status, lignes: `${review.doneCount}/${review.rowCount}`, date: review.createdAt };
 }
 
-function findDraft(project: string, id: unknown): Draft {
+function findDraft(project: string, id: unknown, english = false): Draft {
   const draft = listDrafts([project]).find((entry) => entry.id === text(id));
-  if (!draft) throw new UserError(`Projet de tabular review introuvable : ${text(id)} (action lister).`);
+  if (!draft) throw new UserError(english ? 'Use a draft ID from list_reviews.' : `Projet de tabular review introuvable : ${text(id)} (action lister).`);
   return draft;
 }
 
 async function prepare(project: string, input: Input, launchers: AssistantLaunchers) {
-  const previous = input.projet ? findDraft(project, input.projet) : undefined;
-  const mode = input.mode === 'recherche' || (input.mode === undefined && previous?.mode === 'recherche') ? 'recherche' : undefined;
-  const template = input.modele ? findTemplate(LEGACY_INDEX_NAMES.includes(input.modele) ? INDEX_TEMPLATE_NAME : input.modele) : null;
+  const english = input.language === 'en';
+  if (input.mode !== undefined && !['analysis', 'research', 'analyse', 'recherche'].includes(String(input.mode))) {
+    throw new UserError(english ? 'Set mode to analysis or research.' : 'Choisissez le mode analyse ou recherche.');
+  }
+  if (input.ia !== undefined && input.ia !== 'claude' && input.ia !== 'codex' && input.ia !== 'mistral') {
+    throw new UserError(english ? 'Set ai to claude, codex or mistral.' : 'Choisissez claude, codex ou mistral.');
+  }
+  if (Array.isArray(input.questions) && !input.questions.length) {
+    throw new UserError(english ? 'Add at least one question.' : 'Ajoutez au moins une question.');
+  }
+  const previous = input.projet ? findDraft(project, input.projet, english) : undefined;
+  const mode = input.mode === 'research' || input.mode === 'recherche' || (input.mode === undefined && previous?.mode === 'recherche') ? 'recherche' : undefined;
+  const template = input.modele ? findTemplate(LEGACY_INDEX_NAMES.includes(input.modele) ? INDEX_TEMPLATE_NAME : input.modele, english) : null;
   const indexed = previous && isCaseIndex(previous);
   const wantsIndex = !mode && (template?.name === INDEX_TEMPLATE_NAME || (template && hasActions(template.columns)) || INDEX_REQUEST.test(text(input.nom)));
   if (wantsIndex && !indexed) return { ...await caseIndex(project, launchers), index: true, suite: SINGLE_INDEX };
-  const questions = input.questions === undefined ? null : columns(input.questions);
+  if (english && !previous && !text(input.nom)) throw new UserError('Set name to the review name.');
+  const questions = input.questions === undefined ? null : columns(input.questions, english);
   const chosenColumns = template || questions ? [...(template?.columns ?? []), ...(questions ?? [])] : previous?.columns ?? [];
   const nextColumns = indexed && !classifyColumn(chosenColumns) ? [...chosenColumns, classificationColumn(readClassification(project))] : chosenColumns;
-  if (hasActions(nextColumns)) throw new UserError('Tri des pièces : l’avocat le prépare depuis le volet Tabular Review.');
+  if (hasActions(nextColumns)) throw new UserError(english ? 'Ask the lawyer to prepare document sorting in the panel.' : 'Tri des pièces : l’avocat le prépare depuis le volet Tabular Review.');
   const draft = upsertDraft({
     id: previous?.id,
     project,
     title: indexed ? previous.title : text(input.nom) || previous?.title,
     templateName: indexed ? previous.templateName : template?.name ?? (questions ? '' : previous?.templateName ?? ''),
     columns: nextColumns,
-    rows: !mode && input.documents !== undefined ? documentRows(project, input.documents) : mode ? [] : previous?.rows ?? [],
+    rows: !mode && input.documents !== undefined ? documentRows(project, input.documents, english) : mode ? [] : previous?.rows ?? [],
     mode,
     research: mode ? { ...(previous?.research ?? {}), ...((input.recherche ?? {}) as Input) } : undefined,
     ...(indexed && input.language === 'en' ? indexSettings(input, previous) : {
@@ -146,7 +173,7 @@ async function prepare(project: string, input: Input, launchers: AssistantLaunch
     }),
     error: '',
   });
-  return draftSummary(draft);
+  return draftSummary(draft, english);
 }
 
 async function caseIndex(project: string, launchers: AssistantLaunchers) {
@@ -462,7 +489,7 @@ export async function assistant(body: Input, launchers: AssistantLaunchers): Pro
   const project = assertProject(body.project);
   if (action === 'lister') {
     return {
-      projets: listDrafts([project]).map(draftSummary),
+      projets: listDrafts([project]).map(draft => draftSummary(draft)),
       analyses: (await listReviews([project], launchers.isRunning)).map(reviewSummary),
     };
   }
