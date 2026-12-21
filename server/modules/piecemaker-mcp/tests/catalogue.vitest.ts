@@ -521,6 +521,27 @@ it('requests a JSON object for missing or invalid write_board data', async () =>
   }
 });
 
+const showEnvironment = 'features.catala.show_environment';
+
+it('show_environment takes no parameters', () => {
+  const result = describeOperations('dossier', { operations: [showEnvironment] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala environment operation');
+  expect(operation.inputSchema.properties ?? {}).toEqual({});
+});
+
+it('show_environment is read-only', () => {
+  const result = describeOperations('dossier', { operations: [showEnvironment] });
+  expect(result.ok && result.operations[0]).toMatchObject({ annotations: { readOnlyHint: true } });
+});
+
+it('show_environment explains what to check and when', () => {
+  const result = describeOperations('dossier', { operations: [showEnvironment] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: 'Check the Catala tools, Légifrance configuration and available programs. Use this tool before other Catala tools or when a required tool is missing.',
+  });
+});
+
 const listPrograms = 'features.catala.list_programs';
 
 it('list_programs accepts no parameters and rejects unknown keys', async () => {

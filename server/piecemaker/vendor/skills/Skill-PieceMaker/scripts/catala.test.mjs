@@ -1130,3 +1130,41 @@ test('verify_program gives one fix for repeated Légifrance errors and keeps the
     assert.deepEqual(report.results, results);
   }
 });
+
+test('show_environment summarizes readiness for agents and preserves the default JSON', async (t) => {
+  const { dossier, pack, cleanup } = scratch();
+  t.after(cleanup);
+  pack.version = '1.3.0';
+  const status = { state: 'pret', id: pack.id };
+  const deps = { credentials: null, python: '/example/python', findPack: () => ({ pack, status }) };
+  const show = () => run(['catala', 'env'], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  program(dossier, 'prime');
+  assert.equal(await show(), [
+    'Catala 1.3.0: ready.',
+    'Tools: catala, clerk, catala-format, proof (Z3): installed.',
+    'Python: installed.',
+    'Légifrance: not configured. Article checks and citations can fail. Configure Légifrance in PieceMaker settings.',
+    'Programs: prime.',
+  ].join('\n'));
+  assert.deepEqual(JSON.parse(await runCatala({ commande: 'env', cwd: dossier, deps })),
+    { pack, status, python: deps.python, piste: false, programmes: ['prime'] });
+  delete pack.bin.clerk;
+  pack.proof = false;
+  assert.match(await show(), /not ready\.\nMissing: clerk, proof \(Z3\)\. Start/);
+});
+
+test('show_environment gives the next step for missing components and installer states', async (t) => {
+  const { dossier, cleanup } = scratch();
+  t.after(cleanup);
+  const show = (state) => runCatala({ commande: 'env', language: 'en', cwd: dossier,
+    deps: { credentials: {}, python: null, findPack: () => ({ status: { state, error: '/example/private' } }) } });
+  assert.equal(await show(), [
+    'Catala: missing. Start the PieceMaker desktop app to install the Catala pack.',
+    'Python: missing. Run the PieceMaker desktop installer to install shared Python.',
+    'Légifrance: configured.',
+    'Programs: none.',
+  ].join('\n'));
+  assert.match(await show('installation'), /Wait for the installation to finish/);
+  assert.match(await show('echec'), /Restart the PieceMaker desktop app/);
+  assert.match(await show('indisponible'), /Use a PieceMaker desktop release/);
+});

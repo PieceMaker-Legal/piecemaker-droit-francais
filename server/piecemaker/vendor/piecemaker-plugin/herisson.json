@@ -607,7 +607,9 @@
             "catala",
             "env"
           ],
-          "role": "Show the Catala tools installed."
+          "readOnly": true,
+          "role": "Check the Catala tools, Légifrance configuration and available programs. Use this tool before other Catala tools or when a required tool is missing.",
+          "parametres": {}
         },
         {
           "nom": "format_program",

@@ -946,6 +946,34 @@ async function section(context, program, flags) {
   return `Section ajoutée : .piecemaker/catala/${program.name}/${parts.join('/')}:${line} (${titre} | ${id}).${quote === extrait ? '' : ' Extrait aligné sur le texte officiel.'} Écrivez ensuite son bloc \`\`\`catala sous le texte.`;
 }
 
+function environmentText({ pack, status, python, credentials }, programs) {
+  const lines = [];
+  if (status?.state === 'installation' || status?.state === 'en-cours') {
+    lines.push('Catala: installation in progress. Wait for the installation to finish.');
+  } else if (status?.state === 'indisponible') {
+    lines.push('Catala: unavailable. Use a PieceMaker desktop release that includes Catala for your platform.');
+  } else if (status?.state === 'echec') {
+    lines.push('Catala: installation failed. Restart the PieceMaker desktop app to try again.');
+  } else if (!pack) {
+    lines.push('Catala: missing. Start the PieceMaker desktop app to install the Catala pack.');
+  } else {
+    const tools = ['catala', 'clerk', 'catala-format'];
+    const missing = tools.filter((name) => !pack.bin?.[name] || !fs.existsSync(pack.bin[name]));
+    if (!pack.proof) missing.push('proof (Z3)');
+    const version = pack.version || pack.catala?.version;
+    lines.push(`Catala${version ? ' ' + version : ''}: ${missing.length ? 'not ready' : 'ready'}.`);
+    if (missing.length) {
+      lines.push(`Missing: ${missing.join(', ')}. Start an updated PieceMaker desktop app to install a new Catala pack.`);
+    } else {
+      lines.push('Tools: catala, clerk, catala-format, proof (Z3): installed.');
+    }
+  }
+  lines.push(python ? 'Python: installed.' : 'Python: missing. Run the PieceMaker desktop installer to install shared Python.');
+  lines.push(credentials ? 'Légifrance: configured.' : 'Légifrance: not configured. Article checks and citations can fail. Configure Légifrance in PieceMaker settings.');
+  lines.push(`Programs: ${programs.join(', ') || 'none'}.`);
+  return lines.join('\n');
+}
+
 export async function runCatala({ commande, cwd, programme, language, flags = {}, args = [], deps = {} }) {
   const env = deps.env || process.env;
   const homeDir = deps.homeDir || os.homedir();
@@ -963,6 +991,7 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     credentials: deps.credentials !== undefined ? deps.credentials : pisteCredentials(homeDir),
   };
   if (commande === 'env') {
+    if (language === 'en') return environmentText(context, listPrograms(cwd));
     return JSON.stringify({ pack: found.pack, status: found.status, python: context.python, piste: Boolean(context.credentials), programmes: listPrograms(cwd) }, null, 2);
   }
   if (commande === 'lister') {
