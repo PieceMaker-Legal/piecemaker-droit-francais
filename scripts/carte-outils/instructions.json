@@ -3953,7 +3953,47 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Reply to a comment thread on a feature tab."
+      "ancre": "Add a reply to a comment thread on a feature tab."
+    },
+    {
+      "id": "mcp-features--featurecomments-reply-thread-id",
+      "titre": "Paramètre thread_id de FeatureComments.reply",
+      "quand": "Schéma de FeatureComments.reply exposé au modèle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Thread id, from features.FeatureComments.read."
+    },
+    {
+      "id": "mcp-features--featurecomments-reply-text",
+      "titre": "Paramètre text de FeatureComments.reply",
+      "quand": "Schéma de FeatureComments.reply exposé au modèle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Plain text of the reply, at most 4096 bytes. White space alone (spaces, tabs, line breaks) is refused."
+    },
+    {
+      "id": "mcp-features--featurecomments-reply-empty",
+      "titre": "Caractères blancs seuls dans FeatureComments.reply",
+      "quand": "Quand la réponse ne contient que des espaces, des tabulations ou des sauts de ligne.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. text: must contain a character that is not a space, tab or line break."
+    },
+    {
+      "id": "mcp-features--featurecomments-reply-limit",
+      "titre": "Texte trop long de FeatureComments.reply",
+      "quand": "Quand la réponse dépasse la limite en octets.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. text: must be at most ${LIMITS.reply} bytes."
     },
     {
       "id": "mcp-features--featurecomments-resolve",
@@ -3977,13 +4017,13 @@
     },
     {
       "id": "mcp-features--featurecomments-read-not-found",
-      "titre": "Fil introuvable de FeatureComments.read",
+      "titre": "Fil introuvable de FeatureComments.read et reply",
       "quand": "Quand le fil demandé manque parmi les fils existants.",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "`",
-      "ancre": "Comment thread \"${threadId}\" not found in feature \"${feature}\". Call features.FeatureComments.read with feature only to see the thread ids."
+      "ancre": "Comment thread \"${threadId}\" not found in feature \"${feature}\". Call features.FeatureComments.read with only the feature to see the thread ids."
     },
     {
       "id": "mcp-features--description-de-l-outil-featurecomments",
@@ -4003,7 +4043,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Feature name, from Feature list."
+      "ancre": "Feature name, from features.Feature.list."
     },
     {
       "id": "mcp-features--parametre-thread-id-de-featurecomments",

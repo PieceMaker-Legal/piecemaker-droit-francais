@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { featureNamed, listFeatures, readFeature, readReference, referencePaths } from './catalogue.mjs';
-import { openComments, openStore } from './store.mjs';
+import { LIMITS, openComments, openStore } from './store.mjs';
 import { CATALOGUE, commandOf, pmArgv } from '../../piecemaker-plugin/scripts/lib/herisson.mjs';
 import { featureToolContracts, INTENTS, intentByFeature } from './contracts.mjs';
 
@@ -211,16 +211,29 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
   server.registerTool('FeatureComments', featureToolContracts.FeatureComments, async ({ action, feature, thread_id: threadId, text: answer }) => {
     try {
       featureNamed(feature);
+      const missingThread = (threads) => {
+        if (!threads.length) return text(`Comment thread "${threadId}" not found in feature "${feature}". This feature has no comment threads.`, true);
+        return text(`Comment thread "${threadId}" not found in feature "${feature}". Call features.FeatureComments.read with only the feature to see the thread ids.`, true);
+      };
       if (action === 'read') {
         const threads = comments.read(feature);
         if (threadId === undefined) return text(threads);
         const thread = threads.find(item => item.id === threadId);
         if (thread) return text([thread]);
-        if (!threads.length) return text(`Comment thread "${threadId}" not found in feature "${feature}". This feature has no comment threads.`, true);
-        return text(`Comment thread "${threadId}" not found in feature "${feature}". Call features.FeatureComments.read with feature only to see the thread ids.`, true);
+        return missingThread(threads);
       }
       required(threadId, 'thread_id', action);
-      if (action === 'reply') return text(await comments.reply(feature, threadId, required(answer, 'text', action)));
+      if (action === 'reply') {
+        required(answer, 'text', action);
+        if (!answer.trim()) return text('Invalid arguments. text: must contain a character that is not a space, tab or line break.', true);
+        if (Buffer.byteLength(answer) > LIMITS.reply) return text(`Invalid arguments. text: must be at most ${LIMITS.reply} bytes.`, true);
+        try {
+          return text(await comments.reply(feature, threadId, answer));
+        } catch (error) {
+          if (error.code === 'not_found') return missingThread(comments.read(feature));
+          throw error;
+        }
+      }
       return text(await comments.resolve(feature, threadId));
     } catch (error) {
       return failure(error);
