@@ -3926,6 +3926,66 @@
       "ancre": "not found in collection \"${collection}\". Call features.FeatureData.list"
     },
     {
+      "id": "mcp-features--featurecomments-read",
+      "titre": "Description de FeatureComments.read",
+      "quand": "Schéma de FeatureComments.read exposé au modèle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Read the comment threads that the lawyer left on elements of a feature tab."
+    },
+    {
+      "id": "mcp-features--featurecomments-read-thread-id",
+      "titre": "Paramètre thread_id de FeatureComments.read",
+      "quand": "Schéma de FeatureComments.read exposé au modèle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Thread id, from a previous read. Omit it to read all threads."
+    },
+    {
+      "id": "mcp-features--featurecomments-reply",
+      "titre": "Description de FeatureComments.reply",
+      "quand": "Schéma de FeatureComments.reply exposé au modèle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Reply to a comment thread on a feature tab."
+    },
+    {
+      "id": "mcp-features--featurecomments-resolve",
+      "titre": "Description de FeatureComments.resolve",
+      "quand": "Schéma de FeatureComments.resolve exposé au modèle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Mark a comment thread as resolved after you act on it."
+    },
+    {
+      "id": "mcp-features--featurecomments-read-empty",
+      "titre": "Aucun fil dans la fonctionnalité",
+      "quand": "Quand la fonctionnalité ne contient aucun fil.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Comment thread \"${threadId}\" not found in feature \"${feature}\". This feature has no comment threads."
+    },
+    {
+      "id": "mcp-features--featurecomments-read-not-found",
+      "titre": "Fil introuvable de FeatureComments.read",
+      "quand": "Quand le fil demandé manque parmi les fils existants.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Comment thread \"${threadId}\" not found in feature \"${feature}\". Call features.FeatureComments.read with feature only to see the thread ids."
+    },
+    {
       "id": "mcp-features--description-de-l-outil-featurecomments",
       "titre": "Description de l'outil FeatureComments",
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil FeatureComments).",
@@ -3934,6 +3994,16 @@
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Comment threads the lawyer leaves on elements of a feature tab."
+    },
+    {
+      "id": "mcp-features--parametre-feature-de-featurecomments",
+      "titre": "Paramètre feature de FeatureComments",
+      "quand": "Schéma de FeatureComments à chaque tour où l'outil est exposé.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Feature name, from Feature list."
     },
     {
       "id": "mcp-features--parametre-thread-id-de-featurecomments",

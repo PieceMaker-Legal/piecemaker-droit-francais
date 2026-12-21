@@ -211,7 +211,14 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
   server.registerTool('FeatureComments', featureToolContracts.FeatureComments, async ({ action, feature, thread_id: threadId, text: answer }) => {
     try {
       featureNamed(feature);
-      if (action === 'read') return text(comments.read(feature, threadId));
+      if (action === 'read') {
+        const threads = comments.read(feature);
+        if (threadId === undefined) return text(threads);
+        const thread = threads.find(item => item.id === threadId);
+        if (thread) return text([thread]);
+        if (!threads.length) return text(`Comment thread "${threadId}" not found in feature "${feature}". This feature has no comment threads.`, true);
+        return text(`Comment thread "${threadId}" not found in feature "${feature}". Call features.FeatureComments.read with feature only to see the thread ids.`, true);
+      }
       required(threadId, 'thread_id', action);
       if (action === 'reply') return text(await comments.reply(feature, threadId, required(answer, 'text', action)));
       return text(await comments.resolve(feature, threadId));
