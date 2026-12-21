@@ -1446,3 +1446,68 @@ test('show_exceptions logs the dump and returns only the compact tree and next s
   ].join('\n'));
   assert.equal(fs.readFileSync(path.join(directory, 'resultats', 'exceptions.log'), 'utf8'), stdout);
 });
+
+function scenarioFixture(t) {
+  const { directory, dossier, deps } = verifyFixture(t);
+  const scenario = (...args) => run(['catala', 'executer', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { directory, deps, scenario };
+}
+
+test('run_scenario lists only scopes without inputs for missing, blank and unknown names', async (t) => {
+  const { directory, scenario } = scenarioFixture(t);
+  fs.appendFileSync(path.join(directory, 'prime.catala_fr'), "```catala-metadata\ndéclaration champ d'application AutrePrime:\n  entrée base contenu argent\n```\n");
+  for (const args of [[], ['--scope', ' ']]) {
+    await assert.rejects(scenario(...args), { message: 'Set scope to one of these names: Prime.' });
+  }
+  await assert.rejects(scenario('--scope', 'Absent'), { message: 'Unknown scope "Absent". Set scope to one of these names: Prime.' });
+});
+
+test('run_scenario lists valid files and programs in English', async (t) => {
+  const { scenario } = scenarioFixture(t);
+  await assert.rejects(scenario('--fichier', 'absent.catala_fr'), { message: 'Unknown file "absent.catala_fr". Set file to one of these paths: prime.catala_fr, test_prime.catala_fr.' });
+  await assert.rejects(scenario('--programme', 'absent'), { message: 'Unknown program "absent". Set program to one of these names: prime.' });
+});
+
+test('run_scenario directs scopes with inputs to a test file before and after compilation', async (t) => {
+  const { directory, deps, scenario } = scenarioFixture(t);
+  const runner = deps.run;
+  deps.run = (command, args, options) => args[0] === 'interpret'
+    ? { code: 1, stdout: '', stderr: 'Specify the --input flag.' }
+    : runner(command, args, options);
+  const error = { message: 'Prime needs inputs. Run needs a scope without inputs. Call run_scenario with file test_prime.catala_fr and omit scope to list them.' };
+  await assert.rejects(scenario('--scope', 'Prime'), error);
+  fs.writeFileSync(path.join(directory, 'prime.catala_fr'), "déclaration champ d'application Prime:\n  entrée base contenu entier\n");
+  await assert.rejects(scenario('--scope', 'Prime'), error);
+});
+
+test('run_scenario shows values before 30 trace lines and saves the full log', async (t) => {
+  const { directory, deps, scenario } = scenarioFixture(t);
+  const runner = deps.run;
+  const trace = Array.from({ length: 180 }, (_, i) => `line ${i}`);
+  const stdout = [...trace, '[RESULT] Prime: exact = ' + 'A'.repeat(100), '[RESULT] Prime: long = ' + 'B'.repeat(101)].join('\n');
+  deps.run = (command, args, options) => args[0] === 'interpret' ? { code: 0, stdout, stderr: '' } : runner(command, args, options);
+  assert.deepEqual((await scenario('--scope', 'Prime')).split('\n'), [
+    'Program: prime File: prime.catala_fr Scope: Prime',
+    'exact = ' + 'A'.repeat(100), 'long = ' + 'B'.repeat(97) + '...',
+    ...trace.slice(0, 30),
+    '... (150 more lines in .piecemaker/catala/prime/resultats/execution.log)',
+    'Call explain on this scope to see how each value is computed.',
+  ]);
+  assert.equal(fs.readFileSync(path.join(directory, 'resultats', 'execution.log'), 'utf8'), stdout);
+});
+
+test('run_scenario gives a cause and fix before at most ten diagnostic lines', async (t) => {
+  const { deps, scenario } = scenarioFixture(t);
+  const runner = deps.run;
+  for (const [message, cause] of [
+    ['Assertion failed', 'An assertion failed. Check the expected value.'],
+    ['Division by zero', 'Division by zero. Check the divisor.'],
+    ['No rule applies', 'No rule applies. Add a rule for this case.'],
+    ['Conflict', 'Rules conflict. Make the conditions mutually exclusive.'],
+    ['Unexpected error', 'Catala could not run the scenario. Run verify_program.'],
+  ]) {
+    const lines = Array.from({ length: 12 }, (_, i) => `${message} ${i}`);
+    deps.run = (command, args, options) => args[0] === 'interpret' ? { code: 1, stdout: 'trace', stderr: lines.join('\n') } : runner(command, args, options);
+    await assert.rejects(scenario('--scope', 'Prime'), { message: [cause, ...lines.slice(0, 10)].join('\n') });
+  }
+});

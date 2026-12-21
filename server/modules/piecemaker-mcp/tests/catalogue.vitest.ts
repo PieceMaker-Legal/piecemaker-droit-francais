@@ -679,8 +679,10 @@ it('marks a Catala proof as an idempotent write', () => {
 
 const explainId = 'features.catala.explain';
 
-it('accepts only optional program, scope and file for explain', async () => {
-  const result = describeOperations('dossier', { operations: [explainId] });
+const scenarioId = 'features.catala.run_scenario';
+
+it.each([explainId, scenarioId])('accepts only optional program, scope and file for %s', async (id) => {
+  const result = describeOperations('dossier', { operations: [id] });
   const operation = result.ok && result.operations[0];
   if (!operation || !operation.disponible) throw new Error('Missing Catala explanation');
   expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['program', 'scope', 'file']);
@@ -688,15 +690,23 @@ it('accepts only optional program, scope and file for explain', async () => {
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
     for (const key of ['date', 'source', 'excerpt', 'title', 'variable']) {
-      expect(await session.call('act', explainId, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+      expect(await session.call('act', id, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
     }
   } finally {
     await session.close();
   }
 });
 
-it('marks explain as an idempotent write', () => {
-  const result = describeOperations('dossier', { operations: [explainId] });
+it('describes scenario results and how to list scenarios', () => {
+  const result = describeOperations('dossier', { operations: [scenarioId] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: 'Run a scenario (a scope without inputs) and return its output values and a short trace. Omit scope to get the scenario names.',
+    inputSchema: { properties: { scope: { description: 'Scenario to run: a scope without inputs. Omit it to list the names.' } } },
+  });
+});
+
+it.each([explainId, scenarioId])('marks %s as an idempotent write', (id) => {
+  const result = describeOperations('dossier', { operations: [id] });
   expect(result.ok && result.operations[0]).toMatchObject({ classification: 'action', annotations: { destructiveHint: false, idempotentHint: true } });
 });
 
@@ -709,7 +719,7 @@ it('describes the scope requirement and writes for explain', () => {
 
 const exceptionsId = 'features.catala.show_exceptions';
 
-it.each([proveId, explainId, exceptionsId])('ends the blank program error with one period for %s', async (id) => {
+it.each([proveId, explainId, exceptionsId, scenarioId])('ends the blank program error with one period for %s', async (id) => {
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
     const args = { program: ' ', scope: 'Prime', ...(id === exceptionsId ? { variable: 'montant' } : {}) };

@@ -672,7 +672,13 @@
             "catala",
             "executer"
           ],
-          "role": "Run a scenario and show its trace."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Run a scenario (a scope without inputs) and return its output values and a short trace. Omit scope to get the scenario names."
         },
         {
           "nom": "test_skeleton",

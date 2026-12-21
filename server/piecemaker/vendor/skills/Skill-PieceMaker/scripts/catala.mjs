@@ -634,11 +634,11 @@ function explanationFiles(directory, files) {
   return files.filter((file) => [...scopeInputs(directory, file).values()].includes(false));
 }
 
-function scopeInputMessage(directory, files, scope) {
+function scopeInputMessage(directory, files, scope, run = false) {
   const choices = explanationFiles(directory, files);
   const file = choices.find((name) => isTestFile(directory, name)) ?? choices[0];
-  const next = file ? `Call explain with file ${file} and omit scope to list them.` : 'Add a test scope without inputs.';
-  return `${scope} needs inputs. Explain needs a scope without inputs. ${next}`;
+  const next = file ? `Call ${run ? 'run_scenario' : 'explain'} with file ${file} and omit scope to list them.` : 'Add a test scope without inputs.';
+  return `${scope} needs inputs. ${run ? 'Run' : 'Explain'} needs a scope without inputs. ${next}`;
 }
 
 function requireAgentName(field, value, names, scope) {
@@ -661,9 +661,9 @@ async function agentScopeFile(context, program, flags, files = sourceFiles(progr
   const graph = await context.run(command, args, { cwd: program.directory, env: packEnv(context.pack, context.env) });
   if (graph.code !== 0) throw new Error(`Cannot list scopes in ${file}. Run verify_program.`);
   const scopes = Object.values(JSON.parse(graph.stdout).inter_scopes.nodes);
-  if (context.commande === 'expliquer') {
+  if (context.commande === 'expliquer' || context.commande === 'executer') {
     const inputs = scopeInputs(program.directory, file);
-    if (inputs.get(flags.scope)) throw new TypeError(scopeInputMessage(program.directory, files, flags.scope));
+    if (inputs.get(flags.scope)) throw new TypeError(scopeInputMessage(program.directory, files, flags.scope, context.commande === 'executer'));
     const available = inputs.size ? scopes.filter((name) => inputs.get(name) === false) : scopes;
     if (!available.length) {
       const choices = explanationFiles(program.directory, files.filter((name) => name !== file));
@@ -898,13 +898,40 @@ async function exceptions(context, program, flags) {
 }
 
 async function executer(context, program, flags) {
-  const scope = requireScope(flags, 'ChampSansEntrees');
+  const agent = context.language === 'en' && context.commande === 'executer';
+  const scope = agent ? flags.scope : requireScope(flags, 'ChampSansEntrees');
   const files = sourceFiles(program.directory);
-  const file = chosenFile(program, flags, () => (files.length === 1 ? files[0] : null));
+  const file = agent ? await agentScopeFile(context, program, flags, files) : chosenFile(program, flags, () => (files.length === 1 ? files[0] : null));
   const stdlib = context.pack.env?.CATALA_STDLIB ? [`--stdlib=${context.pack.env.CATALA_STDLIB}`] : [];
   const { entry, result } = await check(context, program.directory, 'execution', 'catala', ['interpret', '--color=never', '--message-format=gnu', ...stdlib, '--whole-program', '--trace', '-I', '.', file, '-s', scope]);
   const output = `${result.stdout}${result.stderr}`.trim();
   const lines = output.split('\n');
+  if (agent) {
+    if (!entry.passed) {
+      const diagnostic = result.stderr.trim() || output;
+      if (/--input\b|(?:requires?|needs?) inputs?\b/i.test(diagnostic)) throw new TypeError(scopeInputMessage(program.directory, files, scope, true));
+      const cause = /assertion/i.test(diagnostic) ? 'An assertion failed. Check the expected value.'
+        : /division by zero|divide by zero/i.test(diagnostic) ? 'Division by zero. Check the divisor.'
+        : /no (?:applicable )?rule|empty error|no definition/i.test(diagnostic) ? 'No rule applies. Add a rule for this case.'
+        : /conflict|overlap|multiple rules/i.test(diagnostic) ? 'Rules conflict. Make the conditions mutually exclusive.'
+        : 'Catala could not run the scenario. Run verify_program.';
+      throw new Error([cause, ...diagnostic.split(/\r?\n/).slice(0, 10)].join('\n'));
+    }
+    const values = [];
+    const trace = [];
+    for (const line of lines) {
+      const match = line.match(/^\[RESULT\]\s*(?:[^:]+:\s*)?([^=]+?)\s*=\s*(.*)$/);
+      if (match) values.push(`${match[1]} = ${match[2].length > 100 ? match[2].slice(0, 97) + '...' : match[2]}`);
+      else trace.push(line);
+    }
+    return [
+      `Program: ${program.name} File: ${file} Scope: ${scope}`,
+      ...values,
+      ...trace.slice(0, 30),
+      ...(trace.length > 30 ? [`... (${trace.length - 30} more lines in .piecemaker/catala/${program.name}/resultats/execution.log)`] : []),
+      'Call explain on this scope to see how each value is computed.',
+    ].join('\n');
+  }
   const shown = lines.length > 200 ? [...lines.slice(0, 200), `… trace tronquée : ${lines.length - 200} ligne(s) de plus dans resultats/execution.log.`] : lines;
   if (!entry.passed) throw new Error(`Exécution échouée ${file} › ${scope} :\n${shown.join('\n')}`);
   return `Exécution ${file} › ${scope} (trace) :\n${shown.join('\n')}`;
@@ -1179,11 +1206,12 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return lines.join('\n');
   }
   if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
-  if (commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || (commande === 'exceptions' && language === 'en')) {
+  if (commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || (['exceptions', 'executer'].includes(commande) && language === 'en')) {
     const program = selectProgram(cwd, programme, language);
     if (!context.pack && language === 'en') throw new Error('Start the PieceMaker desktop app to install the Catala pack.');
     requirePack(context);
     if (commande === 'exceptions') return exceptions(context, program, flags);
+    if (commande === 'executer') return executer(context, program, flags);
     if (commande === 'expliquer') return expliquer(context, program, flags);
     return commande === 'preuve' ? preuve(context, program, flags) : formater(context, program);
   }

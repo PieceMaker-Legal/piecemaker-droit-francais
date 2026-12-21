@@ -1177,7 +1177,7 @@ async function catala(api, positional, flags, resolved) {
   const [, commande, ...args] = positional;
   if (!CATALA_COMMANDS.includes(commande)) usage(`catala attend ${CATALA_COMMANDS.join(', ')}.`);
   const verify = commande === 'verifier';
-  const englishProgramCommand = verify || commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || commande === 'exceptions';
+  const englishProgramCommand = verify || commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || commande === 'exceptions' || commande === 'executer';
   if (englishProgramCommand && (flags.programme === true || flags.programme?.trim() === '')) fail('Set program to a valid name or omit it.');
   if (flags.programme === true) usage('Indiquez une valeur pour --programme.');
   const input = { commande, cwd: path.resolve(resolved), flags, args, ...(flags.programme ? { programme: String(flags.programme) } : {}) };
