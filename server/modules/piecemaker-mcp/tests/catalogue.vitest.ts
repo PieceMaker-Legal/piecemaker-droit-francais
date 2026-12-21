@@ -521,6 +521,37 @@ it('requests a JSON object for missing or invalid write_board data', async () =>
   }
 });
 
+const listPrograms = 'features.catala.list_programs';
+
+it('list_programs accepts no parameters and rejects unknown keys', async () => {
+  const result = describeOperations('dossier', { operations: [listPrograms] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala list operation');
+  expect(operation.inputSchema.properties ?? {}).toEqual({});
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', listPrograms, { program: 'prime' }))
+      .toMatchObject({
+        refused: true,
+        message: 'Invalid arguments. Unknown parameter: program. This tool takes no parameters. Call it with {}.',
+      });
+  } finally {
+    await session.close();
+  }
+});
+
+it('list_programs is read-only', () => {
+  const result = describeOperations('dossier', { operations: [listPrograms] });
+  expect(result.ok && result.operations[0]).toMatchObject({ annotations: { readOnlyHint: true } });
+});
+
+it('list_programs describes each line', () => {
+  const result = describeOperations('dossier', { operations: [listPrograms] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: "List the Catala programs of the case and the result of their last check. Each program line shows the name, result (passed or failed) and UTC check time, or 'never checked'. The last line gives the next step.",
+  });
+});
+
 it('describes the Catala checks, reports and next step', () => {
   const result = describeOperations('dossier', { operations: ['features.catala.verify_program'] });
   expect(result.ok && result.operations[0]).toMatchObject({

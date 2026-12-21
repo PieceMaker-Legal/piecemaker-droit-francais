@@ -83,7 +83,11 @@ function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutc
         return `Unknown parameter: ${keys.join(', ')}. Expected keys: ${reviewQuestionKeys}.`;
       }
       const parameters = Object.keys(operationInputSchema(operation).properties ?? {});
-      return `Unknown parameter: ${keys.join(', ')}.` + (path ? '' : ` Parameters: ${parameters.join(', ') || 'none'}.`);
+      const message = `Unknown parameter: ${keys.join(', ')}.`;
+      if (path) return message;
+      return parameters.length
+        ? `${message} Parameters: ${parameters.join(', ')}.`
+        : `${message} This tool takes no parameters. Call it with {}.`;
     }
     return `${path ? path + ': ' : ''}${issue.message}.`;
   });

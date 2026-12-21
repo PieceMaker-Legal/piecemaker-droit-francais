@@ -982,6 +982,29 @@ test('a contract anchors its rules to clauses and needs no premise for its hypot
   assert.match(catalaDocumentation(unanchored, { contract: true }).errors.map((error) => error.message).join('\n'), /règle sans clause ni texte/);
 });
 
+test('list_programs gives the agent UTC results and keeps the panel in French', async (t) => {
+  const { dossier, cleanup } = scratch();
+  t.after(cleanup);
+  const deps = { credentials: null, findPack: () => ({}), python: null };
+  const list = () => run(['catala', 'lister'], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  assert.equal(await list(), 'No Catala programs found — create .piecemaker/catala/<program>/clerk.toml.');
+  const finished_utc = '2026-03-04T08:09:37.000Z';
+  for (const [name, passed] of [['bonus', true], ['prime', false]]) {
+    const results = path.join(program(dossier, name), 'resultats');
+    fs.mkdirSync(results);
+    fs.writeFileSync(path.join(results, 'verification.json'), JSON.stringify({ passed, finished_utc }));
+  }
+  program(dossier, 'total');
+  assert.equal(await list(), [
+    'bonus: passed, checked 2026-03-04 08:09 UTC',
+    'prime: failed, checked 2026-03-04 08:09 UTC',
+    'total: never checked',
+    'To check a program, run verify_program with program set to its name.',
+  ].join('\n'));
+  assert.equal(await runCatala({ commande: 'lister', cwd: dossier, deps }),
+    `bonus : vérifié le ${finished_utc}\nprime : à corriger le ${finished_utc}\ntotal : jamais vérifié`);
+});
+
 function verifyFixture(t) {
   const { home, dossier, cleanup } = scratch();
   t.after(cleanup);

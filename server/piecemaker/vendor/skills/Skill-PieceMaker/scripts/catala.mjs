@@ -967,11 +967,20 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
   }
   if (commande === 'lister') {
     const names = listPrograms(cwd);
-    if (!names.length) return 'Aucun programme Catala dans .piecemaker/catala/.';
-    return names.map((name) => {
+    if (!names.length) return language === 'en'
+      ? 'No Catala programs found — create .piecemaker/catala/<program>/clerk.toml.'
+      : 'Aucun programme Catala dans .piecemaker/catala/.';
+    const lines = names.map((name) => {
       const report = readJson(path.join(programsRoot(cwd), name, 'resultats', 'verification.json'));
+      if (language === 'en') {
+        if (!report) return `${name}: never checked`;
+        const checked = report.finished_utc.slice(0, 16).replace('T', ' ');
+        return `${name}: ${report.passed ? 'passed' : 'failed'}, checked ${checked} UTC`;
+      }
       return `${name} : ${report ? `${report.passed ? 'vérifié' : 'à corriger'} le ${report.finished_utc}` : 'jamais vérifié'}`;
-    }).join('\n');
+    });
+    if (language === 'en') lines.push('To check a program, run verify_program with program set to its name.');
+    return lines.join('\n');
   }
   if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
   if (commande === 'section') return section(context, selectProgram(cwd, programme), flags);

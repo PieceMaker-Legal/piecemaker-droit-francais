@@ -1180,7 +1180,7 @@ async function catala(api, positional, flags, resolved) {
   if (verify && (flags.programme === true || flags.programme?.trim() === '')) fail('Set program to a valid name or omit it.');
   if (flags.programme === true) usage('Indiquez une valeur pour --programme.');
   const input = { commande, cwd: path.resolve(resolved), flags, args, ...(flags.programme ? { programme: String(flags.programme) } : {}) };
-  if (verify) input.language = 'en';
+  if (verify || commande === 'lister') input.language = 'en';
   if (verify && api.catalaCitations) input.deps = { citations: api.catalaCitations };
   const updatePanel = ['verifier', 'preuve', 'catleg', 'expliquer'].includes(commande) && api.catalaUpdated;
   try {

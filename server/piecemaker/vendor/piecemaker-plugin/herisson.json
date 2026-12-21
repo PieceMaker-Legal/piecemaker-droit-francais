@@ -597,7 +597,9 @@
             "catala",
             "lister"
           ],
-          "role": "List the Catala programs of the case."
+          "readOnly": true,
+          "role": "List the Catala programs of the case and the result of their last check. Each program line shows the name, result (passed or failed) and UTC check time, or 'never checked'. The last line gives the next step.",
+          "parametres": {}
         },
         {
           "nom": "show_environment",
