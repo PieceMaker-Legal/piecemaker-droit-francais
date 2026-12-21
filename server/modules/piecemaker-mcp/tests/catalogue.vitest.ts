@@ -819,3 +819,37 @@ it('describes the source, credentials and report for check_articles', () => {
     description: 'Check that the articles cited in a Catala program are in force at a date, against Légifrance. Needs Légifrance credentials. Writes resultats/catleg.json.',
   });
 });
+
+const sectionId = 'features.catala.add_section';
+
+it('requires file, source and excerpt and accepts only section fields', async () => {
+  const result = describeOperations('dossier', { operations: [sectionId] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing add_section');
+  const fields = ['program', 'file', 'source', 'excerpt', 'title'];
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(fields);
+  expect(operation.inputSchema.required).toEqual(['file', 'source', 'excerpt']);
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  const args = { file: 'rules.catala_fr', source: 'LEGIARTI000000000001', excerpt: 'La prime est due.' };
+  try {
+    for (const key of ['scope', 'variable', 'date']) {
+      expect(await session.call('act', sectionId, { ...args, [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+    }
+    for (const key of fields) {
+      expect(await session.call('act', sectionId, { ...args, [key]: '  ' })).toMatchObject({
+        refused: true, message: expect.stringContaining(`Invalid arguments. ${key}: `),
+      });
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+it('describes add_section as a write without idempotence', () => {
+  const result = describeOperations('dossier', { operations: [sectionId] });
+  const operation = result.ok && result.operations[0];
+  expect(operation && operation.disponible && operation.annotations).toEqual({});
+  expect(operation).toMatchObject({
+    description: 'Add a section to a Catala file: the official text of a Légifrance or Judilibre source, with a verified word-for-word excerpt. Write the catala block under it next.',
+  });
+});

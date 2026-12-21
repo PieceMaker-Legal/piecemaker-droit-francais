@@ -1647,3 +1647,65 @@ test('check_articles summarizes files and limits article problems to ten', async
   assert.match(await check({ fichier: 'test.catala_fr', au: 'today' }), /Date: 2026-03-04 \(date parameter\)\ntest.catala_fr: 1 article, all in force/);
   assert.equal(report().passed, true);
 });
+
+function sectionFixture(t) {
+  const { dossier, home, cleanup } = scratch();
+  t.after(cleanup);
+  const directory = program(dossier, 'prime', {});
+  const id = 'LEGIARTI000000000001';
+  const file = 'rules.catala_fr';
+  const texte = 'La prime fictive est due.';
+  fs.mkdirSync(path.join(home, 'articles'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'articles', id + '.json'), JSON.stringify({ reponse: { article: { id, num: '1', texte } } }));
+  const deps = { env: { PIECEMAKER_HOME: home }, homeDir: home, python: null, credentials: null };
+  const add = ({ source = id, fichier = file, extrait = texte, extra = [] } = {}) => run(
+    ['catala', 'section', '--fichier', fichier, '--source', source, '--extrait', extrait, ...extra],
+    { cwd: dossier, deps: { catalaFn: input => runCatala({ ...input, deps }) } },
+  );
+  return { add, deps, dossier, directory, file, id, texte };
+}
+
+test('add_section validates the program and target before source lookup', async t => {
+  const { add } = sectionFixture(t);
+  await assert.rejects(add({ extra: ['--programme', 'absent'] }), { message: 'Unknown program "absent". Set program to one of these names: prime.' });
+  for (const fichier of ['../x.catala_fr', 'notes.txt', 'resultats/x.catala_fr', 'rules.catala_en']) {
+    await assert.rejects(add({ fichier }), { message: `Invalid file "${fichier}". Set file to a .catala_fr path inside the program folder, outside resultats/.` });
+  }
+});
+
+test('add_section rejects invalid fields before a cache miss', async t => {
+  const { add } = sectionFixture(t);
+  const source = 'LEGIARTI000000000002';
+  await assert.rejects(add({ source: 'bad' }), /Invalid source "bad".*12 digits/);
+  await assert.rejects(add({ source, extrait: '« »' }), /Invalid excerpt "« »".*word for word/);
+  await assert.rejects(add({ source, extra: ['--titre', 'A | B'] }), /Invalid title "A \| B".*without \|/);
+});
+
+test('add_section explains cache misses, missing articles and excerpt mismatches', async t => {
+  const { add, deps, id } = sectionFixture(t);
+  for (const source of ['LEGIARTI000000000002', 'JORFARTI000000000001']) {
+    await assert.rejects(add({ source }), { message: `${source} is not in the local cache. Call legal.consulter_article with this ID, then call add_section again.` });
+  }
+  for (const source of ['JURITEXT000000000001', 'CETATEXT000000000001', 'CONSTEXT000000000001']) {
+    await assert.rejects(add({ source }), { message: `${source} is not in the local cache. Call legal.consulter_decision with this ID, then call add_section again.` });
+  }
+  await assert.rejects(add({ extrait: 'Texte inventé.' }), { message: `The excerpt is not in the text of ${id}. Copy it word for word from the official text, or mark a cut with …` });
+  Object.assign(deps, { python: 'python', credentials: {}, run: async () => ({ code: 1, stdout: '' }) });
+  await assert.rejects(add({ source: 'LEGIARTI000000000002' }), { message: 'LEGIARTI000000000002 was not found on Légifrance. Check the ID.' });
+});
+
+test('add_section reports the relative line and excerpt alignment', async t => {
+  const { add, id, file } = sectionFixture(t);
+  assert.equal(await add(), `Section added: ${file}:1 (Article 1 | ${id}). Write its catala block under the text, then call verify_program.`);
+  assert.equal(await add({ fichier: 'sub/test.catala_fr', extrait: 'La prime … est due.', extra: ['--titre', 'Prime'] }), `Section added: sub/test.catala_fr:1 (Prime | ${id}). The excerpt was aligned with the official text. Write its catala block under the text, then call verify_program.`);
+});
+
+test('section refuses duplicate headers in both languages without changing the file', async t => {
+  const { add, deps, dossier, directory, file, id, texte } = sectionFixture(t);
+  await add();
+  const target = path.join(directory, file);
+  const before = fs.readFileSync(target, 'utf8');
+  await assert.rejects(add(), { message: `File ${file} already has a section for ${id}. Edit that section instead.` });
+  await assert.rejects(runCatala({ commande: 'section', cwd: dossier, deps, flags: { fichier: file, source: id, extrait: texte } }), /contient déjà une section/);
+  assert.equal(fs.readFileSync(target, 'utf8'), before);
+});

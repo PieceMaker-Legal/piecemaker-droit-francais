@@ -162,6 +162,14 @@ const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'add_section':
+      return {
+        program: z.string().regex(/\S/, 'Set program to a valid name or omit it').optional().describe('Omit program to use the only program. If there are several programs, specify one name from list_programs.'),
+        file: z.string().regex(/\S/, 'Set file to a .catala_fr path inside the program folder, outside resultats/').describe('Catala file to write, relative to the program folder, for example rules.catala_fr. The tool creates it or adds the section at its end.'),
+        source: z.string().regex(/\S/, 'Set source to a Légifrance or Judilibre ID').describe('Légifrance or Judilibre ID: LEGIARTI, JORFARTI, JURITEXT, CETATEXT or CONSTEXT followed by 12 digits.'),
+        excerpt: z.string().regex(/\S/, 'Copy the applied passage word for word from the official text').describe('The applied passage, copied word for word from the official text. Mark a cut with …'),
+        title: z.string().regex(/\S/, 'Set title to a section title without | or omit it').optional().describe('Section title without |. The default is the article number from the official text.'),
+      };
     case 'check_articles':
       return {
         program: z.string().regex(/\S/, 'Set program to a valid name or omit it').optional().describe('Omit program to use the only program. If there are several programs, specify one name from list_programs.'),

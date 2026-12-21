@@ -714,7 +714,14 @@
             "catala",
             "section"
           ],
-          "role": "Add a section with a verified excerpt and the official text."
+          "parametres": {
+            "program": "--programme",
+            "file": "--fichier",
+            "source": "--source",
+            "excerpt": "--extrait",
+            "title": "--titre"
+          },
+          "role": "Add a section to a Catala file: the official text of a Légifrance or Judilibre source, with a verified word-for-word excerpt. Write the catala block under it next."
         }
       ]
     },

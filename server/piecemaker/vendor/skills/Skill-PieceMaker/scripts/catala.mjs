@@ -1157,42 +1157,57 @@ const wrapped = (paragraph) => paragraph.split(' ').reduce((lines, word) => {
   return lines;
 }, []).join('\n');
 
-async function officialSource(context, cwd, id) {
-  if (/^(?:LEGIARTI|JORFARTI)/.test(id)) {
-    if (!cachedArticle(context.env, context.homeDir, id) && (!context.python || !context.credentials)) throw new Error(`${id} absent du cache local : lisez l'article avec consulter_article (MCP legifrance), puis relancez.`);
+async function officialSource(context, cwd, id, agent) {
+  const isArticle = /^(?:LEGIARTI|JORFARTI)/.test(id);
+  const missing = `${id} is not in the local cache. Call ${isArticle ? 'legal.consulter_article' : 'legal.consulter_decision'} with this ID, then call add_section again.`;
+  if (isArticle) {
+    if (!cachedArticle(context.env, context.homeDir, id) && (!context.python || !context.credentials)) throw new Error(agent ? missing : `${id} absent du cache local : lisez l'article avec consulter_article (MCP legifrance), puis relancez.`);
     const response = await articleResponse(context, cwd, id);
     let article;
     try { article = JSON.parse(response.stdout).article; } catch {}
-    if (response.code !== 0 || article?.id !== id || !article?.texte) throw new Error(`${id} introuvable sur Légifrance : vérifiez l'identifiant ou lisez l'article avec consulter_article (MCP legifrance).`);
+    if (response.code !== 0 || article?.id !== id || !article?.texte) throw new Error(agent ? `${id} was not found on Légifrance. Check the ID.` : `${id} introuvable sur Légifrance : vérifiez l'identifiant ou lisez l'article avec consulter_article (MCP legifrance).`);
     const nota = paragraphs(article.notaHtml, article.nota);
     return { titre: article.num ? `Article ${article.num}` : '', paragraphes: [...paragraphs(article.texteHtml, article.texte), ...(nota.length ? ['NOTA :', ...nota] : [])] };
   }
   const entry = cachedDecision(context.env, context.homeDir, id);
-  if (!entry) throw new Error(`${id} absent du cache local : lisez la décision avec consulter_decision (MCP legifrance), puis relancez.`);
+  if (!entry) throw new Error(agent ? missing : `${id} absent du cache local : lisez la décision avec consulter_decision (MCP legifrance), puis relancez.`);
   return { titre: entry.titre, paragraphes: paragraphs(entry.reponse?.text?.texteHtml, entry.texte) };
 }
 
 async function section(context, program, flags) {
-  const id = typeof flags.source === 'string' ? flags.source.trim() : '';
-  if (!SECTION_SOURCE.test(id)) throw new TypeError('Indiquez --source LEGIARTI…, JORFARTI…, JURITEXT…, CETATEXT… ou CONSTEXT… : le préfixe suivi de 12 chiffres.');
-  const extrait = typeof flags.extrait === 'string' ? flags.extrait.replace(/\s+/g, ' ').replace(/^[\s«]+|[\s»]+$/g, '') : '';
-  if (!extrait) throw new TypeError('Indiquez --extrait "passage appliqué, recopié mot pour mot".');
-  const target = path.resolve(program.directory, typeof flags.fichier === 'string' ? flags.fichier : '');
+  const agent = context.language === 'en' && context.commande === 'section';
+  const input = typeof flags.fichier === 'string' ? flags.fichier : '';
+  const target = path.resolve(program.directory, input);
   const relative = path.relative(program.directory, target);
   const parts = relative.split(path.sep);
-  if (!SOURCE.test(target) || path.isAbsolute(relative) || parts.some((part) => part === '..' || IGNORED.has(part) || part.startsWith('.'))) throw new TypeError(`Indiquez --fichier <nom>.catala_fr, dans .piecemaker/catala/${program.name}/ (hors resultats/).`);
-  const source = await officialSource(context, program.directory, id);
-  const titre = (typeof flags.titre === 'string' ? flags.titre : source.titre || '').replace(/\s+/g, ' ').trim();
-  if (!titre || titre.includes('|')) throw new TypeError('Indiquez --titre "…", sans « | » : "Article 1224" ou "Cass. civ. 3e, 1er janvier 2024, n° 00-00.000".');
+  const validFile = agent ? !path.isAbsolute(input) && target.endsWith('.catala_fr') : SOURCE.test(target);
+  if (!validFile || path.isAbsolute(relative) || parts.some((part) => part === '..' || IGNORED.has(part) || part.startsWith('.'))) {
+    throw new TypeError(agent ? `Invalid file "${input}". Set file to a .catala_fr path inside the program folder, outside resultats/.` : `Indiquez --fichier <nom>.catala_fr, dans .piecemaker/catala/${program.name}/ (hors resultats/).`);
+  }
+  const id = typeof flags.source === 'string' ? flags.source.trim() : '';
+  if (!SECTION_SOURCE.test(id)) throw new TypeError(agent ? `Invalid source "${id}". Set source to LEGIARTI, JORFARTI, JURITEXT, CETATEXT or CONSTEXT followed by 12 digits.` : 'Indiquez --source LEGIARTI…, JORFARTI…, JURITEXT…, CETATEXT… ou CONSTEXT… : le préfixe suivi de 12 chiffres.');
+  const extrait = typeof flags.extrait === 'string' ? flags.extrait.replace(/\s+/g, ' ').replace(/^[\s«]+|[\s»]+$/g, '') : '';
+  if (!extrait) throw new TypeError(agent ? `Invalid excerpt "${flags.extrait ?? ''}". Copy the applied passage word for word from the official text.` : 'Indiquez --extrait "passage appliqué, recopié mot pour mot".');
+  const title = typeof flags.titre === 'string' ? flags.titre.replace(/\s+/g, ' ').trim() : '';
+  const invalidTitle = () => new TypeError(agent ? `Invalid title "${title}". Set title to a section title without |.` : 'Indiquez --titre "…", sans « | » : "Article 1224" ou "Cass. civ. 3e, 1er janvier 2024, n° 00-00.000".');
+  if (flags.titre !== undefined && (!title || title.includes('|'))) throw invalidTitle();
+  const source = await officialSource(context, program.directory, id, agent);
+  const titre = title || (source.titre || '').replace(/\s+/g, ' ').trim();
+  if (!titre || titre.includes('|')) throw invalidTitle();
   const found = verifyQuoteAgainstSource(source.paragraphes.join('\n'), extrait);
-  if (!found.verified) throw new Error(`Extrait absent du texte de ${id} : recopiez-le mot pour mot depuis le texte officiel, ou marquez une coupure par « … ».`);
+  if (!found.verified) throw new Error(agent ? `The excerpt is not in the text of ${id}. Copy it word for word from the official text, or mark a cut with …` : `Extrait absent du texte de ${id} : recopiez-le mot pour mot depuis le texte officiel, ou marquez une coupure par « … ».`);
   const quote = (found.source_excerpt ?? extrait).replace(/\s+/g, ' ');
   const before = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
+  const file = parts.join('/');
+  if (new RegExp(`^#+[ \\t]+.*\\|[ \\t]*${id}\\s*$`, 'm').test(before)) {
+    throw new Error(agent ? `File ${file} already has a section for ${id}. Edit that section instead.` : `Le fichier ${file} contient déjà une section pour ${id}. Modifiez cette section.`);
+  }
   const head = before.trim() ? `${before.replace(/\s*$/, '')}\n\n` : '';
   const line = head ? head.split('\n').length : 1;
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, `${head}## ${titre} | ${id}\n\n« ${quote} »\n\n${source.paragraphes.map(wrapped).join('\n\n')}\n`);
-  return `Section ajoutée : .piecemaker/catala/${program.name}/${parts.join('/')}:${line} (${titre} | ${id}).${quote === extrait ? '' : ' Extrait aligné sur le texte officiel.'} Écrivez ensuite son bloc \`\`\`catala sous le texte.`;
+  if (agent) return `Section added: ${file}:${line} (${titre} | ${id}).${quote === extrait ? '' : ' The excerpt was aligned with the official text.'} Write its catala block under the text, then call verify_program.`;
+  return `Section ajoutée : .piecemaker/catala/${program.name}/${file}:${line} (${titre} | ${id}).${quote === extrait ? '' : ' Extrait aligné sur le texte officiel.'} Écrivez ensuite son bloc \`\`\`catala sous le texte.`;
 }
 
 function environmentText({ pack, status, python, credentials }, programs) {
@@ -1275,7 +1290,7 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return commande === 'preuve' ? preuve(context, program, flags) : formater(context, program);
   }
   if (commande === 'catleg' && language === 'en') return catleg(context, selectProgram(cwd, programme, language), flags);
-  if (commande === 'section') return section(context, selectProgram(cwd, programme), flags);
+  if (commande === 'section') return section(context, selectProgram(cwd, programme, language), flags);
   const pack = requirePack(context);
   if (commande === 'exec') {
     const [tool, ...rest] = args;
