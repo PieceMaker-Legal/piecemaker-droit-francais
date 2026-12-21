@@ -26,6 +26,13 @@ export const artifactToolContracts = {
             asset,
           },
         },
+        delete: {
+          description: 'Delete only when the lawyer asks. You cannot undo this action. Without path, delete the artifact and all its versions, files and assets. With path, delete only the asset with that id. Get the id from artifacts.Artifact.list with scope assets. The case folder keeps the source files (.html, .docx and asset sources). To remove a published file, call artifacts.Artifact.read with this url. In the same session, call artifacts.Artifact.publish with files {"<path>": null}.',
+          inputSchema: {
+            url: url.unwrap().min(1).describe('The artifact link or ID for deletion.'),
+            path: z.string().min(1).optional().describe('An asset id from artifacts.Artifact.list with scope assets. Omit path to delete the entire artifact.'),
+          },
+        },
         list: {
           description: `Find an artifact link before you call artifacts.Artifact.read or artifacts.Artifact.publish.
 mine (default) lists all artifacts of this case, from all sessions.

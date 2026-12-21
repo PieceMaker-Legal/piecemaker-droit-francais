@@ -22,7 +22,7 @@ const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
 function failure(error) {
   const message = error.code === 'invalid_argument'
-    ? `Invalid arguments. ${error.message.startsWith('file_path:') ? error.message : error.message.charAt(0).toUpperCase() + error.message.slice(1)}`
+    ? `Invalid arguments. ${/^(file_path|path):/.test(error.message) ? error.message : error.message.charAt(0).toUpperCase() + error.message.slice(1)}`
     : `${error.code ? `${error.code}: ` : ''}${error.message}`;
   return text([message, ...(error.details ? [JSON.stringify(error.details)] : [])].join('\n'), true);
 }
@@ -161,7 +161,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (customView) return text(header(result, ['Preview: Agent › Vue personnalisée']));
       return text([header(result, [`published: ${result.published_files.join(', ')}`]), result.created ? `\nShown in the Artifacts tab. Give the lawyer the link ${result.url}.` : '\nThe Artifacts tab shows the new version.'].join('\n'));
     } catch (error) {
-      if (['read', 'list', 'publish', 'save_view'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
+      if (['read', 'list', 'publish', 'save_view', 'delete'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
         if (action === 'read' && input.url === urlOf(CUSTOM_VIEW_ID)) {
           error.message = 'the custom view is empty. Call artifacts.Artifact.save_view to create it.';
         } else {

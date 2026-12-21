@@ -1592,6 +1592,36 @@
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
     {
+      "id": "mcp-artifacts--delete",
+      "titre": "Description (Artifact.delete)",
+      "quand": "À la consultation de artifacts.Artifact.delete.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Delete only when the lawyer asks."
+    },
+    {
+      "id": "mcp-artifacts--delete-url",
+      "titre": "Paramètre url (Artifact.delete)",
+      "quand": "À la consultation de artifacts.Artifact.delete.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The artifact link or ID for deletion."
+    },
+    {
+      "id": "mcp-artifacts--delete-path",
+      "titre": "Paramètre path (Artifact.delete)",
+      "quand": "À la consultation de artifacts.Artifact.delete.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "An asset id from artifacts.Artifact.list with scope assets."
+    },
+    {
       "id": "mcp-artifacts--list",
       "titre": "Description (Artifact.list)",
       "quand": "À la consultation de artifacts.Artifact.list.",
@@ -1909,7 +1939,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "Invalid arguments. ${error.message.startsWith"
+      "ancre": "Invalid arguments. ${/^(file_path|path):/.test(error.message)"
     },
     {
       "id": "mcp-artifacts--parametre-file-path-artifact",
@@ -2911,7 +2941,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/artifacts.mjs",
       "guillemet": "'",
-      "ancre": "path is an asset id (32 hex characters)."
+      "ancre": "path: must be an asset id (32 hex characters) from artifacts.Artifact.list scope assets."
     },
     {
       "id": "mcp-artifacts--erreur-asset-inconnu-suppression",
@@ -2921,7 +2951,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/artifacts.mjs",
       "guillemet": "`",
-      "ancre": "no asset ${assetId}."
+      "ancre": "No asset ${assetId}. Call artifacts.Artifact.list with scope assets to see the asset ids."
     },
     {
       "id": "mcp-artifacts--erreur-televersement-sur-un-artefact-word",

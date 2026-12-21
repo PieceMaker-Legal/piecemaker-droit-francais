@@ -402,18 +402,19 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
     /** @param {{ url: string, path?: string }} options */
     remove({ url, path: assetId }) {
       const meta = load(idOf(url));
-      if (assetId) {
-        if (!ASSET_ID.test(assetId)) fail('invalid_argument', 'path is an asset id (32 hex characters).');
-        const asset = (meta.assets ?? []).find((entry) => entry.id === assetId) ?? fail('not_found', `no asset ${assetId}.`);
+      if (assetId !== undefined) {
+        if (assetId === '') fail('invalid_argument', 'path: must not be empty.');
+        if (!ASSET_ID.test(assetId)) fail('invalid_argument', 'path: must be an asset id (32 hex characters) from artifacts.Artifact.list scope assets. To remove a published file, call artifacts.Artifact.read with this url. In the same session, call artifacts.Artifact.publish with files {"<path>": null}.');
+        const asset = (meta.assets ?? []).find((entry) => entry.id === assetId) ?? fail('not_found', `No asset ${assetId}. Call artifacts.Artifact.list with scope assets to see the asset ids.`);
         fs.rmSync(path.join(folder(meta.id), 'assets', asset.file), { force: true });
         meta.assets = meta.assets.filter((entry) => entry.id !== assetId);
         meta.updated_at = now();
         save(meta);
-        return { url: urlOf(meta.id), deleted_asset: assetId };
+        return { url: urlOf(meta.id), deleted_asset: assetId, note: 'The source file in the case folder is kept.' };
       }
       fs.rmSync(folder(meta.id), { recursive: true, force: true });
       seen.delete(meta.id);
-      return { url: urlOf(meta.id), deleted: true };
+      return { url: urlOf(meta.id), deleted: true, note: 'The source file in the case folder is kept.' };
     },
 
     pin(url, pinned) {

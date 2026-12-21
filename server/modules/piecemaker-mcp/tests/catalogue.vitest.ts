@@ -1000,6 +1000,32 @@ it('describes the artifact list scopes and parameters', () => {
   expect(description).toContain('The custom view (the interactive HTML view of the case, made with artifacts.Artifact.save_view) is not listed; read it with url=piecemaker://artifact/vue-personnalisee.');
 });
 
+it('describes only the artifact delete operation', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.delete'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.delete');
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toMatch(/^Delete only when the lawyer asks.*cannot undo.*all its versions, files and assets.*only the asset.*scope assets.*source files/);
+  expect(description).toContain('To remove a published file, call artifacts.Artifact.read with this url. In the same session, call artifacts.Artifact.publish with files {"<path>": null}.');
+  expect(inputSchema.required).toEqual(['url']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'path']);
+  expect(inputSchema.properties).toMatchObject({ url: { minLength: 1 }, path: { type: 'string', minLength: 1 } });
+});
+
+it.each<[Record<string, unknown>, string]>([
+  [{}, 'url: required string.'],
+  [{ url: '' }, 'url: must not be empty.'],
+  [{ url: 'example', path: '' }, 'path: must not be empty.'],
+  [{ url: 'example', x: true }, 'Unknown parameter: x. Parameters: url, path.'],
+])('rejects invalid artifact delete arguments %#', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.Artifact.delete', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
 it('describes only the artifact read operation', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.read'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.read');

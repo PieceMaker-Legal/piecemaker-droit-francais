@@ -238,13 +238,14 @@ test('publish accepts icon only on the first publish', async () => {
   assert.match((await call('Artifact', { url })).text, /version 2 of 2/);
 });
 
-test('read and publish suggest listing missing artifacts', async () => {
+test('read, publish and delete suggest listing missing artifacts', async () => {
   const { call } = await connect();
   const url = 'piecemaker://artifact/example';
   assert.deepEqual(await call('Artifact', { url }), {
     error: true, text: `not_found: No artifact found at ${url}. Call artifacts.Artifact.list to see the artifact links.`,
   });
   assert.deepEqual(await call('Artifact', { action: 'read', url }), await call('Artifact', { url }));
+  assert.deepEqual(await call('Artifact', { action: 'delete', url }), await call('Artifact', { url }));
 });
 
 test('publish suggests listing types for a missing template', async () => {
@@ -393,8 +394,37 @@ test('ArtifactComments recovers older completed reviews once, using files within
   assert.deepEqual(JSON.parse((await call('ArtifactComments', { action: 'read', url })).text), first);
 });
 
+test('delete rejects file names, empty paths and unknown asset ids without removing the artifact', async () => {
+  const { call, write } = await connect();
+  write('page.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
+  assert.deepEqual(await call('Artifact', { action: 'delete', url, path: '' }), {
+    error: true, text: 'Invalid arguments. path: must not be empty.',
+  });
+  assert.deepEqual(await call('Artifact', { action: 'delete', url, path: 'data.json' }), {
+    error: true, text: 'Invalid arguments. path: must be an asset id (32 hex characters) from artifacts.Artifact.list scope assets. To remove a published file, call artifacts.Artifact.read with this url. In the same session, call artifacts.Artifact.publish with files {"<path>": null}.',
+  });
+  const id = 'a'.repeat(32);
+  assert.deepEqual(await call('Artifact', { action: 'delete', url, path: id }), {
+    error: true, text: `not_found: No asset ${id}. Call artifacts.Artifact.list with scope assets to see the asset ids.`,
+  });
+});
+
+test('delete by asset id keeps the source file and the artifact', async () => {
+  const { call, write, root } = await connect();
+  write('page.html', PAGE);
+  write('data.json', '{}');
+  const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
+  const [{ id }] = JSON.parse((await call('Artifact', { action: 'publish', url, asset: true, file_path: 'data.json' })).text);
+  assert.deepEqual(JSON.parse((await call('Artifact', { action: 'delete', url, path: id })).text), {
+    url, deleted_asset: id, note: 'The source file in the case folder is kept.',
+  });
+  assert.equal(fs.readFileSync(path.join(root, 'data.json'), 'utf8'), '{}');
+  assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list', url, scope: 'assets' })).text), []);
+});
+
 test('open shows the Artifacts tab on the artifact, pin and delete', async () => {
-  const { call, write, calls } = await connect();
+  const { call, write, calls, root } = await connect();
   write('page.html', PAGE);
   const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
   const id = url.split('/').pop();
@@ -402,7 +432,10 @@ test('open shows the Artifacts tab on the artifact, pin and delete', async () =>
   assert.deepEqual(calls[0].slice(0, 4), ['tab', 'afficher', 'artifacts', id]);
   assert.equal(JSON.parse((await call('Artifact', { action: 'pin', url })).text).pinned, true);
   assert.equal(JSON.parse((await call('Artifact', { action: 'list', scope: 'pinned' })).text).length, 1);
-  assert.equal(JSON.parse((await call('Artifact', { action: 'delete', url })).text).deleted, true);
+  assert.deepEqual(JSON.parse((await call('Artifact', { action: 'delete', url })).text), {
+    url, deleted: true, note: 'The source file in the case folder is kept.',
+  });
+  assert.equal(fs.readFileSync(path.join(root, 'page.html'), 'utf8'), PAGE);
   assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list' })).text), []);
 });
 
