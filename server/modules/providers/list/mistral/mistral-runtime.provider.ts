@@ -10,7 +10,7 @@ import { recordLegacyVibeSessionOrigin } from '@/modules/providers/list/mistral/
 import { recordVibeMessageTime } from '@/modules/providers/list/mistral/mistral-message-times.js';
 import { readPlanCommand } from '@/modules/providers/list/mistral/mistral-plan-command.js';
 import { recordVibePlanMessage } from '@/modules/providers/list/mistral/mistral-plan-messages.js';
-import { buildVibeModelsEnvironment, VIBE_MODEL_PRESETS } from '@/modules/providers/list/mistral/mistral-vibe-models.js';
+import { buildVibeModelsEnvironment } from '@/modules/providers/list/mistral/mistral-vibe-models.js';
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
 import type { IProviderRuntime } from '@/shared/interfaces.js';
 import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/types.js';
@@ -71,9 +71,8 @@ const VIBE_ALIAS_BY_MODEL_ID: Record<string, string> = {
 };
 
 export function vibeModelAlias(model: string | null | undefined): string | undefined {
-  if (!model) return undefined;
-  const alias = VIBE_ALIAS_BY_MODEL_ID[model] ?? model;
-  return alias === 'local' || VIBE_MODEL_PRESETS.some((preset) => preset.alias === alias) ? alias : undefined;
+  if (!model || model === 'default') return undefined;
+  return VIBE_ALIAS_BY_MODEL_ID[model] ?? model;
 }
 
 export function resolveVibeHome(): string {

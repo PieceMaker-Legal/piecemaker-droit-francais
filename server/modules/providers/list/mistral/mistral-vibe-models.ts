@@ -36,10 +36,19 @@ export function vibeModelOption(alias: string, label: string, description?: stri
   };
 }
 
+/**
+ * Vibe only runs models its config declares. A model Mistral lists but no
+ * preset names (Mistral 5 Flash, Nano…) is declared under its own id, so
+ * VIBE_ACTIVE_MODEL never falls back silently to Vibe's active model.
+ */
 export function buildVibeModelsEnvironment(selectedAlias?: string, effort?: string): string {
   const thinking = effort ? VIBE_THINKING_BY_EFFORT[effort] : undefined;
-  return JSON.stringify(Object.fromEntries(VIBE_MODEL_PRESETS.map(({ adjustableReasoning, ...model }) => [
+  const models = Object.fromEntries(VIBE_MODEL_PRESETS.map(({ adjustableReasoning, ...model }) => [
     model.alias,
     adjustableReasoning && thinking && model.alias === selectedAlias ? { ...model, thinking } : model,
-  ])));
+  ]));
+  if (selectedAlias && selectedAlias !== 'local' && !models[selectedAlias]) {
+    models[selectedAlias] = { name: selectedAlias, provider: 'mistral', alias: selectedAlias, display_name: selectedAlias };
+  }
+  return JSON.stringify(models);
 }
