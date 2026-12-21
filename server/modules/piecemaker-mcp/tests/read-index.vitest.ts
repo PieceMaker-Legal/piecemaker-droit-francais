@@ -254,3 +254,51 @@ it('limits rerun_review to a required file and optional AI settings', () => {
   expect(pmArgv('tabular_review', 'rerun_review', { file: 'Example.json', ai: 'codex', ai_model: 'example' }))
     .toEqual(['tabular_review', 'relancer', '--fichier', 'Example.json', '--ia', 'codex', '--modele-ia', 'example']);
 });
+
+it('requires only file for read-only quotation checks', () => {
+  const id = 'features.tabular_review.verify_review';
+  const result = describeOperations('dossier', { operations: [id] });
+  if (!result.ok || !('inputSchema' in result.operations[0])) throw new Error(id);
+  expect(result.operations[0]).toMatchObject({ annotations: { readOnlyHint: true }, inputSchema: { required: ['file'] } });
+  const contract = findOperation(id)?.contract as { inputSchema: { args: { parse(input: unknown): unknown } } };
+  expect(() => pmArgv('tabular_review', 'verify_review', {})).toThrow('verify_review: missing parameter(s) file. Parameters: file.');
+  expect(() => contract.inputSchema.args.parse({})).toThrow('Set file to a review file from list_reviews');
+  expect(() => contract.inputSchema.args.parse({ file, ai: 'claude' })).toThrow();
+  expect(Object.keys((result.operations[0].inputSchema as { properties: object }).properties)).toEqual(['file']);
+});
+
+const verify = (name: string) => commandText(pmArgv('tabular_review', 'verify_review', { file: name }));
+const quotationReview = (quotes: string[]) => {
+  const target = path.join(project, REVIEW_FOLDER, 'Review.json');
+  const citations = quotes.map(quote => ({ document: 'Résumé.md', quote, verified: quote !== 'EXEMPLE' }));
+  fs.writeFileSync(target, JSON.stringify({
+    title: 'Review', category: 'documents', columns: [{ index: 2, name: 'Summary' }],
+    rows: [{ id: 'a', label: 'Example', status: 'done', documents: [{ source: 'Résumé.md' }] }],
+    cells: { a: { 2: { summary: 'Example', citations } } },
+  }));
+  return target;
+};
+
+it('checks current text without changing stored verification flags', async () => {
+  const target = quotationReview(['EXEMPLE', 'Exemple']);
+  const before = fs.readFileSync(target, 'utf8');
+  expect(await verify('Review.json')).toBe('File: Review.json\nAnswers with quotations: 1\nQuotations found: 2\nQuotations not found: 0\nAll quotations match the source documents.');
+  expect(fs.readFileSync(target, 'utf8')).toBe(before);
+});
+
+it('limits missing quotation details to ten and counts the rest', async () => {
+  quotationReview(Array(12).fill('Absent'));
+  const output = await verify('Review.json');
+  expect(output).toContain('Quotations found: 0\nQuotations not found: 12');
+  expect(output.match(/Row 1 \(Example\), Q2: quotation not found in Résumé.md/g)).toHaveLength(10);
+  expect(output).toContain('... and 2 more\nCall read_review with file Review.json to see the answers. Call rerun_review with file Review.json to answer the rows again.');
+});
+
+it('reports review status when there are no quotations', async () => {
+  quotationReview([]);
+  expect(await verify('Review.json')).toContain('No quotations to verify. Status: done.\nCall read_review with file Review.json to see the answers.');
+});
+
+it('rejects unknown review files before checking quotations', async () => {
+  await expect(verify('Unknown.json')).rejects.toThrow('Unknown review: Unknown.json. Call list_reviews to get review files.');
+});

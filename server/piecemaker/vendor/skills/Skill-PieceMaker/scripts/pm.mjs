@@ -920,6 +920,22 @@ async function tabularReview(api, positional, flags, resolved) {
   const action = positional[1];
   if (!REVIEW_ACTIONS.includes(action)) usage('tabular_review attend une action connue.');
   const project = path.resolve(resolved);
+  if (action === 'verifier' && flags.fichier !== undefined) {
+    const file = value(flags.fichier)?.trim();
+    if (!file) throw new Error('Set file to a review file from list_reviews.');
+    await api.refuseIndex(api.tabularFn, project, { fichier: file, language: 'en' });
+    const { answers, found, missing, problems, status } = await api.tabularFn({ action, project, fichier: file });
+    const lines = [`File: ${file}`, `Answers with quotations: ${answers}`, `Quotations found: ${found}`, `Quotations not found: ${missing}`];
+    const read = `Call read_review with file ${file} to see the answers.`;
+    for (const { row, label, question, document } of problems) {
+      lines.push(`Row ${row} (${label}), Q${question}: quotation not found in ${document}`);
+    }
+    if (missing > problems.length) lines.push(`... and ${missing - problems.length} more`);
+    if (!answers) lines.push(`No quotations to verify. Status: ${status}.`, read);
+    else if (missing) lines.push(`${read} Call rerun_review with file ${file} to answer the rows again.`);
+    else lines.push('All quotations match the source documents.');
+    return lines.join('\n');
+  }
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
   if (action === 'lire') return readReview(api, project, flags);
   if (action === 'lancer' && !value(flags.projet)?.trim()) throw new Error('Set draft to the draft ID from prepare_review.');

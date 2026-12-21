@@ -448,7 +448,10 @@
             "tabular_review",
             "verifier"
           ],
-          "role": "Verify the quotations of a review."
+          "readOnly": true,
+          "role": "Check the quotations in a review against the current case documents. Set file to a review file from list_reviews. The tool returns counts and up to 10 quotations that it cannot find. It does not change the review.",
+          "parametres": { "file": "--fichier" },
+          "required": ["file"]
         }
       ]
     },

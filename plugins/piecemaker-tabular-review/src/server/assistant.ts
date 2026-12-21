@@ -5,10 +5,11 @@ import path from 'node:path';
 import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
 import type { ClassificationFolder, Draft, Provider, Review, ReviewDetail, ReviewSummary, RowRequest, Template, TemplateColumn } from '../shared.js';
 import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, emptyColumns, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, isCellFilled, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
+import { verifyCitation } from './citations.js';
 import { addClassification, proposeClassification, readClassification, readClassificationProposal } from './classification.js';
 import { assertHostOrigin } from './classify.js';
 import { columnQuestions, reviewQuestionKeys, reviewQuestions } from './column-questions.js';
-import { listMarkdownDocuments } from './documents.js';
+import { listMarkdownDocuments, resolveMarkdownDocument } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
 import { assertProject, assertReviewFile, isInside, isRealPathInside, UserError } from './paths.js';
 import { legifranceConfigured, researchState, startResearch, validateFilters } from './research.js';
@@ -217,6 +218,39 @@ function indexRows(review: Review, documents: ReturnType<typeof listMarkdownDocu
   const incomplete = review.rows.filter((row) => emptyColumns(review, row.id).length);
   const missingSources = new Set(incomplete.filter((row) => row.documents.some((document) => !available.has(document.source.normalize('NFC')))));
   return { incomplete, missingSources };
+}
+
+async function verifyReview(project: string, file: string, launchers: AssistantLaunchers) {
+  const review = await readReview(project, file);
+  let answers = 0;
+  let found = 0;
+  let missing = 0;
+  const problems: { row: number; label: string; question: number; document: string }[] = [];
+  for (const [index, row] of review.rows.entries()) {
+    const cells = review.cells[row.id];
+    if (!cells || !Object.values(cells).some(cell => cell.citations?.length)) continue;
+    const documents = row.documents.flatMap(({ source }) => {
+      try {
+        return [{ name: source, text: fs.readFileSync(resolveMarkdownDocument(project, source), 'utf8') }];
+      } catch (error) {
+        if (error instanceof UserError) return [];
+        throw error;
+      }
+    });
+    for (const column of review.columns) {
+      const citations = cells[String(column.index)]?.citations;
+      if (!citations?.length) continue;
+      answers++;
+      for (const citation of citations) {
+        if (verifyCitation(documents, citation).verified) found++;
+        else {
+          missing++;
+          if (missing <= 10) problems.push({ row: index + 1, label: row.label, question: column.index, document: citation.document });
+        }
+      }
+    }
+  }
+  return { status: deriveStatus(review, launchers.isRunning(project, file)), answers, found, missing, problems };
 }
 
 async function readOut(project: string, file: string, launchers: AssistantLaunchers, input?: Input) {
@@ -541,6 +575,7 @@ export async function assistant(body: Input, launchers: AssistantLaunchers): Pro
   if (action === 'preparer') return prepare(project, body, launchers);
   if (action === 'lancer') return launch(project, body, launchers);
   if (action === 'index') return caseIndex(project, launchers);
+  if (action === 'verifier') return verifyReview(project, reviewName(project, body.fichier, true), launchers);
   if (action === 'lire') return readOut(project, reviewName(project, body.fichier), launchers, body);
   if (action === 'colonnes') return editColumns(project, body, launchers);
   if (action === 'arborescence') return classificationTree(project, body);

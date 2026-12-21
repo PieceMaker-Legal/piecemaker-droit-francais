@@ -302,6 +302,10 @@ test('check numérote préparation, index, raisonnements reliés par leur nom et
   fs.rmSync(dossier, { recursive: true, force: true });
 });
 
+test('tabular_review verifier refuse un fichier vide', async () => {
+  await assert.rejects(run(['tabular_review', 'verifier', '--fichier', ''], { deps: {} }), /Set file to a review file from list_reviews\./);
+});
+
 test('tabular_review verifier signale seulement les recherches bloquées', async () => {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-revue-'));
   const projets = [{ projet: 'p1', nom: 'Rupture fictive', mode: 'recherche', a_completer: ['questions'] }, { projet: 'p2', nom: 'Autre', mode: 'recherche' }, { projet: 'p3', nom: 'Index', index: true }];
