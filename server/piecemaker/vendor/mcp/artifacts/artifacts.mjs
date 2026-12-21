@@ -149,7 +149,7 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
 
   function load(id) {
     const file = metaFile(idOf(id));
-    if (!fs.existsSync(file)) fail('not_found', `no artifact ${urlOf(id)}.`);
+    if (!fs.existsSync(file)) fail('not_found', `No artifact found at ${urlOf(id)}.`);
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   }
 
@@ -158,7 +158,10 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
   function versionOf(meta, ver) {
     if (ver === undefined || ver === null || ver === '') return meta.versions.at(-1);
     const wanted = Number(String(ver).replace(/^v/, ''));
-    return meta.versions.find((entry) => entry.version === wanted) ?? fail('not_found', `${urlOf(meta.id)} has no version ${ver}.`);
+    const version = meta.versions.find((entry) => entry.version === wanted);
+    if (version) return version;
+    const available = meta.versions.length === 1 ? 'Only version 1 exists.' : `Versions: 1 to ${meta.versions.length}.`;
+    fail('not_found', `${urlOf(meta.id)} has no version ${ver}. ${available}`);
   }
 
   function summary(meta) {
@@ -364,19 +367,21 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
       const meta = load(idOf(url));
       seen.set(meta.id, meta.versions.at(-1)?.version ?? 0);
       const version = versionOf(meta, ver);
+      const info = { ...summary(meta), updated_at: version.published_at };
       if (meta.document && !/\.docx$/i.test(meta.document)) fail('permission_denied', 'Open this linked file in PieceMaker.');
       if (meta.document && (!published || published === meta.document)) {
         const document = artifactProjectFile(root, meta.document);
-        return { meta: summary(meta), version: version.version, path: document, file: path.resolve(root, document), type: contentTypeOf(document) };
+        return { meta: info, version: version.version, path: document, file: path.resolve(root, document), type: contentTypeOf(document) };
       }
-      if (meta.document) fail('not_found', `No file ${published} in this Word artifact.`);
+      if (meta.document) fail('not_found', `this Word artifact has one file: ${meta.document}. Read it without path, or with path=${meta.document}. Use the docx-cli skill to read its text.`);
+      const files = ['index.html', ...version.files].join(', ');
       if (published && ASSET_ID.test(published)) {
-        const asset = (meta.assets ?? []).find((entry) => entry.id === published) ?? fail('not_found', `no asset ${published}.`);
-        return { meta: summary(meta), version: version.version, path: published, file: path.join(folder(meta.id), 'assets', asset.file), type: asset.type };
+        const asset = (meta.assets ?? []).find((entry) => entry.id === published) ?? fail('not_found', `no asset ${published}. Files: ${files}.`);
+        return { meta: info, version: version.version, path: published, file: path.join(folder(meta.id), 'assets', asset.file), type: asset.type };
       }
       const file = published && published !== 'index.html' ? checkPublishedPath(published) : 'index.html';
-      if (file !== 'index.html' && !version.files.includes(file)) fail('not_found', `${urlOf(meta.id)} has no published file "${file}" in version ${version.version}.`);
-      return { meta: summary(meta), version: version.version, label: version.label, path: file, file: path.join(versionFolder(meta.id, version.version), file), type: contentTypeOf(file) ?? 'application/octet-stream' };
+      if (file !== 'index.html' && !version.files.includes(file)) fail('not_found', `${urlOf(meta.id)} has no published file "${file}" in version ${version.version}. Files: ${files}.`);
+      return { meta: info, version: version.version, label: version.label, files: file === 'index.html' && version.files.length ? files : undefined, path: file, file: path.join(versionFolder(meta.id, version.version), file), type: contentTypeOf(file) ?? 'application/octet-stream' };
     },
 
     /** @param {{ scope?: string, limit?: number, url?: string, type?: string }} [options] */

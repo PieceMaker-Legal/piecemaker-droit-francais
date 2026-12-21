@@ -973,6 +973,36 @@ it.each([
   }
 });
 
+it('describes only the artifact read operation', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.read'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.read');
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toMatch(/^Read an artifact by url\. Returns a header, then the page source \(no path\) or one file \(path\)\..*ver.*in the same MCP session \(the same connection\).*artifacts\.Artifact\.save_view.*piecemaker:\/\/artifact\/vue-personnalisee/);
+  expect(description).toContain('one file (path). For a Word artifact, it returns the file line only; use the docx-cli skill to read the .docx.');
+  expect(description).toContain('a file of the artifact, such as data.json, or the id of an uploaded asset (image or data file), from artifacts.Artifact.list with scope assets');
+  expect(description).toContain('To see the custom view (the interactive HTML view of the case, shown to the lawyer in the panel "Vue personnalisée"), use url=piecemaker://artifact/vue-personnalisee.');
+  expect(inputSchema.required).toEqual(['url']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'path', 'ver']);
+  expect(inputSchema.properties).toMatchObject({ url: { minLength: 1 }, path: { type: 'string' }, ver: { type: 'integer', minimum: 1 } });
+});
+
+it.each<[Record<string, unknown>, string]>([
+  [{}, 'url: required string.'],
+  [{ url: '' }, 'url: must not be empty.'],
+  [{ url: 'example', x: true }, 'Unknown parameter: x. Parameters: url, path, ver.'],
+  [{ url: 'example', ver: 'abc' }, 'ver: must be an integer.'],
+  [{ url: 'example', ver: 1.5 }, 'ver: must be an integer.'],
+  [{ url: 'example', ver: 0 }, 'ver: must be at least 1.'],
+])('rejects invalid artifact read arguments %#', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'artifacts.Artifact.read', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
 it('describes the case view and its HTML input only', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.save_view'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('save_view');

@@ -26,6 +26,14 @@ export const artifactToolContracts = {
             asset,
           },
         },
+        read: {
+          description: `Read an artifact by url. Returns a header, then the page source (no path) or one file (path). For a Word artifact, it returns the file line only; use the docx-cli skill to read the .docx. Use path for a file of the artifact, such as data.json, or the id of an uploaded asset (image or data file), from artifacts.Artifact.list with scope assets. Use ver for a specific version. Before you publish a new version, read the artifact in the same MCP session (the same connection). You can then call artifacts.Artifact.publish or artifacts.Artifact.save_view. To see the custom view (the interactive HTML view of the case, shown to the lawyer in the panel "Vue personnalisée"), use url=${urlOf(CUSTOM_VIEW_ID)}.`,
+          inputSchema: {
+            url: url.unwrap().min(1).describe('The artifact link or ID to read.'),
+            path: z.string().optional().describe('A file of the artifact, such as data.json, or an asset id from artifacts.Artifact.list with scope assets. Omit path to read the page.'),
+            ver: z.int('must be an integer').min(1, 'must be at least 1').optional().describe('The version to read. Omit ver to read the live version.'),
+          },
+        },
         save_view: {
           description: `Create or update the single interactive HTML view of the case in Agent › Vue personnalisée. The open panel updates automatically. First call artifacts.Artifact.read with url=${urlOf(CUSTOM_VIEW_ID)}. If it returns not_found, the view is empty. Call save_view to create it. Give file_path. Optional parameters are description, label, edits, files, capabilities and force. The result includes the view link, title, version, update time and preview location. Use artifacts.ArtifactData with the same url to store view data.`,
           inputSchema: {

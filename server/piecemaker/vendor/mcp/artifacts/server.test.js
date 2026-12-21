@@ -71,6 +71,19 @@ test('the server exposes the four artifact tools', async () => {
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ['Artifact', 'ArtifactComments', 'ArtifactData', 'ArtifactTemplates']);
 });
 
+test('read gives a case-relative path for a text file too large to display', async () => {
+  const { root, call, write } = await connect();
+  const content = 'x'.repeat(65537);
+  write('page.html', PAGE);
+  write('large.js', content);
+  const published = await call('Artifact', { file_path: 'page.html', files: { 'large.js': 'large.js' } });
+  const read = await call('Artifact', { action: 'read', url: urlIn(published.text), path: 'large.js' });
+  const match = /\(65537 bytes: too large to display\. Read the file at (.+)\.\)$/.exec(read.text);
+  assert.ok(match);
+  assert.equal(path.isAbsolute(match[1]), false);
+  assert.equal(fs.readFileSync(path.join(root, match[1]), 'utf8'), content);
+});
+
 test('publish creates an artifact titled by its <title>, then adds versions', async () => {
   const { call, write } = await connect();
   write('Artifacts/chrono.html', PAGE);
@@ -80,6 +93,7 @@ test('publish creates an artifact titled by its <title>, then adds versions', as
   const url = urlIn(first.text);
   assert.match(url, /^piecemaker:\/\/artifact\/chronologie-du-litige-[0-9a-f]{6}$/);
   assert.match(first.text, /version 1 of 1/);
+  assert.doesNotMatch(first.text, /access: writer/);
   assert.match(first.text, /published: index\.html, data\.json/);
 
   const second = await call('Artifact', { url, file_path: 'Artifacts/chrono.html', edits: [{ old_str: '<h1>v1</h1>', new_str: '<h1>v2</h1>' }], label: 'Deuxième jet' });
@@ -88,8 +102,13 @@ test('publish creates an artifact titled by its <title>, then adds versions', as
   assert.match(second.text, /data\.json/, 'files left out are kept');
 
   const read = await call('Artifact', { action: 'read', url });
+  assert.match(read.text, /file: index\.html \(version 2, label "Deuxième jet", text\/html/);
   assert.match(read.text, /<h1>v2<\/h1>/);
+  assert.doesNotMatch(read.text, /saved at:|\.piecemaker|access: writer/);
   const old = await call('Artifact', { action: 'read', url, ver: 1 });
+  assert.match(old.text, /version 1 of 2 \(live version: 2\).*\nfile: index\.html \(version 1,/);
+  const missing = await call('Artifact', { action: 'read', url, ver: 1, path: 'missing.js' });
+  assert.match(missing.text, /version 1\. Files: index\.html, data\.json\.$/);
   assert.match(old.text, /<h1>v1<\/h1>/);
   const data = await call('Artifact', { action: 'read', url, path: 'data.json' });
   assert.match(data.text, /"events"/);
@@ -101,11 +120,41 @@ test('publish creates an artifact titled by its <title>, then adds versions', as
   assert.equal(listed[0].description, 'Les dates du litige.');
 });
 
+test('read reports the only version when a later version does not exist', async () => {
+  const { call, write } = await connect();
+  write('page.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
+  const missing = await call('Artifact', { action: 'read', url, ver: 2 });
+  assert.equal(missing.text, `not_found: ${url} has no version 2. Only version 1 exists.`);
+});
+
+test('read shows the time and files of the requested version', async () => {
+  const { root, call, write } = await connect();
+  write('page.html', PAGE);
+  write('data.json', '{}');
+  const url = urlIn((await call('Artifact', { file_path: 'page.html', files: { 'data.json': 'data.json' } })).text);
+  const metadataPath = path.join(root, '.piecemaker', 'artifacts', 'items', url.split('/').pop(), 'artifact.json');
+  const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+  metadata.versions[0].published_at = '2025-01-01T00:00:00.000Z';
+  fs.writeFileSync(metadataPath, JSON.stringify(metadata));
+  await call('Artifact', { url, files: { 'data.json': null } });
+  const old = await call('Artifact', { action: 'read', url, ver: 1 });
+  assert.match(old.text, /updated 2025-01-01T00:00:00\.000Z/);
+  assert.match(old.text, /^files: index\.html, data\.json$/m);
+  const live = await call('Artifact', { action: 'read', url });
+  assert.match(live.text, /version 2 of 2/);
+  assert.doesNotMatch(live.text, /^files:/m);
+  const missing = await call('Artifact', { action: 'read', url, ver: 99 });
+  assert.equal(missing.text, `not_found: ${url} has no version 99. Versions: 1 to 2.`);
+});
+
 test('save_view keeps one versioned project view outside artifact galleries', async () => {
   const { call, write, calls, root } = await connect();
   const viewUrl = 'piecemaker://artifact/vue-personnalisee';
   write('view.html', PAGE);
-  assert.equal((await call('Artifact', { action: 'read', url: viewUrl })).error, true);
+  const empty = await call('Artifact', { action: 'read', url: viewUrl });
+  assert.equal(empty.error, true);
+  assert.equal(empty.text, 'not_found: the custom view is empty. Call artifacts.Artifact.save_view to create it.');
   const first = await call('Artifact', { action: 'save_view', file_path: 'view.html' });
   assert.equal(first.error, false, first.text);
   assert.match(first.text, /Preview: Agent › Vue personnalisée/);
@@ -189,13 +238,13 @@ test('publish accepts icon only on the first publish', async () => {
   assert.match((await call('Artifact', { url })).text, /version 2 of 2/);
 });
 
-test('only publish suggests listing missing artifacts', async () => {
+test('read and publish suggest listing missing artifacts', async () => {
   const { call } = await connect();
   const url = 'piecemaker://artifact/example';
   assert.deepEqual(await call('Artifact', { url }), {
-    error: true, text: `not_found: no artifact ${url}. Call artifacts.Artifact.list to see the artifact links.`,
+    error: true, text: `not_found: No artifact found at ${url}. Call artifacts.Artifact.list to see the artifact links.`,
   });
-  assert.equal((await call('Artifact', { action: 'read', url })).text, `not_found: no artifact ${url}.`);
+  assert.deepEqual(await call('Artifact', { action: 'read', url }), await call('Artifact', { url }));
 });
 
 test('publish suggests listing types for a missing template', async () => {
@@ -290,7 +339,7 @@ test('ArtifactData keeps a versioned database per artifact', async () => {
   assert.equal(JSON.parse((await call('ArtifactData', { action: 'update', url, collection: 'items', doc_id: 'kbis', data: { done: true }, if_version: 1 })).text).version, 2);
   const query = JSON.parse((await call('ArtifactData', { action: 'query', url, collection: 'items', query: { where: [['done', '==', true]] } })).text);
   assert.equal(query.documents[0].data.text, 'Kbis');
-  assert.match((await call('ArtifactData', { action: 'get', url: 'piecemaker://artifact/absent-000000', collection: 'items', doc_id: 'kbis' })).text, /no artifact/);
+  assert.match((await call('ArtifactData', { action: 'get', url: 'piecemaker://artifact/absent-000000', collection: 'items', doc_id: 'kbis' })).text, /No artifact found at/);
 });
 
 test('ArtifactComments opens the requested version and reads and answers saved review threads', async () => {
@@ -439,7 +488,13 @@ test('a Word artifact refers to the editable project document and deletes only t
   const updated = Buffer.from('PK\x03\x04version enregistrée');
   fs.writeFileSync(source, updated);
   const read = await call('Artifact', { action: 'read', url });
-  assert.match(read.text, /saved at: Artifacts[\\/]rapport-fictif\.docx/);
+  assert.match(read.text, /shows the \.docx file in the case folder as it is.*To read or change its text, use the docx-cli skill on the file named above\./);
+  assert.doesNotMatch(read.text, /file_path:/);
+  assert.match(read.text, /file: Artifacts[\\/]rapport-fictif\.docx/);
+  assert.deepEqual(await call('Artifact', { action: 'read', url, path: document }), read);
+  assert.deepEqual(await call('Artifact', { action: 'read', url, path: 'index.html' }), {
+    error: true, text: `not_found: this Word artifact has one file: ${document}. Read it without path, or with path=${document}. Use the docx-cli skill to read its text.`,
+  });
   assert.match(read.text, new RegExp(`, ${updated.length} bytes`));
   assert.equal((await call('Artifact', { action: 'delete', url })).error, false);
   assert.deepEqual(fs.readFileSync(source), updated);

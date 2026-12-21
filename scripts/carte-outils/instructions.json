@@ -1592,6 +1592,46 @@
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
     {
+      "id": "mcp-artifacts--read",
+      "titre": "Description (Artifact.read)",
+      "quand": "À la consultation de artifacts.Artifact.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "`",
+      "ancre": "Read an artifact by url."
+    },
+    {
+      "id": "mcp-artifacts--read-url",
+      "titre": "Paramètre url (Artifact.read)",
+      "quand": "À la consultation de artifacts.Artifact.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The artifact link or ID to read."
+    },
+    {
+      "id": "mcp-artifacts--read-path",
+      "titre": "Paramètre path (Artifact.read)",
+      "quand": "À la consultation de artifacts.Artifact.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "A file of the artifact, such as data.json,"
+    },
+    {
+      "id": "mcp-artifacts--read-ver",
+      "titre": "Paramètre ver (Artifact.read)",
+      "quand": "À la consultation de artifacts.Artifact.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The version to read. Omit ver"
+    },
+    {
       "id": "mcp-artifacts--save-view",
       "titre": "Description (Artifact.save_view)",
       "quand": "À la consultation de artifacts.Artifact.save_view.",
@@ -2152,14 +2192,24 @@
       "ancre": "- ${script.name}${script.args.length"
     },
     {
-      "id": "mcp-artifacts--en-tete-des-reponses-d-artefact-acces",
-      "titre": "En-tête des réponses d'artefact (accès)",
-      "quand": "Renvoyé en tête de chaque lecture ou publication d'artefact.",
+      "id": "mcp-artifacts--read-word",
+      "titre": "Lecture du document Word",
+      "quand": "À la lecture d’un artefact Word.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "'",
-      "ancre": "access: writer (this case)"
+      "ancre": "This artifact shows the .docx"
+    },
+    {
+      "id": "mcp-artifacts--read-empty-view",
+      "titre": "Vue personnalisée vide",
+      "quand": "Si la vue personnalisée est absente.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "the custom view is empty. Call artifacts.Artifact.save_view"
     },
     {
       "id": "mcp-artifacts--apres-creation-d-un-artefact",
@@ -2219,7 +2269,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "bytes: read the saved file)"
+      "ancre": "bytes: too large to display. Read the file at"
     },
     {
       "id": "mcp-artifacts--apres-annotate-ouverture-des-commentaires",
@@ -2611,7 +2661,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/artifacts.mjs",
       "guillemet": "`",
-      "ancre": "no artifact ${urlOf(id)}."
+      "ancre": "No artifact found at ${urlOf(id)}."
     },
     {
       "id": "mcp-artifacts--erreur-version-inconnue",
@@ -2791,7 +2841,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/artifacts.mjs",
       "guillemet": "`",
-      "ancre": "No file ${published} in this Word artifact."
+      "ancre": "this Word artifact has one file:"
     },
     {
       "id": "mcp-artifacts--erreur-asset-inconnu-lecture",

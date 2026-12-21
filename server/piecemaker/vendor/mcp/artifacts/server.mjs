@@ -27,11 +27,10 @@ function failure(error) {
   return text([message, ...(error.details ? [JSON.stringify(error.details)] : [])].join('\n'), true);
 }
 
-function header(meta, extra = []) {
+function header(meta, extra = [], version = meta.version) {
   return [
     `Artifact ${meta.url} — ${meta.title}`,
-    `version ${meta.version} of ${meta.versions} · updated ${meta.updated_at}${meta.pinned ? ' · pinned' : ''}${meta.type ? ` · from ${meta.type}` : ''}`,
-    'access: writer (this case)',
+    `version ${version} of ${meta.versions}${version === meta.version ? '' : ` (live version: ${meta.version})`} · updated ${meta.updated_at}${meta.pinned ? ' · pinned' : ''}${meta.type ? ` · from ${meta.type}` : ''}`,
     ...extra,
   ].join('\n');
 }
@@ -95,10 +94,14 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (action === 'read') {
         const result = artifacts.read({ url: required(input.url, 'url', action), path: input.path, ver: input.ver });
         const size = fs.statSync(result.file).size;
-        const extra = [`file: ${result.path} (version ${result.version}${result.label ? `, ${result.label}` : ''}, ${result.type}, ${size} bytes)`, `saved at: ${path.relative(root, result.file)}`];
-        if (!isText(result.type)) return text(header(result.meta, extra));
+        const extra = [`file: ${result.path} (version ${result.version}${result.label ? `, label ${JSON.stringify(result.label)}` : ''}, ${result.type}, ${size} bytes)`];
+        if (result.files) extra.push(`files: ${result.files}`);
+        if (result.meta.format === 'docx') {
+          extra.push('This artifact shows the .docx file in the case folder as it is. To read or change its text, use the docx-cli skill on the file named above.');
+        }
+        if (!isText(result.type)) return text(header(result.meta, extra, result.version));
         const body = fs.readFileSync(result.file, 'utf8');
-        return text([header(result.meta, extra), '', size > INLINE_TEXT_BYTES && result.path !== 'index.html' ? `(${size} bytes: read the saved file)` : body].join('\n'));
+        return text([header(result.meta, extra, result.version), '', size > INLINE_TEXT_BYTES && result.path !== 'index.html' ? `(${size} bytes: too large to display. Read the file at ${path.relative(root, result.file)}.)` : body].join('\n'));
       }
       if (action === 'delete') return text(artifacts.remove({ url: required(input.url, 'url', action), path: input.path }));
       if (action === 'pin' || action === 'unpin') return text(artifacts.pin(required(input.url, 'url', action), action === 'pin'));
@@ -155,9 +158,15 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (customView) return text(header(result, ['Preview: Agent › Vue personnalisée']));
       return text([header(result, [`published: ${result.published_files.join(', ')}`]), result.created ? `\nShown in the Artifacts tab. Give the lawyer the link ${result.url}.` : '\nThe Artifacts tab shows the new version.'].join('\n'));
     } catch (error) {
+      if (['read', 'publish', 'save_view'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
+        if (action === 'read' && input.url === urlOf(CUSTOM_VIEW_ID)) {
+          error.message = 'the custom view is empty. Call artifacts.Artifact.save_view to create it.';
+        } else {
+          error.message += ' Call artifacts.Artifact.list to see the artifact links.';
+        }
+      }
       if (action === 'publish' || action === 'save_view') {
         if (error.code === 'not_found') {
-          if (error.message.startsWith('no artifact ')) error.message += ' Call artifacts.Artifact.list to see the artifact links.';
           if (error.message.startsWith('no template ')) {
             error.message = error.message.replace(/List them with ArtifactTemplates list\.$/, 'Call artifacts.Artifact.list with scope types to see the templates.');
           }
