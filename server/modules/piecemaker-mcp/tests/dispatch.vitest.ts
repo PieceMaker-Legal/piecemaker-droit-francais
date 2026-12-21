@@ -118,6 +118,21 @@ describe('dispatch des opérations Node', () => {
     }
   });
 
+  it.each(['files', 'versions', 'assets'])('checks the artifact link for list scope %s', async (scope) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    try {
+      const list = async (args: Record<string, string>) =>
+        firstText(resultOf(await session.call('read', 'artifacts.Artifact.list', { scope, ...args })));
+      expect(await list({})).toBe('Invalid arguments. url: required string. Scopes files, versions and assets need url.');
+      expect(await list({ url: '' })).toBe('Invalid arguments. url: must not be empty. Scopes files, versions and assets need url.');
+      const url = 'piecemaker://artifact/example';
+      expect(await list({ url })).toBe(`not_found: No artifact found at ${url}. Call artifacts.Artifact.list to see the artifact links.`);
+    } finally {
+      await session.close();
+    }
+  });
+
   it('valide les arguments contre le contrat exact et protège les paramètres fixés', async () => {
     const path = await import('node:path');
     const root = await newCaseRoot();
@@ -125,6 +140,19 @@ describe('dispatch des opérations Node', () => {
     try {
       const limit = await session.call('read', 'artifacts.Artifact.list', { limit: 0 });
       expect(limit).toMatchObject({ refused: true, reason: 'invalid_arguments' });
+      expect(await session.call('read', 'artifacts.Artifact.list', { x: true })).toMatchObject({
+        refused: true, message: 'Invalid arguments. Unknown parameter: x. Parameters: scope, url, limit, type.',
+      });
+      for (const limit of [201, 500]) {
+        expect(await session.call('read', 'artifacts.Artifact.list', { limit })).toMatchObject({
+          refused: true, message: 'Invalid arguments. limit: must be at most 200.',
+        });
+      }
+      for (const limit of ['a', 1.5]) {
+        expect(await session.call('read', 'artifacts.Artifact.list', { limit })).toMatchObject({
+          refused: true, message: 'Invalid arguments. limit: must be an integer.',
+        });
+      }
       expect(await session.call('act', 'features.case.convert_documents', { documents: 'a.pdf' })).toMatchObject({
         message: 'Invalid arguments. documents: must be an array of strings.',
       });

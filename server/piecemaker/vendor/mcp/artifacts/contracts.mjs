@@ -26,6 +26,30 @@ export const artifactToolContracts = {
             asset,
           },
         },
+        list: {
+          description: `Find an artifact link before you call artifacts.Artifact.read or artifacts.Artifact.publish.
+mine (default) lists all artifacts of this case, from all sessions.
+pinned lists pinned artifacts.
+types gives the templates; call artifacts.ArtifactTemplates.read with a type_url to read a template and its files.
+files lists files of one artifact (url required).
+Each file entry has path and type.
+versions lists versions of one artifact (url required).
+Each version entry has version, label, published_at, files (number of files) and digest (HTML only).
+assets lists uploaded assets of one artifact (url required).
+Each asset entry has id, url, type and size.
+mine and pinned sort by updated_at, newest first. Use type to filter by template link.
+Each artifact entry has url, id, title, description, icon, type, pinned, version, versions, created_at, updated_at and capabilities.
+The template link is type in artifact entries and type_url in types.
+If format is absent, the artifact is HTML. For Word, format is docx.
+For a Word artifact, files gives the .docx path in the case folder.
+The custom view (the interactive HTML view of the case, made with artifacts.Artifact.save_view) is not listed; read it with url=${urlOf(CUSTOM_VIEW_ID)}.`,
+          inputSchema: {
+            scope: this.inputSchema.scope.describe('The listing to return. Default mine.'),
+            url,
+            limit: z.int('must be an integer').min(1, 'must be at least 1').max(200, 'must be at most 200').optional().describe('Maximum number of results for mine and pinned (default 25, maximum 200). Other scopes ignore it.'),
+            type: this.inputSchema.type.describe('Filter mine and pinned by template link. An unknown link gives an empty list.'),
+          },
+        },
         read: {
           description: `Read an artifact by url. Returns a header, then the page source (no path) or one file (path). For a Word artifact, it returns the file line only; use the docx-cli skill to read the .docx. Use path for a file of the artifact, such as data.json, or the id of an uploaded asset (image or data file), from artifacts.Artifact.list with scope assets. Use ver for a specific version. Before you publish a new version, read the artifact in the same MCP session (the same connection). You can then call artifacts.Artifact.publish or artifacts.Artifact.save_view. To see the custom view (the interactive HTML view of the case, shown to the lawyer in the panel "Vue personnalisée"), use url=${urlOf(CUSTOM_VIEW_ID)}.`,
           inputSchema: {

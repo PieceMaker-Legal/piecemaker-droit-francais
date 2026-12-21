@@ -973,6 +973,33 @@ it.each([
   }
 });
 
+it('describes the artifact list scopes and parameters', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.list'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.list');
+  const { description, inputSchema } = result.operations[0];
+  const scopes = ['mine', 'pinned', 'types', 'files', 'versions', 'assets'];
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['scope', 'url', 'limit', 'type']);
+  expect(inputSchema.properties).toMatchObject({ scope: { enum: scopes }, limit: { type: 'integer', minimum: 1, maximum: 200 } });
+  expect(inputSchema.properties).toMatchObject({
+    scope: { description: 'The listing to return. Default mine.' },
+    limit: { description: 'Maximum number of results for mine and pinned (default 25, maximum 200). Other scopes ignore it.' },
+    type: { description: 'Filter mine and pinned by template link. An unknown link gives an empty list.' },
+  });
+  expect(description).not.toContain('tag');
+  expect(description).toContain('types gives the templates; call artifacts.ArtifactTemplates.read with a type_url to read a template and its files.');
+  expect(description).toMatch(/^Find an artifact link.*Artifact.read.*Artifact.publish/);
+  for (const scope of scopes) expect(description).toContain(`\n${scope} `);
+  expect(description).toContain('mine (default) lists all artifacts of this case, from all sessions.');
+  expect(description).toContain('mine and pinned sort by updated_at, newest first.');
+  expect(description).toContain('Each file entry has path and type.');
+  expect(description).toContain('Each version entry has version, label, published_at, files (number of files) and digest (HTML only).');
+  expect(description).toContain('Each asset entry has id, url, type and size.');
+  expect(description).toContain('For a Word artifact, files gives the .docx path in the case folder.');
+  expect(description).toContain('If format is absent, the artifact is HTML.');
+  expect(description).toContain('type in artifact entries and type_url in types');
+  expect(description).toContain('The custom view (the interactive HTML view of the case, made with artifacts.Artifact.save_view) is not listed; read it with url=piecemaker://artifact/vue-personnalisee.');
+});
+
 it('describes only the artifact read operation', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.read'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.read');

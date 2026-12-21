@@ -1592,6 +1592,46 @@
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
     {
+      "id": "mcp-artifacts--list",
+      "titre": "Description (Artifact.list)",
+      "quand": "À la consultation de artifacts.Artifact.list.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "`",
+      "ancre": "Find an artifact link before you call"
+    },
+    {
+      "id": "mcp-artifacts--list-scope",
+      "titre": "Paramètre scope (Artifact.list)",
+      "quand": "À la consultation de artifacts.Artifact.list.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The listing to return. Default mine."
+    },
+    {
+      "id": "mcp-artifacts--list-limit",
+      "titre": "Paramètre limit (Artifact.list)",
+      "quand": "À la consultation de artifacts.Artifact.list.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Maximum number of results for mine and pinned (default 25, maximum 200). Other scopes ignore it."
+    },
+    {
+      "id": "mcp-artifacts--list-type",
+      "titre": "Paramètre type (Artifact.list)",
+      "quand": "À la consultation de artifacts.Artifact.list.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Filter mine and pinned by template link. An unknown link gives an empty list."
+    },
+    {
       "id": "mcp-artifacts--read",
       "titre": "Description (Artifact.read)",
       "quand": "À la consultation de artifacts.Artifact.read.",

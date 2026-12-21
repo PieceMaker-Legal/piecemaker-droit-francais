@@ -88,6 +88,9 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         ].join('\n'));
       }
       if (action === 'list') {
+        if (['files', 'versions', 'assets'].includes(input.scope) && !input.url) {
+          return text(`Invalid arguments. url: ${input.url === undefined ? 'required string' : 'must not be empty'}. Scopes files, versions and assets need url.`, true);
+        }
         if (input.scope === 'types') return text(templates.list({}));
         return text(artifacts.list({ scope: input.scope, limit: input.limit, url: input.url, type: input.type }));
       }
@@ -158,7 +161,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (customView) return text(header(result, ['Preview: Agent › Vue personnalisée']));
       return text([header(result, [`published: ${result.published_files.join(', ')}`]), result.created ? `\nShown in the Artifacts tab. Give the lawyer the link ${result.url}.` : '\nThe Artifacts tab shows the new version.'].join('\n'));
     } catch (error) {
-      if (['read', 'publish', 'save_view'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
+      if (['read', 'list', 'publish', 'save_view'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
         if (action === 'read' && input.url === urlOf(CUSTOM_VIEW_ID)) {
           error.message = 'the custom view is empty. Call artifacts.Artifact.save_view to create it.';
         } else {
