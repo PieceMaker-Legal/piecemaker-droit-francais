@@ -1526,6 +1526,52 @@ it('limits ArtifactData.set to document replacement parameters', async ({ onTest
   }
 });
 
+it('describes only the parameters and effects of ArtifactData.str_replace', () => {
+  const operation = 'artifacts.ArtifactData.str_replace';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  const required = ['url', 'collection', 'doc_id', 'field', 'old_str', 'new_str', 'if_version'];
+  expect(inputSchema.required).toEqual(required);
+  expect(Object.keys(inputSchema.properties ?? {}).sort()).toEqual([...required, 'replace_all'].sort());
+  expect(description).toContain('The page of the artifact reads and writes the same database.');
+  expect(description).toContain('artifacts.ArtifactData.update to change other fields or nested fields');
+  expect(description).toContain('artifacts.ArtifactData.get to see the new text');
+});
+
+it('rejects foreign parameters before ArtifactData.str_replace and names the recovery tools', async ({ onTestFinished }) => {
+  const caseRoot = await mkdtemp(path.join(tmpdir(), 'artifact-replace-'));
+  const session = createDispatchSession({ profile: 'dossier', caseRoot });
+  onTestFinished(async () => {
+    await session.close();
+    await rm(caseRoot, { recursive: true, force: true });
+  });
+  const { url } = openArtifacts(caseRoot).publish({ page: '<html><title>Example</title><body>Example</body></html>' });
+  const target = { url, collection: 'items', doc_id: 'a' };
+  const data = { text: 'one', count: 1 };
+  await session.call('act', 'artifacts.ArtifactData.set', { ...target, data });
+  const replace = (extra = {}) => session.call('act', 'artifacts.ArtifactData.str_replace', {
+    ...target, field: 'text', old_str: 'one', new_str: 'two', if_version: 1, ...extra,
+  });
+  const text = async (call: ReturnType<typeof replace>) => {
+    const response = await call;
+    if (response.refused) throw new Error(response.message);
+    const content = response.result.content[0];
+    if (content.type !== 'text') throw new Error('Expected text');
+    return content.text;
+  };
+  for (const [key, value] of Object.entries({ data, file_path: 'example.json', query: {}, writes: [] })) {
+    expect(await replace({ [key]: value })).toMatchObject({ refused: true, message: expect.stringContaining(`Unknown parameter: ${key}.`) });
+  }
+  const get = async () => JSON.parse(await text(session.call('read', 'artifacts.ArtifactData.get', target)));
+  expect(await get()).toMatchObject({ data, version: 1 });
+  expect(await text(replace({ field: 'count' }))).toContain('artifacts.ArtifactData.update');
+  expect(await text(replace({ old_str: 'absent' }))).toContain('artifacts.ArtifactData.get');
+  expect(JSON.parse(await text(replace()))).toEqual({ path: 'items/a', version: 2 });
+  expect(await text(replace())).toMatch(/Version conflict.*artifacts.ArtifactData.get/);
+  expect(await get()).toMatchObject({ data: { text: 'two', count: 1 }, version: 2 });
+});
+
 it('describes only the four required parameters and effects of ArtifactData.delete', () => {
   const operation = 'artifacts.ArtifactData.delete';
   const result = describeOperations('dossier', { operations: [operation] });

@@ -2082,6 +2082,16 @@
       "ancre": "Merge fields into an existing document. The page of the artifact reads and writes the same database. Pass data or file_path, not both. Nested objects merge field by field. Arrays and other values replace the old value. To remove a field, set it to {\"__delete__\": true}. Use artifacts.ArtifactData.set to create a document or replace it. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Limit the merged document to 256 KiB. Return path and version."
     },
     {
+      "id": "mcp-artifacts--artifactdata-str-replace-description",
+      "titre": "ArtifactData.str_replace · description",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.str_replace.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Replace exact text in one top-level string field of an existing document. The page of the artifact reads and writes the same database. The match is case-sensitive and literal (no pattern). old_str must occur once unless replace_all is true. No match is an error. Use artifacts.ArtifactData.update to change other fields or nested fields. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Return only path and version. Call artifacts.ArtifactData.get to see the new text."
+    },
+    {
       "id": "mcp-artifacts--artifactdata-delete-description",
       "titre": "ArtifactData.delete · description",
       "quand": "Quand l’agent consulte le contrat de ArtifactData.delete.",

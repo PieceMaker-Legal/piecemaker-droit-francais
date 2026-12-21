@@ -12,6 +12,7 @@ const artifactDataFields = {
   data: featureToolContracts.FeatureData.actions.set.inputSchema.data.optional(),
   file_path: z.string().min(1).optional().describe('A JSON file in the case folder that contains the fields instead of data.'),
 };
+const { field, old_str, new_str, replace_all } = featureToolContracts.FeatureData.actions.str_replace.inputSchema;
 const versionSchema = z.number().int().min(1);
 const artifactDataDocId = getDocId('Get the document id from artifacts.ArtifactData.list.');
 const artifactDataVersion = versionSchema.describe('Get the version from artifacts.ArtifactData.get or artifacts.ArtifactData.list.');
@@ -170,6 +171,19 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
           collection: getCollection,
           doc_id: artifactDataDocId,
           ...artifactDataFields,
+          if_version: artifactDataVersion,
+        },
+      },
+      str_replace: {
+        description: 'Replace exact text in one top-level string field of an existing document. The page of the artifact reads and writes the same database. The match is case-sensitive and literal (no pattern). old_str must occur once unless replace_all is true. No match is an error. Use artifacts.ArtifactData.update to change other fields or nested fields. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Return only path and version. Call artifacts.ArtifactData.get to see the new text.',
+        inputSchema: {
+          url: artifactDataUrl,
+          collection: getCollection,
+          doc_id: artifactDataDocId,
+          field,
+          old_str,
+          new_str,
+          replace_all,
           if_version: artifactDataVersion,
         },
       },
