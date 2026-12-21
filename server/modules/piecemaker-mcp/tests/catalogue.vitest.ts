@@ -644,3 +644,35 @@ it('uses the idempotent flag only for write operations, regardless of the ID', (
   expect(operationAnnotations({ ...operation, idempotent: false })).toEqual({});
   expect(operationAnnotations({ ...operation, classification: 'read' })).toEqual({ readOnlyHint: true });
 });
+
+const proveId = 'features.catala.prove';
+
+it('accepts only optional program, scope and file for a Catala proof', async () => {
+  const result = describeOperations('dossier', { operations: [proveId] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala proof');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['program', 'scope', 'file']);
+  expect(operation.inputSchema.required ?? []).toEqual([]);
+  expect(operation.inputSchema.properties?.scope).toMatchObject({ description: 'Scope to prove. Omit it to get the list of scope names.' });
+  expect(operation.inputSchema.properties?.file).toMatchObject({ description: expect.stringContaining('only non-test Catala file') });
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    for (const key of ['date', 'source', 'excerpt', 'title', 'variable']) {
+      expect(await session.call('act', proveId, { scope: 'Prime', [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+it('explains how to select a scope and what the proof checks and writes', () => {
+  const result = describeOperations('dossier', { operations: [proveId] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: 'Prove with Z3 that a scope has no conflict between rules and no missing case. Omit scope to get the scope names. The tool writes only the proof result file.',
+  });
+});
+
+it('marks a Catala proof as an idempotent write', () => {
+  const result = describeOperations('dossier', { operations: [proveId] });
+  expect(result.ok && result.operations[0]).toMatchObject({ classification: 'action', annotations: { destructiveHint: false, idempotentHint: true } });
+});

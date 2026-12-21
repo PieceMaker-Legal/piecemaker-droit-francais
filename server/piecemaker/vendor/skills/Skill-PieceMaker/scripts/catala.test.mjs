@@ -1203,3 +1203,60 @@ test('format_program reports only failed files in the error log', async (t) => {
     : { code: 0, stdout: '', stderr: '' };
   await assert.rejects(format(), { message: 'prime: catala-format failed on prime.catala_fr.\nprime.catala_fr:\nSyntax error.' });
 });
+
+function proofFixture(t, proofOutput) {
+  const { directory, dossier, deps } = verifyFixture(t);
+  if (proofOutput) deps.run = fakeRun({ proofOutput }).runner;
+  const prove = (...args) => run(['catala', 'preuve', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { directory, prove };
+}
+
+test('prove lists the scopes when scope is missing or blank', async (t) => {
+  const { prove } = proofFixture(t);
+  for (const args of [[], ['--scope', ''], ['--scope', '  ']]) {
+    await assert.rejects(prove(...args), { message: 'Set scope to one of these names: Prime, AutrePrime.' });
+  }
+});
+
+test('prove rejects an unknown scope before it runs Z3', async (t) => {
+  const { directory, prove } = proofFixture(t);
+  await assert.rejects(prove('--scope', 'Absent'), { message: 'Set scope to one of these names: Prime, AutrePrime.' });
+  assert.equal(fs.existsSync(path.join(directory, 'resultats', 'preuve.log')), false);
+});
+
+test('prove rejects blank programs and lists programs for an unknown name', async (t) => {
+  const { prove } = proofFixture(t);
+  for (const name of ['', '  ']) await assert.rejects(prove('--programme', name), /Set program to a valid name or omit it/);
+  await assert.rejects(prove('--programme', 'absent'), { message: 'Unknown program "absent". Set program to one of these names: prime.' });
+});
+
+test('prove lists valid files for an unknown file', async (t) => {
+  const { prove } = proofFixture(t);
+  await assert.rejects(prove('--scope', 'Prime', '--fichier', 'absent.catala_fr'), { message: 'Set file to one of these paths: prime.catala_fr, test_prime.catala_fr.' });
+});
+
+test('prove reports success without a log path or solver output', async (t) => {
+  const { prove } = proofFixture(t);
+  assert.equal(await prove('--scope', 'Prime'), [
+    'Program: prime. File: prime.catala_fr. Scope: Prime. Result: proved.',
+    'Proof obligations: 1. Conflicts: 0. Missing cases: 0.',
+    'Uncovered variables: 0.',
+    'Run verify_program to check the full program.',
+  ].join('\n'));
+});
+
+test('prove keeps debug output in the log and summarizes failed obligations', async (t) => {
+  const output = [
+    '[DEBUG] Example source',
+    'This verification condition was generated',
+    '[WARNING] [Prime.base] At least two exceptions overlap for this variable',
+    '[WARNING] [Prime.taux] This variable might return an empty error',
+    '[WARNING] [Prime.total] The translation to Z3 failed: unsupported',
+  ].join('\n');
+  const { directory, prove } = proofFixture(t, output);
+  const result = await prove('--scope', 'Prime', '--fichier', 'prime.catala_fr');
+  assert.match(result, /not proved\.\nProof obligations: 1\. Conflicts: 1 \(Prime.base\)\. Missing cases: 1 \(Prime.taux\)/);
+  assert.match(result, /Uncovered variables: 1 \(Prime.total\).*\nCheck \.piecemaker\/catala\/prime\/resultats\/preuve.log/);
+  assert.doesNotMatch(result, /DEBUG|Example source|unsupported/);
+  assert.equal(fs.readFileSync(path.join(directory, 'resultats', 'preuve.log'), 'utf8'), output);
+});

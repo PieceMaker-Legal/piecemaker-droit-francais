@@ -629,7 +629,13 @@
             "catala",
             "preuve"
           ],
-          "role": "Prove a scope with Z3."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Prove with Z3 that a scope has no conflict between rules and no missing case. Omit scope to get the scope names. The tool writes only the proof result file."
         },
         {
           "nom": "explain",

@@ -616,10 +616,26 @@ function uncoveredNote(variables) {
 }
 
 async function preuve(context, program, flags) {
-  if (!context.pack.proof) throw new Error('La preuve n’est pas disponible dans ce pack Catala.');
+  const agent = context.language === 'en' && context.commande === 'preuve';
+  if (!context.pack.proof) throw new Error(agent ? 'This Catala pack does not support proof with Z3.' : 'La preuve n’est pas disponible dans ce pack Catala.');
   if (flags.whole_program) throw new TypeError('Preuve --whole-program refusée : Catala 1.3 peut masquer des conflits dans ce mode.');
-  if (!flags.scope || flags.scope === true) throw new TypeError('Indiquez --scope <ChampDApplication>.');
-  const file = flags.fichier && flags.fichier !== true ? String(flags.fichier) : defaultProofFile(program);
+  if (!agent && (!flags.scope || flags.scope === true)) throw new TypeError('Indiquez --scope <ChampDApplication>.');
+  let file = flags.fichier;
+  if (agent) {
+    const files = sourceFiles(program.directory);
+    if (!files.length) throw new TypeError('Add a Catala source file to the program.');
+    if (file === undefined) {
+      const sources = files.filter((name) => !isTestFile(program.directory, name));
+      if (sources.length === 1) file = sources[0];
+    }
+    if (!files.includes(file)) throw new TypeError(`Set file to one of these paths: ${files.join(', ')}.`);
+    const { command, args } = toolCommand(context.pack, 'catala', ['dependency-graph', '--color=never', '-I', '.', file], context.platform, context.env);
+    const graph = await context.run(command, args, { cwd: program.directory, env: packEnv(context.pack, context.env) });
+    if (graph.code !== 0) throw new Error(`Cannot list scopes in ${file}. Run verify_program.`);
+    const scopes = Object.values(JSON.parse(graph.stdout).inter_scopes.nodes);
+    if (!scopes.length) throw new TypeError(`No scopes found in ${file}. Select a file with a scope declaration.`);
+    if (!scopes.includes(flags.scope)) throw new TypeError(`Set scope to one of these names: ${scopes.join(', ')}.`);
+  } else if (!file || file === true) file = defaultProofFile(program);
   const started = context.now();
   const args = ['proof', '--debug', '--color=never', '-I', '.', file, '-s', String(flags.scope)];
   const { entry, result } = await check(context, program.directory, 'preuve', 'catala', args);
@@ -633,6 +649,19 @@ async function preuve(context, program, flags) {
   entry.message = failures.join(' ; ') || uncoveredNote(uncovered);
   const report = { started_utc: started, finished_utc: context.now(), programme: program.name, fichier: file, scope: String(flags.scope), passed: entry.passed, obligations, conflits: (output.match(/At least two exceptions overlap/g) || []).length, vides: (output.match(/This variable might return an empty error/g) || []).length, non_couvertes: uncovered.length, checks: [entry] };
   writeResult(program.directory, 'preuve.json', report);
+  if (agent) {
+    const proved = entry.passed && !uncovered.length;
+    const names = (variables) => variables.length ? ` (${variables.slice(0, 5).join(', ')})` : '';
+    const affected = (pattern) => names([...output.matchAll(pattern)].map((match) => match[1]));
+    const conflicts = affected(/\[([^\]\n]+)\] At least two exceptions overlap/g);
+    const missing = affected(/\[([^\]\n]+)\] This variable might return an empty error/g);
+    return [
+      `Program: ${program.name}. File: ${file}. Scope: ${flags.scope}. Result: ${proved ? 'proved' : 'not proved'}.`,
+      `Proof obligations: ${obligations}. Conflicts: ${report.conflits}${conflicts}. Missing cases: ${report.vides}${missing}.`,
+      `Uncovered variables: ${uncovered.length}${names(uncovered.map((item) => item.split(' ')[0]))}.`,
+      proved ? 'Run verify_program to check the full program.' : `Check .piecemaker/catala/${program.name}/resultats/preuve.log and run prove again.`,
+    ].join('\n');
+  }
   return `Preuve ${file} › ${flags.scope} : ${entry.passed ? `aucune erreur sur les obligations produites.${entry.message ? ` ${entry.message}` : ''}` : `échec — ${entry.message}.`}\n${output.trim()}\nDétail : .piecemaker/catala/${program.name}/resultats/preuve.json`;
 }
 
@@ -987,6 +1016,7 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
   const found = deps.findPack ? deps.findPack() : findCatalaPack({ env, homeDir });
   const context = {
     ...found,
+    commande,
     language,
     env,
     homeDir,
@@ -1019,11 +1049,11 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return lines.join('\n');
   }
   if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
-  if (commande === 'formater') {
+  if (commande === 'formater' || commande === 'preuve') {
     const program = selectProgram(cwd, programme, language);
     if (!context.pack && language === 'en') throw new Error('Start the PieceMaker desktop app to install the Catala pack.');
     requirePack(context);
-    return formater(context, program);
+    return commande === 'preuve' ? preuve(context, program, flags) : formater(context, program);
   }
   if (commande === 'section') return section(context, selectProgram(cwd, programme), flags);
   const pack = requirePack(context);
@@ -1035,7 +1065,6 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return { exitCode: result.code };
   }
   const program = selectProgram(cwd, programme);
-  if (commande === 'preuve') return preuve(context, program, flags);
   if (commande === 'catleg') return catleg(context, program, flags);
   if (commande === 'expliquer') return expliquer(context, program, flags);
   if (commande === 'exceptions') return exceptions(context, program, flags);
