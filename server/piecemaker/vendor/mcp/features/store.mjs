@@ -39,26 +39,33 @@ function depthOf(value) {
   return 1 + Math.max(0, ...Object.values(value).map(depthOf));
 }
 
-function checkData(data) {
+function checkData(data, featureOp) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('invalid_argument', 'data must be an object.');
   if (depthOf(data) > LIMITS.depth) fail('invalid_argument', `data is nested deeper than ${LIMITS.depth} levels.`);
-  if (Buffer.byteLength(JSON.stringify(data)) > LIMITS.bytes) fail('invalid_argument', `data is larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
+  if (Buffer.byteLength(JSON.stringify(data)) > LIMITS.bytes) {
+    if (featureOp === 'update') fail('invalid_argument', `data: the merged document would be larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
+    if (featureOp === 'set') fail('invalid_argument', `data: larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
+    fail('invalid_argument', `data is larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
+  }
   return data;
 }
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isDelete = (value) => isObject(value) && value.__delete__ === true && Object.keys(value).length === 1;
 
-function findDelete(value, field = 'data', inArray = false) {
-  if (isDelete(value)) return { field, inArray };
-  if (Array.isArray(value)) return value.map((item, index) => findDelete(item, `${field}.${index}`, true)).find(Boolean);
-  if (isObject(value)) return Object.entries(value).map(([key, item]) => findDelete(item, `${field}.${key}`, inArray)).find(Boolean);
+function findDelete(value, featureOp, field = 'data', inArray = false) {
+  if (featureOp && isObject(value) && value.__delete__ === true && !isDelete(value)) fail('invalid_argument', `${field}: {"__delete__": true} must be the only key. Remove the other keys, or remove "__delete__".`);
+  if (isDelete(value)) return featureOp === 'update' && !inArray ? undefined : { field, inArray };
+  if (Array.isArray(value)) return value.map((item, index) => findDelete(item, featureOp, `${field}.${index}`, true)).find(Boolean);
+  if (isObject(value)) return Object.entries(value).map(([key, item]) => findDelete(item, featureOp, `${field}.${key}`, inArray)).find(Boolean);
   return undefined;
 }
 
-function checkDeletes(data, op) {
-  const found = findDelete(data);
+function checkDeletes(data, op, featureVersionMessages) {
+  if (featureVersionMessages && op === 'update' && !Object.keys(data).length) fail('invalid_argument', 'data: must not be empty. Add at least one field.');
+  const found = findDelete(data, featureVersionMessages && op);
   if (found && op === 'set') throw Object.assign(new FeatureDataError('invalid_argument', 'set rejects {"__delete__": true}: use update to remove a field.'), { deletePath: found.field });
+  if (featureVersionMessages && found?.inArray) fail('invalid_argument', `${found.field}: {"__delete__": true} is not allowed inside an array. To change an array, pass the full new array.`);
   if (found?.inArray) fail('invalid_argument', '{"__delete__": true} is rejected inside arrays.');
   return data;
 }
@@ -205,11 +212,11 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     const current = readDoc(feature, segments);
     checkVersion(docPath, current, ifVersion, op);
     const now = new Date().toISOString();
-    const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next), version: (current?.version ?? 0) + 1, updatedAt: now } });
-    if (op === 'set') return write(checkDeletes(checkData(data), op));
+    const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next, featureVersionMessages && op), version: (current?.version ?? 0) + 1, updatedAt: now } });
+    if (op === 'set') return write(checkDeletes(checkData(data, featureVersionMessages && op), op, featureVersionMessages));
     if (op === 'update') {
       if (!current) fail('invalid_argument', `update needs an existing document: "${docPath}" does not exist. Use set to create it.`);
-      return write(merge(current.data, checkDeletes(checkData(data), op)));
+      return write(merge(current.data, checkDeletes(checkData(data), op, featureVersionMessages)));
     }
     if (op === 'str_replace') {
       if (!current) fail('not_found', `"${docPath}" does not exist.`);

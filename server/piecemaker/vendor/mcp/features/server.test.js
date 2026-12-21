@@ -112,6 +112,52 @@ test('Feature list, read and open', async () => {
   assert.equal((await call('Feature', { action: 'read', name: 'nothing' })).error, true);
 });
 
+test('FeatureData update describes merge rules and limits', async () => {
+  const { featureToolContracts } = await import('./contracts.mjs');
+  assert.equal(featureToolContracts.FeatureData.actions.update.description, 'Merge fields into an existing document. Nested objects merge field by field. Arrays and other values replace the old value. To remove a field, set it to {"__delete__": true}. Use set to create a document or to replace it. Pass version from features.FeatureData.get or features.FeatureData.list as if_version. Limit the merged document to 256 KiB. Return path and version.');
+});
+
+test('FeatureData update identifies the source of the required version', async () => {
+  const { featureToolContracts } = await import('./contracts.mjs');
+  const version = featureToolContracts.FeatureData.actions.update.inputSchema.if_version;
+  assert.equal(version.description, 'Version from features.FeatureData.get or features.FeatureData.list.');
+  assert.equal(version.isOptional(), false);
+});
+
+const note = { feature: 'case', collection: 'notes', doc_id: 'alpha' };
+
+test('FeatureData set and update reject extra keys on a delete marker', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { a: 1 } });
+  for (const action of ['update', 'set']) {
+    const result = await call('FeatureData', { ...note, action, if_version: 1, data: { a: { __delete__: true, b: 1 } } });
+    assert.equal(result.text, 'Invalid arguments. data.a: {"__delete__": true} must be the only key. Remove the other keys, or remove "__delete__".');
+  }
+});
+
+test('FeatureData update locates a delete marker in an array after a valid deletion', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { a: 1 } });
+  const data = { a: { __delete__: true }, tags: [{ __delete__: true }] };
+  const result = await call('FeatureData', { ...note, action: 'update', if_version: 1, data });
+  assert.equal(result.text, 'Invalid arguments. data.tags.0: {"__delete__": true} is not allowed inside an array. To change an array, pass the full new array.');
+});
+
+test('FeatureData update rejects empty data without changing the version', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { a: 1 } });
+  const result = await call('FeatureData', { ...note, action: 'update', if_version: 1, data: {} });
+  assert.equal(result.text, 'Invalid arguments. data: must not be empty. Add at least one field.');
+  assert.equal(JSON.parse((await call('FeatureData', { ...note, action: 'get' })).text).version, 1);
+});
+
+test('FeatureData update reports the size of the merged document', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { text: 'a'.repeat(256 * 1024 - 12) } });
+  const result = await call('FeatureData', { ...note, action: 'update', if_version: 1, data: { a: 1 } });
+  assert.equal(result.text, 'Invalid arguments. data: the merged document would be larger than 256 KiB. Split it into several documents.');
+});
+
 test('FeatureData set locates delete markers in objects and arrays', async () => {
   const { call } = await connect();
   const marker = { __delete__: true };
@@ -127,7 +173,7 @@ test('FeatureData set identifies invalid data and missing fields', async () => {
   const missing = await call('FeatureData', { ...target, data: {} });
   assert.equal(missing.text, 'Invalid arguments. doc_id: required.');
   const large = await call('FeatureData', { ...target, doc_id: 'alpha', data: { text: 'a'.repeat(256 * 1024) } });
-  assert.equal(large.text, 'Invalid arguments. data: is larger than 256 KiB. Split it into several documents.');
+  assert.equal(large.text, 'Invalid arguments. data: larger than 256 KiB. Split it into several documents.');
 });
 
 test('FeatureData reports a missing document when a write supplies if_version', async () => {

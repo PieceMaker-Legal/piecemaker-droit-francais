@@ -157,12 +157,12 @@ export const featureToolContracts = {
         },
       },
       update: {
-        description: 'Merge fields into a document. Set a field to {"__delete__": true} to remove it.',
+        description: 'Merge fields into an existing document. Nested objects merge field by field. Arrays and other values replace the old value. To remove a field, set it to {"__delete__": true}. Use set to create a document or to replace it. Pass version from features.FeatureData.get or features.FeatureData.list as if_version. Limit the merged document to 256 KiB. Return path and version.',
         inputSchema: {
           feature,
           collection: collectionSchema,
           doc_id,
-          data, if_version,
+          data, if_version: if_version.describe('Version from features.FeatureData.get or features.FeatureData.list.'),
         },
       },
       str_replace: {

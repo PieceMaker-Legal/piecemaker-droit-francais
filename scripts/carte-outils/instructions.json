@@ -3091,7 +3091,67 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Merge fields into a document. Set a field to {\"__delete"
+      "ancre": "Merge fields into an existing document. Nested objects merge field by field."
+    },
+    {
+      "id": "mcp-features--featuredata-update-taille-set",
+      "titre": "FeatureData · Document trop grand pour set",
+      "quand": "Document trop grand pour set.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "data: larger than ${LIMITS.bytes / 1024} KiB"
+    },
+    {
+      "id": "mcp-features--featuredata-update-fusion",
+      "titre": "FeatureData · Document trop grand après fusion",
+      "quand": "Document trop grand après fusion.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "data: the merged document would be larger than"
+    },
+    {
+      "id": "mcp-features--featuredata-update-vide",
+      "titre": "FeatureData · Mise à jour vide",
+      "quand": "Mise à jour vide.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "data: must not be empty. Add at least one field."
+    },
+    {
+      "id": "mcp-features--featuredata-update-tableau",
+      "titre": "FeatureData · Suppression dans un tableau avec update",
+      "quand": "Suppression dans un tableau avec update.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "is not allowed inside an array. To change an array"
+    },
+    {
+      "id": "mcp-features--featuredata-update-cles",
+      "titre": "FeatureData · Marqueur de suppression avec plusieurs clés",
+      "quand": "Marqueur de suppression avec plusieurs clés.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "must be the only key. Remove the other keys"
+    },
+    {
+      "id": "mcp-features--featuredata-update-version",
+      "titre": "FeatureData · Source de la version pour update",
+      "quand": "Source de la version pour update.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Version from features.FeatureData.get or features.FeatureData.list."
     },
     {
       "id": "mcp-features--featuredata-str_replace",
