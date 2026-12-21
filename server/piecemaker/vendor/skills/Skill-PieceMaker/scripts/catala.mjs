@@ -116,7 +116,10 @@ function vigueurOf(context, program, flags = {}) {
   const taskDate = readJson(path.join(program.directory, 'tache.json'))?.date_vigueur;
   const [value, origine, libelle] = flags.au !== undefined && flags.au !== true ? [flags.au, '--au', 'date donnée par --au'] : taskDate !== undefined ? [taskDate, 'tache.json', 'date de tache.json'] : [];
   if (context.language === 'en' && value === undefined && flags.au === undefined) throw new Error('Add date_vigueur to tache.json or set date to today or YYYY-MM-DD.');
-  if (context.language === 'en' && (flags.au === true || (value !== 'today' && !isDay(value)))) throw new Error('Set date to today or a valid date in YYYY-MM-DD format.');
+  if (context.language === 'en' && (flags.au === true || (value !== 'today' && !isDay(value)))) {
+    const prefix = flags.au === true || value === '' ? '' : `Invalid date ${JSON.stringify(value)}. `;
+    throw new Error(`${prefix}Set date to today or a valid date in YYYY-MM-DD format.`);
+  }
   if (value === undefined) throw new Error('Date de vigueur absente : inscrivez date_vigueur dans tache.json ou passez --au, avec today ou AAAA-MM-JJ.');
   if (value === 'today') return { date: context.now().slice(0, 10), origine, libelle: `${libelle} (today)` };
   if (!isDay(value)) throw new Error(`${origine === '--au' ? '--au' : 'date_vigueur'} attend today ou une date valide AAAA-MM-JJ.`);
@@ -995,7 +998,7 @@ function articleSections(content) {
 
 const normalizedNumber = (value) => String(value).replace(/\[archive\]/gi, '').replace(/^\s*article\s*/i, '').replace(/[\s.]/g, '').toLowerCase();
 
-async function wholeText(context, program, file, content, credentials) {
+async function wholeText(context, program, file, content, credentials, textIssues) {
   const lines = content.split(/\r?\n/);
   lines.forEach((line, index) => {
     if (!LEGAL_HEADING.test(line)) return;
@@ -1019,12 +1022,16 @@ async function wholeText(context, program, file, content, credentials) {
     const output = raw.replace(/\u001b\[[0-9;]*m/g, '');
     if (result.code !== 0) return [`texte intégral non comparé : ${/git/i.test(output) ? 'git introuvable sur ce poste' : output.trim().split('\n').at(-1) || 'catleg diff a échoué'}.`];
     const found = [...raw.matchAll(/^((?:LEGIARTI|JORFARTI)\d{12})\n[^\n]*:(\d+)\n([\s\S]*?)(?=^(?:LEGIARTI|JORFARTI)\d{12}\n|^Found \d+ articles|(?![\s\S]))/gm)];
-    const missing = [...output.matchAll(/Could not retrieve article '([^']+)'/g)].map((match) => `${match[1]} : texte officiel indisponible pour la comparaison.`);
+    const missing = [...output.matchAll(/Could not retrieve article '([^']+)'/g)].map((match) => {
+      textIssues.set(match[1], 'official text not obtained');
+      return `${match[1]} : texte officiel indisponible pour la comparaison.`;
+    });
     const fragments = (block, color) => [...block.matchAll(new RegExp(`\\u001b\\[${color}m([^\\u001b]*)`, 'g'))].map((match) => match[1].trim()).filter(Boolean);
     const differences = found.flatMap((match) => {
       const written = fragments(match[3], 31);
       const official = fragments(match[3], 32);
       if ((written.length || official.length) && written.join('').replace(/\s/g, '') === official.join('').replace(/\s/g, '')) return [];
+      textIssues.set(match[1], 'text differs');
       const detail = written.length || official.length ? `écrit « ${written.join(' … ')} », officiel « ${official.join(' … ')} »` : match[3].replace(/\u001b\[[0-9;]*m/g, '').trim();
       return [`${file}:${Number(match[2]) + 1}: ${match[1]} : le texte recopié diffère du texte officiel (NOTA compris) : ${detail}`];
     });
@@ -1043,13 +1050,19 @@ async function articleResponse(context, cwd, id) {
 }
 
 async function catleg(context, program, flags) {
-  const python = context.python;
-  if (!python) throw new Error('Python partagé de PieceMaker introuvable (config.json › pythonPath).');
-  const credentials = context.credentials;
-  if (!credentials) throw new Error('Identifiants PISTE absents : configurez Légifrance dans PieceMaker (~/.config/mcp-legifrance/.env).');
-  const files = flags.fichier && flags.fichier !== true ? [String(flags.fichier)] : sourceFiles(program.directory);
-  if (files.some((file) => !sourceFiles(program.directory).includes(file))) throw new Error('Fichier Catala absent du programme.');
+  const agent = context.language === 'en' && context.commande === 'catleg';
+  const available = sourceFiles(program.directory);
+  if (agent && flags.fichier !== undefined) requireAgentName('file', flags.fichier, available);
+  const files = flags.fichier && flags.fichier !== true ? [String(flags.fichier)] : available;
+  if (files.some((file) => !available.includes(file))) throw new Error('Fichier Catala absent du programme.');
   const { date, origine, libelle: origineLibelle } = vigueurOf(context, program, flags);
+  const python = context.python;
+  if (!python) throw new Error(agent ? 'Python is missing. Run the PieceMaker desktop installer to install shared Python.' : 'Python partagé de PieceMaker introuvable (config.json › pythonPath).');
+  const credentials = context.credentials;
+  if (!credentials) throw new Error(agent ? 'Légifrance credentials are missing. Ask the user to connect Légifrance in PieceMaker settings, then call check_articles again.' : 'Identifiants PISTE absents : configurez Légifrance dans PieceMaker (~/.config/mcp-legifrance/.env).');
+  const summaries = [];
+  const problems = [];
+  let omitted = 0;
   const dates = [date];
   const started = context.now();
   const results = [];
@@ -1057,7 +1070,7 @@ async function catleg(context, program, flags) {
     const inspect = 'import json,sys; from catleg.parse_catala_markdown import parse_catala_file; from pathlib import Path; f=Path(sys.argv[2]); articles=parse_catala_file(f.open(), file_path=f); print("PIECEMAKER_ARTICLES="+json.dumps([{"id":a.id.upper(),"archive":a.is_archive} for a in articles]),flush=True); from catleg.catleg import main; sys.argv[0]="catleg"; main() if articles else None';
     const result = await context.run(python, ['-I', '-c', inspect, 'check-expiry', file], { cwd: program.directory, env: { ...context.env, ...credentials } });
     const output = `${result.stdout}${result.stderr}`;
-    if (/No module named '?catleg/.test(output)) throw new Error(`catleg absent du Python partagé (${python}) : mettez à jour l'app PieceMaker.`);
+    if (/No module named '?catleg/.test(output)) throw new Error(agent ? 'catleg is missing. Update the PieceMaker desktop app.' : `catleg absent du Python partagé (${python}) : mettez à jour l'app PieceMaker.`);
     const marker = /^PIECEMAKER_ARTICLES=(.+)$/m.exec(output);
     let articles = [];
     try { articles = JSON.parse(marker?.[1] ?? '[]'); } catch {}
@@ -1066,7 +1079,8 @@ async function catleg(context, program, flags) {
     const cited = [...new Set(sections.map((section) => section.id))];
     const checked = [...new Set([...articles.map((article) => article.id), ...cited])];
     const messages = output.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('PIECEMAKER_ARTICLES='));
-    const differences = cited.length ? await wholeText(context, program, file, content, credentials) : [];
+    const issues = new Map();
+    const differences = cited.length ? await wholeText(context, program, file, content, credentials, issues) : [];
     messages.push(...differences);
     if (!checked.length) messages.push('Aucun article contrôlé : aucun titre d’article reconnu.');
     const versions = [];
@@ -1086,15 +1100,34 @@ async function catleg(context, program, flags) {
         for (const at of dates) {
           const bounded = fin < '2999-01-01' && own.some((section) => section.text.includes(`|${debut}|`) && section.text.includes(`|${fin}|`));
           const valide = numbered && ((debut <= at && at < fin) || bounded);
+          if (!valide) issues.set(id, numbered ? 'not in force' : 'title mismatch');
           versions.push({ id, au: at, debut, fin: fin >= '2999-01-01' ? null : fin, valide });
           messages.push(`${id} : période officielle ${debut} → ${fin >= '2999-01-01' ? 'sans fin publiée' : fin} ; ${valide ? 'couvre' : 'ne couvre pas'} le ${at}. Applicabilité juridique à justifier séparément.`);
         }
       } catch {
+        issues.set(id, 'period not obtained');
         for (const at of dates) versions.push({ id, au: at, valide: null });
         messages.push(`${id} : période officielle non obtenue pour le ${dates.join(', ')}.`);
       }
     }
     const skipped = Boolean(marker) && !cited.length && !articles.length;
+    if (agent) {
+      const count = checked.length;
+      const total = `${count} ${count === 1 ? 'article' : 'articles'}`;
+      const status = issues.size ? `${issues.size} of ${total} need a fix`
+        : !marker || differences.length || /Could not retrieve article/.test(output) ? 'check incomplete'
+        : skipped ? 'no articles cited' : `${total}, all in force`;
+      summaries.push(`${file}: ${status}`);
+      for (const { id, debut, fin } of versions) {
+        if (!issues.has(id)) continue;
+        if (problems.length >= 10) {
+          omitted++;
+          continue;
+        }
+        const period = debut ? `${debut} to ${fin ?? 'no published end date'}` : 'unknown';
+        problems.push(`${id}: official period ${period}, ${issues.get(id)}`);
+      }
+    }
     results.push({ fichier: file, exit_code: result.code, passed: Boolean(marker) && checked.length > 0 && versions.every((version) => version.valide === true) && !differences.length && !/Could not retrieve article/.test(output), skipped, articles: checked, versions, messages });
   }
   // Un contrat peut ne citer aucun article de loi : ses clauses ne relèvent pas de Légifrance.
@@ -1102,6 +1135,14 @@ async function catleg(context, program, flags) {
   const statuteFree = contract && results.length > 0 && results.every((entry) => entry.skipped);
   const report = { started_utc: started, finished_utc: context.now(), programme: program.name, date_controle: started.slice(0, 10), dates_reference: dates, origine_date: origine, passed: (statuteFree || results.some((entry) => entry.articles.length)) && results.filter((entry) => !entry.skipped).every((entry) => entry.passed), ...(statuteFree ? { message: 'Contrat sans article de loi cité : les clauses ne relèvent pas de Légifrance.' } : {}), fichiers: results };
   writeResult(program.directory, 'catleg.json', report);
+  if (agent) return [
+    `Program: ${program.name} Date: ${date} (${origine === '--au' ? 'date parameter' : origine})`,
+    ...summaries, ...problems,
+    ...(omitted ? [`... (${omitted} more in resultats/catleg.json)`] : []),
+    'Details: resultats/catleg.json',
+    ...(!report.passed ? ['Fix the article titles or dates, then call check_articles again.'] : []),
+    'Legal applicability must be justified separately.',
+  ].join('\n');
   const lines = results.map((entry) => `- ${entry.fichier} : ${entry.skipped ? contract ? 'aucun article de loi cité (clauses du contrat), non contrôlé' : 'sans article cité, non contrôlé' : entry.passed ? `${entry.articles.length} article(s) contrôlé(s), en vigueur au ${dates.join(', ')}` : 'à revoir'}${entry.passed ? '' : `\n  ${entry.messages.join('\n  ')}`}`);
   return [`catleg (vigueur au ${dates.join(', ')}, ${origineLibelle}) :`, ...lines, `Détail : .piecemaker/catala/${program.name}/resultats/catleg.json`].join('\n');
 }
@@ -1185,6 +1226,8 @@ function environmentText({ pack, status, python, credentials }, programs) {
 export async function runCatala({ commande, cwd, programme, language, flags = {}, args = [], deps = {} }) {
   const env = deps.env || process.env;
   const homeDir = deps.homeDir || os.homedir();
+  let python = deps.python;
+  let credentials = deps.credentials;
   const found = deps.findPack ? deps.findPack() : findCatalaPack({ env, homeDir });
   const context = {
     ...found,
@@ -1195,9 +1238,9 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     platform: deps.platform || process.platform,
     run: deps.run || runProcess,
     now: deps.now || (() => new Date().toISOString()),
-    python: deps.python !== undefined ? deps.python : sharedPython({ env, homeDir }),
+    get python() { return python === undefined ? (python = sharedPython({ env, homeDir })) : python; },
     citations: deps.citations,
-    credentials: deps.credentials !== undefined ? deps.credentials : pisteCredentials(homeDir),
+    get credentials() { return credentials === undefined ? (credentials = pisteCredentials(homeDir)) : credentials; },
   };
   if (commande === 'env') {
     if (language === 'en') return environmentText(context, listPrograms(cwd));
@@ -1231,6 +1274,7 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     if (commande === 'expliquer') return expliquer(context, program, flags);
     return commande === 'preuve' ? preuve(context, program, flags) : formater(context, program);
   }
+  if (commande === 'catleg' && language === 'en') return catleg(context, selectProgram(cwd, programme, language), flags);
   if (commande === 'section') return section(context, selectProgram(cwd, programme), flags);
   const pack = requirePack(context);
   if (commande === 'exec') {

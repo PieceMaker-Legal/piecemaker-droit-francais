@@ -700,7 +700,13 @@
             "catala",
             "catleg"
           ],
-          "role": "Check that the cited articles are in force at a date."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "file": "--fichier",
+            "date": "--au"
+          },
+          "role": "Check that the articles cited in a Catala program are in force at a date, against Légifrance. Needs Légifrance credentials. Writes resultats/catleg.json."
         },
         {
           "nom": "add_section",

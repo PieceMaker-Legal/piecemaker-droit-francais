@@ -1032,7 +1032,7 @@ test('verify_program lists available names for unknown or ambiguous programs', a
 
 test('verify_program names the date parameter and accepted formats', async (t) => {
   const { verify } = verifyFixture(t);
-  for (const date of ['not-a-date', '2025-02-29']) await assert.rejects(verify('--au', date), { message: 'Set date to today or a valid date in YYYY-MM-DD format.' });
+  for (const date of ['not-a-date', '2025-02-29']) await assert.rejects(verify('--au', date), { message: `Invalid date "${date}". Set date to today or a valid date in YYYY-MM-DD format.` });
 });
 
 test('verify_program uses English for pm and preserves French for the panel and workflow verdicts', async (t) => {
@@ -1582,4 +1582,68 @@ test('test_skeleton excludes context inputs that keep their default value', asyn
     '2 inputs with a default value are not in the block. Add a definition in the test scope to override one.',
     '```catala',
   ]);
+});
+
+function checkArticlesFixture(t) {
+  const { dossier, deps, cleanup } = catlegScenario({ 'prime.catala_fr': MODULE, 'test.catala_fr': TESTS }, TASK);
+  t.after(cleanup);
+  deps.credentials = null;
+  deps.run = async () => assert.fail('Unexpected Python call');
+  const check = (...args) => run(['catala', 'catleg', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { check, deps };
+}
+
+test('check_articles lists programs before validating the file', async (t) => {
+  const { check } = checkArticlesFixture(t);
+  await assert.rejects(check('--programme', 'absent', '--fichier', 'missing'), { message: 'Unknown program "absent". Set program to one of these names: prime-anciennete.' });
+});
+
+test('check_articles validates the file and date before Python and credentials', async (t) => {
+  const { check, deps } = checkArticlesFixture(t);
+  deps.python = null;
+  await assert.rejects(check('--fichier', 'missing', '--au', 'hier'), { message: 'Unknown file "missing". Set file to one of these paths: prime.catala_fr, test.catala_fr.' });
+  for (const date of ['hier', '2026-13-45']) {
+    await assert.rejects(check('--au', date), { message: `Invalid date "${date}". Set date to today or a valid date in YYYY-MM-DD format.` });
+  }
+  await assert.rejects(check('--au'), { message: 'Set date to today or a valid date in YYYY-MM-DD format.' });
+  await assert.rejects(check(), { message: 'Python is missing. Run the PieceMaker desktop installer to install shared Python.' });
+});
+
+test('check_articles gives path-free fixes for missing credentials and catleg', async (t) => {
+  const { check, deps } = checkArticlesFixture(t);
+  await assert.rejects(check(), { message: 'Légifrance credentials are missing. Ask the user to connect Légifrance in PieceMaker settings, then call check_articles again.' });
+  deps.credentials = { CATLEG_LF_CLIENT_ID: 'example' };
+  deps.run = async () => ({ code: 1, stdout: '', stderr: "No module named 'catleg'" });
+  await assert.rejects(check(), { message: 'catleg is missing. Update the PieceMaker desktop app.' });
+});
+
+test('check_articles summarizes files and limits article problems to ten', async (t) => {
+  const ids = Array.from({ length: 12 }, (_, i) => 'LEGIARTI' + String(i + 1).padStart(12, '0'));
+  const { dossier, deps, cleanup, report } = catlegScenario({
+    'prime.catala_fr': ids.map(id => '## Article 1 | ' + id).join('\n'),
+    'test.catala_fr': '## Article 1 | ' + ids[0],
+  }, TASK);
+  t.after(cleanup);
+  deps.run = async (_, args) => {
+    const id = args.at(-1);
+    const article = { id, num: id === ids[2] ? '2' : '1', dateDebut: id === ids[0] || id === ids[4] ? '2020-01-01' : '2025-01-01', dateFin: '2999-01-01' };
+    const stdout = args.includes('lf') ? JSON.stringify(id === ids[3] ? {} : { article })
+      : args.includes('diff') ? id.endsWith('prime.catala_fr') ? ids[4] + '\nprime.catala_fr:2\n- A\n+ B\nFound 1 articles\n' : ''
+      : 'PIECEMAKER_ARTICLES=[]\n';
+    return { code: 0, stdout, stderr: '' };
+  };
+  const check = flags => runCatala({ commande: 'catleg', language: 'en', cwd: dossier, deps, flags });
+  const lines = (await check()).split('\n');
+  assert.deepEqual(lines.slice(0, 3), ['Program: prime-anciennete Date: 2024-01-15 (tache.json)', 'prime.catala_fr: 11 of 12 articles need a fix', 'test.catala_fr: 1 article, all in force']);
+  assert.equal(lines.filter(line => line.startsWith('LEGIARTI')).length, 10);
+  assert.deepEqual(lines.slice(3, 7), [
+    ids[1] + ': official period 2025-01-01 to no published end date, not in force',
+    ids[2] + ': official period 2025-01-01 to no published end date, title mismatch',
+    ids[3] + ': official period unknown, period not obtained',
+    ids[4] + ': official period 2020-01-01 to no published end date, text differs',
+  ]);
+  assert.deepEqual(lines.slice(13), ['... (1 more in resultats/catleg.json)', 'Details: resultats/catleg.json', 'Fix the article titles or dates, then call check_articles again.', 'Legal applicability must be justified separately.']);
+  assert.equal(report().fichiers[0].versions.length, 12);
+  assert.match(await check({ fichier: 'test.catala_fr', au: 'today' }), /Date: 2026-03-04 \(date parameter\)\ntest.catala_fr: 1 article, all in force/);
+  assert.equal(report().passed, true);
 });

@@ -772,3 +772,50 @@ it('describes the exception tree and name discovery', () => {
     description: 'Show the exception tree of a variable: its base rule and the exceptions that override it. Omit scope or variable to list the names.',
   });
 });
+
+const articlesId = 'features.catala.check_articles';
+
+it('accepts only optional program, file and date for check_articles', async () => {
+  const result = describeOperations('dossier', { operations: [articlesId] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing check_articles');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['program', 'file', 'date']);
+  expect(operation.inputSchema.required ?? []).toEqual([]);
+  expect(operation.inputSchema.properties).toMatchObject({
+    file: { description: 'Path relative to the program folder. Omit it to check every Catala file.' },
+    date: { description: 'Date to check: today or YYYY-MM-DD. The default is date_vigueur in tache.json.' },
+  });
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    for (const key of ['scope', 'variable', 'source', 'excerpt', 'title']) {
+      expect(await session.call('act', articlesId, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+    }
+    for (const file of ['', '  ']) {
+      expect(await session.call('act', articlesId, { file })).toMatchObject({
+        refused: true,
+        message: 'Invalid arguments. file: Set file to a valid path or omit it to check every file.',
+      });
+    }
+    for (const date of ['', '  ']) {
+      expect(await session.call('act', articlesId, { date })).toMatchObject({
+        refused: true,
+        message: 'Invalid arguments. date: Set date to today or YYYY-MM-DD, or omit it to use date_vigueur in tache.json.',
+      });
+    }
+    expect(await session.call('act', articlesId, { program: ' ' })).toMatchObject({ refused: true, message: expect.stringContaining('Set program to a valid name or omit it.') });
+  } finally {
+    await session.close();
+  }
+});
+
+it('marks check_articles as idempotent', () => {
+  const result = describeOperations('dossier', { operations: [articlesId] });
+  expect(result.ok && result.operations[0]).toMatchObject({ annotations: { destructiveHint: false, idempotentHint: true } });
+});
+
+it('describes the source, credentials and report for check_articles', () => {
+  const result = describeOperations('dossier', { operations: [articlesId] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: 'Check that the articles cited in a Catala program are in force at a date, against Légifrance. Needs Légifrance credentials. Writes resultats/catleg.json.',
+  });
+});
