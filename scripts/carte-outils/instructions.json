@@ -3963,6 +3963,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
+      "rang": 0,
       "ancre": "Thread id, from features.FeatureComments.read."
     },
     {
@@ -4003,7 +4004,18 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Mark a comment thread as resolved after you act on it."
+      "ancre": "Mark a comment thread on a feature tab as resolved, after you act on it. Get thread_id from features.FeatureComments.read. Return the updated thread. A thread that is already resolved stays resolved. No tool reopens a thread."
+    },
+    {
+      "id": "mcp-features--featurecomments-resolve-thread-id",
+      "titre": "Paramètre thread_id de FeatureComments.resolve",
+      "quand": "Schéma de FeatureComments.resolve exposé au modèle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "rang": 1,
+      "ancre": "Thread id, from features.FeatureComments.read."
     },
     {
       "id": "mcp-features--featurecomments-read-empty",
@@ -4017,7 +4029,7 @@
     },
     {
       "id": "mcp-features--featurecomments-read-not-found",
-      "titre": "Fil introuvable de FeatureComments.read et reply",
+      "titre": "Fil introuvable de FeatureComments.read, reply et resolve",
       "quand": "Quand le fil demandé manque parmi les fils existants.",
       "de": "mcp:features",
       "vers": "agent",

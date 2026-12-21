@@ -227,14 +227,14 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
         required(answer, 'text', action);
         if (!answer.trim()) return text('Invalid arguments. text: must contain a character that is not a space, tab or line break.', true);
         if (Buffer.byteLength(answer) > LIMITS.reply) return text(`Invalid arguments. text: must be at most ${LIMITS.reply} bytes.`, true);
-        try {
-          return text(await comments.reply(feature, threadId, answer));
-        } catch (error) {
-          if (error.code === 'not_found') return missingThread(comments.read(feature));
-          throw error;
-        }
       }
-      return text(await comments.resolve(feature, threadId));
+      try {
+        if (action === 'reply') return text(await comments.reply(feature, threadId, answer));
+        return text(await comments.resolve(feature, threadId));
+      } catch (error) {
+        if (error.code === 'not_found') return missingThread(comments.read(feature));
+        throw error;
+      }
     } catch (error) {
       return failure(error);
     }
