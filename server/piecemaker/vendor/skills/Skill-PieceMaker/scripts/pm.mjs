@@ -906,6 +906,16 @@ function changedColumns({ fichier, added, edited, removed }) {
   return lines.join('\n');
 }
 
+function rerunReview({ fichier, ajoutes, relancees, statut, running, ignorees }) {
+  const follow = `Call read_review with file ${fichier} to follow progress.`;
+  if (running) return `The review is already running.\n${follow}`;
+  const skipped = ignorees > 0 ? `Skipped rows: ${ignorees} (source documents missing from the case)` : '';
+  if (!ajoutes && !relancees) return skipped
+    ? `Nothing to rerun. ${skipped}. Ask the lawyer to restore the documents, then call rerun_review again.`
+    : 'Nothing to rerun: every row is complete.';
+  return [`File: ${fichier}`, `Added rows: ${ajoutes}`, `Resumed rows: ${relancees}`, skipped, `Status: ${statut}`, follow].filter(Boolean).join('\n');
+}
+
 async function tabularReview(api, positional, flags, resolved) {
   const action = positional[1];
   if (!REVIEW_ACTIONS.includes(action)) usage('tabular_review attend une action connue.');
@@ -913,8 +923,8 @@ async function tabularReview(api, positional, flags, resolved) {
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
   if (action === 'lire') return readReview(api, project, flags);
   if (action === 'lancer' && !value(flags.projet)?.trim()) throw new Error('Set draft to the draft ID from prepare_review.');
-  if (action === 'colonnes' && !value(flags.fichier)?.trim()) throw new Error('Set file to a review file from list_reviews.');
-  const language = ['preparer', 'lancer', 'colonnes'].includes(action) ? 'en' : undefined;
+  if (REVIEW_FOLLOWED.includes(action) && !value(flags.fichier)?.trim()) throw new Error('Set file to a review file from list_reviews.');
+  const language = ['preparer', 'lancer', 'colonnes', 'relancer'].includes(action) ? 'en' : undefined;
   await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet, language });
   if (action === 'create_template') return createTemplate(api.tabularFn, project, flags);
   if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));
@@ -925,7 +935,7 @@ async function tabularReview(api, positional, flags, resolved) {
     if (String(flags.documents).trimStart().startsWith('[')) input.documents = parseJson(flags.documents, 'documents');
   }
   const result = await api.tabularFn({ ...input, action, project });
-  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : action === 'lancer' ? startedReview(result) : action === 'colonnes' ? changedColumns(result) : JSON.stringify(result);
+  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : action === 'lancer' ? startedReview(result) : action === 'colonnes' ? changedColumns(result) : action === 'relancer' ? rerunReview(result) : JSON.stringify(result);
   if (result?.index) {
     const target = { ...voletTarget(project, 'index'), view: 'index-analysis' };
     return withNotice(text, await followPanel(api, panelRequest(project, target), target));

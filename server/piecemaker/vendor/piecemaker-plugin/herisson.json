@@ -438,7 +438,9 @@
             "tabular_review",
             "relancer"
           ],
-          "role": "Run a review again."
+          "role": "Get the lawyer's approval first. Rerun a document review. Set file to a review file from list_reviews. The tool resumes rows with empty cells, including new columns from add_columns. It adds one row for each case document that is missing from the review. It skips and counts rows with missing source documents. The review saves the selected AI and model when the run starts. The tool returns the file, added and resumed row counts, and status. Call read_review with file to follow progress.",
+          "parametres": { "file": "--fichier", "ai": "--ia", "ai_model": "--modele-ia" },
+          "required": ["file"]
         },
         {
           "nom": "verify_review",

@@ -223,7 +223,7 @@ test('dossier case-index garde le Case index dans l’onglet Dossier, crée ou r
   for (const action of ['preparer', 'relancer', 'ouvrir', 'classement', 'lister', 'modifier']) {
     await assert.rejects(() => run(['dossier', 'index', action, '--dossier', dossier], { deps }), (error) => error.exitCode === 2);
   }
-  await assert.rejects(() => run(['tabular_review', 'relancer', '--fichier', 'Tabular Review/index.json', '--dossier', dossier], { deps }), /pm dossier case-index/);
+  await assert.rejects(() => run(['tabular_review', 'relancer', '--fichier', 'Tabular Review/index.json', '--dossier', dossier], { deps }), /Use read_index/);
   await run(['dossier', 'arborescence', '--dossiers', '[{"nom":"Contrats","explication":"Baux"}]', '--dossier', dossier], { deps });
   assert.deepEqual(calls.at(-1), { action: 'arborescence', project: dossier, dossiers: [{ nom: 'Contrats', explication: 'Baux' }] });
   await run(['dossier', 'arborescence', '--dossiers', '[{"nom":"Contrats"}]', '--motif', 'Regrouper les baux', '--dossier', dossier], { deps });
@@ -931,4 +931,25 @@ test('run_review reports the file, rows, AI and next step in English', async () 
   await assert.rejects(run(args, { deps }), /draft ID from prepare_review/);
   assert.equal(await run([...args, '--projet', 'd1'], { deps }),
     'File: Example.json\nRows: 2\nAI: claude\nCall read_review with file Example.json to follow progress.\nVisible : Analyse tabulaire.');
+});
+
+test('rerun_review reports progress, completion and active runs', async () => {
+  const result = { fichier: 'Example.json', ajoutes: 2, relancees: 1, statut: 'running' };
+  const deps = { refuseIndex: volets.refuseIndex, tabularFn: async input => {
+    if (input.action === 'lister') return {};
+    assert.equal(input.language, 'en');
+    return result;
+  } };
+  const args = ['tabular_review', 'relancer', '--dossier', TEST_HOME];
+  await assert.rejects(run(args, { deps }), /Set file to a review file from list_reviews\./);
+  args.push('--fichier', result.fichier);
+  assert.equal(await run(args, { deps }), 'File: Example.json\nAdded rows: 2\nResumed rows: 1\nStatus: running\nCall read_review with file Example.json to follow progress.\nVisible : Analyse tabulaire (Example.json).');
+  Object.assign(result, { ignorees: 3, relancees: 0 });
+  assert.match(await run(args, { deps }), /Resumed rows: 0\nSkipped rows: 3 \(source documents missing from the case\)\nStatus: running/);
+  result.ajoutes = 0;
+  assert.equal(await run(args, { deps }), 'Nothing to rerun. Skipped rows: 3 (source documents missing from the case). Ask the lawyer to restore the documents, then call rerun_review again.\nVisible : Analyse tabulaire (Example.json).');
+  Object.assign(result, { ignorees: 0, running: true });
+  assert.match(await run(args, { deps }), /already running\.\nCall read_review/);
+  Object.assign(result, { running: false, statut: 'done' });
+  assert.match(await run(args, { deps }), /Nothing to rerun: every row is complete\./);
 });

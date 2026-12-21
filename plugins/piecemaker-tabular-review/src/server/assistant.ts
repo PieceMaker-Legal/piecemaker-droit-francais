@@ -79,13 +79,13 @@ function resolved(draft: Draft): { provider: Provider; model: string } {
   return { provider, model: draft.model || (isCaseIndex(draft) ? INDEX_MODEL : DEFAULT_MODEL)[provider] };
 }
 
-function indexSettings(input: Input, current: { provider?: Provider; model?: string }, running = false) {
+function reviewSettings(input: Input, current: { provider?: Provider; model?: string }, running = false, defaults = INDEX_MODEL) {
   const currentProvider = current.provider ?? DEFAULT_PROVIDER;
   const provider = input.ia === undefined ? currentProvider : input.ia;
   if (provider !== 'claude' && provider !== 'codex' && provider !== 'mistral') throw new UserError('Set ai to claude, codex or mistral.');
   if (running) return { provider: current.provider, model: current.model };
-  const model = text(input.modele_ia) || (provider === currentProvider && current.model) || INDEX_MODEL[provider];
-  if (!model) throw new UserError(`Set ai_model. ${provider} has no default index model.`);
+  const model = text(input.modele_ia) || (provider === currentProvider && current.model) || defaults[provider];
+  if (!model) throw new UserError(`Set ai_model. ${provider} has no default model.`);
   return { provider, model };
 }
 
@@ -174,7 +174,7 @@ async function prepare(project: string, input: Input, launchers: AssistantLaunch
     rows: !mode && input.documents !== undefined ? documentRows(project, input.documents, english) : mode ? [] : previous?.rows ?? [],
     mode,
     research: mode ? { ...(previous?.research ?? {}), ...((input.recherche ?? {}) as Input) } : undefined,
-    ...(indexed && input.language === 'en' ? indexSettings(input, previous) : {
+    ...(indexed && input.language === 'en' ? reviewSettings(input, previous) : {
       provider: input.ia ?? previous?.provider,
       model: input.modele_ia ?? previous?.model,
     }),
@@ -200,9 +200,15 @@ async function caseIndex(project: string, launchers: AssistantLaunchers) {
   return { projet: created.id };
 }
 
-function reviewName(project: string, value: unknown): string {
-  const file = path.basename(text(value));
-  assertReviewFile(project, file);
+function reviewName(project: string, value: unknown, reviewCommand = false): string {
+  const file = reviewCommand ? text(value) : path.basename(text(value));
+  if (reviewCommand && !file) throw new UserError('Set file to a review file from list_reviews.');
+  try {
+    assertReviewFile(project, file);
+  } catch (error) {
+    if (reviewCommand && error instanceof UserError) throw new UserError(`Unknown review: ${file}. Call list_reviews to get review files.`);
+    throw error;
+  }
   return file;
 }
 
@@ -277,14 +283,7 @@ async function readOut(project: string, file: string, launchers: AssistantLaunch
 async function editColumns(project: string, input: Input, launchers: AssistantLaunchers) {
   const english = input.language === 'en';
   const reviewCommand = english && input.command === 'add_columns';
-  const file = reviewCommand ? text(input.fichier) : path.basename(text(input.fichier));
-  if (reviewCommand && !file) throw new UserError('Set file to a review file from list_reviews.');
-  try {
-    assertReviewFile(project, file);
-  } catch (error) {
-    if (reviewCommand && error instanceof UserError) throw new UserError(`Unknown review: ${file}. Call list_reviews to get review files.`);
-    throw error;
-  }
+  const file = reviewName(project, input.fichier, reviewCommand);
   let questions = input.questions;
   const running = launchers.isRunning(project, file);
   if (english) {
@@ -402,10 +401,21 @@ function unindexedDocuments(project: string, review: Review, documents = listMar
   return documents.filter((document) => !known.has(document.path.normalize('NFC')));
 }
 
+async function checkMistral(project: string, input: Input, message: string) {
+  const origin = assertHostOrigin(input.hostOrigin);
+  const response = origin && await fetch(`${origin}/api/piecemaker/local/mistral-sdk/delegation`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project }), redirect: 'error',
+  });
+  if (!response || !response.ok) throw new UserError(message);
+}
+
 async function relaunch(project: string, input: Input, launchers: AssistantLaunchers) {
-  const file = reviewName(project, input.fichier);
+  const english = input.language === 'en';
+  const file = reviewName(project, input.fichier, english);
   const review = await readReview(project, file);
-  if (reviewCategory(review) !== 'documents') throw new UserError('Seule une analyse de documents se relance ici : le tri et la recherche ont leur propre bouton dans le volet.');
+  if (reviewCategory(review) !== 'documents') throw new UserError(english
+    ? 'Only document reviews can run again here. Use the sort or research button in the review panel.'
+    : 'Seule une analyse de documents se relance ici : le tri et la recherche ont leur propre bouton dans le volet.');
   const running = launchers.isRunning(project, file);
   const index = isCaseIndex(review);
   const documents = listMarkdownDocuments(project);
@@ -415,10 +425,14 @@ async function relaunch(project: string, input: Input, launchers: AssistantLaunc
   const rows = unindexedDocuments(project, review, documents)
     .map((document) => ({ label: path.posix.basename(document.path, '.md'), documents: [document.path] }));
   const start = !running && Boolean(rows.length || resume.length);
-  const settings = index ? indexSettings(input, review, running) : { provider: review.provider, model: review.model };
+  const settings = index || english ? reviewSettings(input, review, running, index ? INDEX_MODEL : DEFAULT_MODEL) : { provider: review.provider, model: review.model };
   const { provider, model } = start ? settings : review;
-  const detail = start ? await launchers.appendDocuments({ project, file, rows, resume, ...(index ? settings : {}), language: input.language, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin }) : null;
+  if (start && english && !index && provider === 'mistral') {
+    await checkMistral(project, input, 'Connect a Mistral account in the PieceMaker settings, or call rerun_review with ai claude or codex.');
+  }
+  const detail = start ? await launchers.appendDocuments({ project, file, rows, resume, ...(index || english ? settings : {}), language: input.language, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin }) : null;
   const result = { fichier: file, ajoutes: start ? rows.length : 0, statut: detail?.status ?? deriveStatus(review, running) };
+  if (!index && english) return { ...result, relancees: start ? resume.length : 0, running, ignorees: skipped };
   if (!index) return result;
   let message = running ? 'Analysis is already running.' : start ? 'Analysis started.' : skipped ? 'Only rows with missing source documents remain.' : 'The index is complete.';
   if (running && (input.ia !== undefined || input.modele_ia !== undefined)) message += ' The AI did not change.';
@@ -476,7 +490,7 @@ async function launch(project: string, input: Input, launchers: AssistantLaunche
   const english = input.language === 'en';
   const draft = await findDraft(project, input.projet, english);
   const index = isCaseIndex(draft);
-  if (index) Object.assign(draft, indexSettings(input, draft));
+  if (index) Object.assign(draft, reviewSettings(input, draft));
   const absent = missing(draft, english);
   if (absent.length && english) throw new UserError(`Missing: ${absent.join(', ')}. Call prepare_review with draft ${draft.id} to add the missing items.`);
   if (absent.length) throw new UserError(`À compléter avant de lancer : ${absent.join(', ')}.`);
@@ -485,11 +499,7 @@ async function launch(project: string, input: Input, launchers: AssistantLaunche
     throw new UserError('Ask the lawyer to connect Légifrance (PISTE) in the PieceMaker settings, then call run_review again.');
   }
   if (!index && provider === 'mistral') {
-    const origin = assertHostOrigin(input.hostOrigin);
-    const response = origin && await fetch(`${origin}/api/piecemaker/local/mistral-sdk/delegation`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project }), redirect: 'error',
-    });
-    if (!response || !response.ok) throw new UserError(english
+    await checkMistral(project, input, english
       ? 'Connect a Mistral account in the PieceMaker settings, or prepare the draft with ai claude or codex.'
       : 'Connectez un compte Mistral dans les paramètres PieceMaker ou choisissez Claude ou Codex.');
   }

@@ -243,3 +243,14 @@ it('reports only changed review columns and the next step', async () => {
   expect(await changeReview([{ colonne: 0, supprimer: true }])).toContain('Removed:\nQ0: Title | Format: text');
   expect(stored().columns).toHaveLength(1);
 });
+
+it('limits rerun_review to a required file and optional AI settings', () => {
+  const id = 'features.tabular_review.rerun_review';
+  const result = describeOperations('dossier', { operations: [id] });
+  if (!result.ok || !('inputSchema' in result.operations[0])) throw new Error(id);
+  const schema = result.operations[0].inputSchema as { properties: Record<string, unknown> };
+  expect(Object.keys(schema.properties).sort()).toEqual(['ai', 'ai_model', 'file']);
+  expect(schema).toMatchObject({ required: ['file'], properties: { ai: { enum: ['claude', 'codex', 'mistral'] } } });
+  expect(pmArgv('tabular_review', 'rerun_review', { file: 'Example.json', ai: 'codex', ai_model: 'example' }))
+    .toEqual(['tabular_review', 'relancer', '--fichier', 'Example.json', '--ia', 'codex', '--modele-ia', 'example']);
+});

@@ -112,6 +112,59 @@ function storedIndex() {
   return { review, save };
 }
 
+describe('rerun_review', () => {
+  const input = { ...relaunch, language: 'en' };
+  function documents() {
+    const { review, save } = storedIndex();
+    Object.assign(review, { title: 'Example', templateName: 'Example', provider: 'mistral', model: 'mistral-small' });
+    save();
+    return { review, save };
+  }
+
+  it('validates the AI and sends the selected model with new and incomplete rows', async () => {
+    documents();
+    const run = launchers();
+    await expect(assistant({ ...input, ia: 'foo' }, run)).rejects.toThrow('Set ai to claude, codex or mistral.');
+    expect(run.appendDocuments).not.toHaveBeenCalled();
+    expect(await assistant({ ...input, ia: 'claude' }, run)).toMatchObject({ ajoutes: 1, relancees: 1, statut: 'running' });
+    expect(run.appendDocuments).toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude', model: 'haiku', resume: ['Pièces/courrier.md'] }));
+    await assistant({ ...input, ia: 'codex', modele_ia: 'example' }, run);
+    expect(run.appendDocuments).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'codex', model: 'example' }));
+  });
+
+  it('checks Mistral before any write or launch', async () => {
+    documents();
+    const run = launchers();
+    const file = path.join(project, REVIEW_FOLDER, input.fichier);
+    const before = fs.readFileSync(file);
+    const request = vi.fn(async () => ({ ok: false }));
+    vi.stubGlobal('fetch', request);
+    try {
+      await expect(assistant(input, run)).rejects.toThrow('Connect a Mistral account in the PieceMaker settings, or call rerun_review with ai claude or codex.');
+      expect(request).toHaveBeenCalledWith(input.hostOrigin + '/api/piecemaker/local/mistral-sdk/delegation', expect.objectContaining({ body: JSON.stringify({ project }) }));
+      expect(fs.readFileSync(file)).toEqual(before);
+      run.isRunning = () => true;
+      expect(await assistant(input, run)).toMatchObject({ running: true, ajoutes: 0, relancees: 0 });
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(run.appendDocuments).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('explains how to correct the file or review type', async () => {
+    const run = launchers();
+    await expect(assistant({ ...input, fichier: 'unknown.json' }, run)).rejects.toThrow('Unknown review: unknown.json. Call list_reviews to get review files.');
+    const { review, save } = documents();
+    for (const category of ['tri-pieces', 'recherche-juridique']) {
+      review.category = category;
+      save();
+      await expect(assistant(input, run)).rejects.toThrow('Use the sort or research button in the review panel.');
+    }
+    expect(run.appendDocuments).not.toHaveBeenCalled();
+  });
+});
+
 describe('build_index', () => {
   it('reports the first launch and the next step', async () => {
     const run = launchers();

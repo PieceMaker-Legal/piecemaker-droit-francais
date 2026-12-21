@@ -214,6 +214,14 @@ function commandArguments(id: string): Record<string, z.ZodType> | undefined {
       })).min(1, 'add at least one question').max(40, 'use at most 40 questions').describe('Full list of 1 to 40 questions.'),
       template: z.string().trim().min(1).optional().describe('ID of the template to replace.'),
     };
+    case 'rerun_review': {
+      const message = 'Set file to a review file from list_reviews';
+      return {
+        file: z.string({ error: message }).trim().min(1, message).describe('Review file from list_reviews.'),
+        ai: z.enum(['claude', 'codex', 'mistral'], { error: 'Set ai to claude, codex or mistral' }).optional().describe('AI provider. Omit ai to keep the current provider.'),
+        ai_model: z.string().trim().min(1).optional().describe('Model name. Set ai_model when you switch to codex.'),
+      };
+    }
     case 'add_columns': {
       const message = 'Set file to a review file from list_reviews';
       return {
