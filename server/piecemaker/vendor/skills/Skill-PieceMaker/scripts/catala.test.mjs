@@ -1260,3 +1260,112 @@ test('prove keeps debug output in the log and summarizes failed obligations', as
   assert.doesNotMatch(result, /DEBUG|Example source|unsupported/);
   assert.equal(fs.readFileSync(path.join(directory, 'resultats', 'preuve.log'), 'utf8'), output);
 });
+
+function explainFixture(t) {
+  const { directory, dossier, deps } = verifyFixture(t);
+  const explain = (...args) => run(['catala', 'expliquer', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { directory, deps, explain };
+}
+
+test('explain lists scope names for missing, blank and unknown scopes', async (t) => {
+  const { directory, explain } = explainFixture(t);
+  fs.appendFileSync(path.join(directory, 'prime.catala_fr'), "```catala-metadata\ndéclaration champ d'application AutrePrime:\n  entrée base contenu argent\n```\n");
+  for (const args of [[], ['--scope', ' '], ['--scope', 'Absent']]) {
+    await assert.rejects(explain(...args), { message: 'Set scope to one of these names: Prime.' });
+  }
+});
+
+test('explain lists only files with scopes without inputs and directs callers to a test file', async (t) => {
+  const { directory, deps, explain } = explainFixture(t);
+  const source = "```catala-metadata\ndeclaration scope Prime:\n  input base content integer\n```\n";
+  fs.writeFileSync(path.join(directory, 'base.catala_en'), source);
+  fs.writeFileSync(path.join(directory, 'other.catala_en'), source);
+  deps.run = async (_, args) => {
+    const name = args.at(-1) === 'test_prime.catala_fr' ? 'JeanDupont' : 'Prime';
+    return { code: 0, stdout: JSON.stringify({ inter_scopes: { nodes: { 1: name } } }), stderr: '' };
+  };
+  const args = ['--fichier', 'base.catala_en'];
+  await assert.rejects(explain(...args), { message: 'No scopes without inputs in base.catala_en. Set file to one of these paths: prime.catala_fr, test_prime.catala_fr.' });
+  await assert.rejects(explain(...args, '--scope', 'Prime'), { message: 'Prime needs inputs. Explain needs a scope without inputs. Call explain with file test_prime.catala_fr and omit scope to list them.' });
+  await assert.rejects(explain('--fichier', 'test_prime.catala_fr'), { message: 'Set scope to one of these names: JeanDupont.' });
+});
+
+test('explain lists at most 20 scopes and counts the remaining names', async (t) => {
+  const { directory, deps, explain } = explainFixture(t);
+  for (const count of [20, 40]) {
+    const names = Array.from({ length: count }, (_, index) => `Example${index + 1}`);
+    const declarations = names.map((name) => `declaration scope ${name}:\n  output amount content integer`);
+    fs.writeFileSync(path.join(directory, 'examples.catala_en'), ['```catala-metadata', ...declarations, '```'].join('\n'));
+    deps.run = async () => ({ code: 0, stdout: JSON.stringify({ inter_scopes: { nodes: names } }), stderr: '' });
+    const suffix = count === 20 ? '' : ' ... (20 more)';
+    await assert.rejects(explain('--fichier', 'examples.catala_en'), { message: `Set scope to one of these names: ${names.slice(0, 20).join(', ')}${suffix}.` });
+  }
+});
+
+test('explain selects the only non-test file and lists files when the choice is ambiguous', async (t) => {
+  const { directory, explain } = explainFixture(t);
+  assert.match(await explain('--scope', 'Prime'), /File: prime.catala_fr.*\nFormulas: 1. Conditions: 0./);
+  fs.writeFileSync(path.join(directory, 'bonus.catala_fr'), MODULE);
+  await assert.rejects(explain('--scope', 'Prime'), { message: 'Set file to one of these paths: bonus.catala_fr, prime.catala_fr, test_prime.catala_fr.' });
+});
+
+test('explain rejects blank and unknown program names without internal paths', async (t) => {
+  const { explain } = explainFixture(t);
+  await assert.rejects(explain('--programme', ' '), { message: 'Set program to a valid name or omit it.' });
+  await assert.rejects(explain('--programme', 'absent'), { message: 'Unknown program "absent". Set program to one of these names: prime.' });
+});
+
+test('explain directs the agent to a test scope when inputs are required', async (t) => {
+  const { deps, explain } = explainFixture(t);
+  const runner = deps.run;
+  deps.run = async (command, args, options) => args[0] === 'explain'
+    ? { code: 1, stdout: '', stderr: 'This scope requires inputs.\nPrivate diagnostic.' }
+    : runner(command, args, options);
+  await assert.rejects(explain('--scope', 'Prime'), { message: 'Prime needs inputs. Explain needs a scope without inputs. Call explain with file test_prime.catala_fr and omit scope to list them.' });
+});
+
+test('explain summarizes computed values and links the available graph without source text', async (t) => {
+  const { deps, explain } = explainFixture(t);
+  const runner = deps.run;
+  let dot = true;
+  deps.run = async (command, args, options) => {
+    if (args[0] === 'interpret') {
+      const trace = [
+        { element: { kind: 'scope_var', input: 'only_input', name: 'base' }, value: 5 },
+        { element: { kind: 'scope_var', name: 'eligible' }, value: true },
+        { element: { kind: 'scope_var', name: 'amount', output: true }, value: 10 },
+      ];
+      fs.writeFileSync(args.find((arg) => arg.startsWith('--trace=')).slice(8), JSON.stringify([{ element: { kind: 'scope_call' }, trace }]));
+    }
+    if (!dot && args[0] === 'explain') return { code: 1, stdout: '', stderr: 'No DOT.' };
+    return runner(command, args, options);
+  };
+  const result = () => explain('--scope', 'Prime', '--fichier', 'prime.catala_fr');
+  assert.equal(await result(), [
+    'Program: prime. File: prime.catala_fr. Scope: Prime.',
+    'Formulas: 1. Conditions: 1.',
+    'amount = 10',
+    'Graph: .piecemaker/catala/prime/resultats/explication.dot',
+    'Open the graph to see how each value is computed.',
+  ].join('\n'));
+  dot = false;
+  assert.match(await result(), /Graph: .*explication\.json/);
+});
+
+test('explain marks only output values longer than 100 characters', async (t) => {
+  const { deps, explain } = explainFixture(t);
+  const runner = deps.run;
+  deps.run = async (command, args, options) => {
+    if (args[0] === 'interpret') {
+      const trace = [
+        { element: { kind: 'scope_var', name: 'exact', output: true }, value: 'A'.repeat(98) },
+        { element: { kind: 'scope_var', name: 'long', output: true }, value: 'B'.repeat(99) },
+      ];
+      fs.writeFileSync(args.find((arg) => arg.startsWith('--trace=')).slice(8), JSON.stringify(trace));
+    }
+    return runner(command, args, options);
+  };
+  const lines = (await explain('--scope', 'Prime')).split('\n');
+  assert.ok(lines.includes(`exact = "${'A'.repeat(98)}"`));
+  assert.ok(lines.includes(`long = "${'B'.repeat(96)}...`));
+});

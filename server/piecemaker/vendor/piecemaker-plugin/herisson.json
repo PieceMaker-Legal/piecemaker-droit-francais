@@ -643,7 +643,13 @@
             "catala",
             "expliquer"
           ],
-          "role": "Graph of formulas and conditions for a scope without inputs."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Explain how a scope without inputs computes its result: formulas and conditions applied. Omit scope to get the scope names. The tool writes only the explanation result files."
         },
         {
           "nom": "show_exceptions",

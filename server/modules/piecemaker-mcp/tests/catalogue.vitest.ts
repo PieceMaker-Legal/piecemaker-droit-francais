@@ -676,3 +676,33 @@ it('marks a Catala proof as an idempotent write', () => {
   const result = describeOperations('dossier', { operations: [proveId] });
   expect(result.ok && result.operations[0]).toMatchObject({ classification: 'action', annotations: { destructiveHint: false, idempotentHint: true } });
 });
+
+const explainId = 'features.catala.explain';
+
+it('accepts only optional program, scope and file for explain', async () => {
+  const result = describeOperations('dossier', { operations: [explainId] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala explanation');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['program', 'scope', 'file']);
+  expect(operation.inputSchema.required ?? []).toEqual([]);
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    for (const key of ['date', 'source', 'excerpt', 'title', 'variable']) {
+      expect(await session.call('act', explainId, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+it('marks explain as an idempotent write', () => {
+  const result = describeOperations('dossier', { operations: [explainId] });
+  expect(result.ok && result.operations[0]).toMatchObject({ classification: 'action', annotations: { destructiveHint: false, idempotentHint: true } });
+});
+
+it('describes the scope requirement and writes for explain', () => {
+  const result = describeOperations('dossier', { operations: [explainId] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: 'Explain how a scope without inputs computes its result: formulas and conditions applied. Omit scope to get the scope names. The tool writes only the explanation result files.',
+  });
+});

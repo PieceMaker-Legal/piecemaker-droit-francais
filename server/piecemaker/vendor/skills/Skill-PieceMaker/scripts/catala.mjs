@@ -615,27 +615,70 @@ function uncoveredNote(variables) {
   return variables.length ? `${variables.length} variable(s) non couverte(s) par Z3 : ${variables.join(', ')}. Les autres obligations sont prouvées.` : '';
 }
 
+function scopeInputs(directory, file) {
+  const source = fs.readFileSync(path.join(directory, file), 'utf8');
+  const inputs = new Map();
+  let scope;
+  for (const line of source.split(/\r?\n/)) {
+    const code = line.trim().replace(/^#\[test\]\s*/, '');
+    if (/^(?:déclaration|declaration|champ d'application|scope)\s|^```/.test(code)) {
+      scope = code.match(/^(?:déclaration champ d'application|declaration scope)\s+([\p{L}\p{N}_]+)\s*:/u)?.[1];
+      if (scope) inputs.set(scope, false);
+    }
+    if (scope && /^(?:entrée|input)\s/.test(code)) inputs.set(scope, true);
+  }
+  return inputs;
+}
+
+function explanationFiles(directory, files) {
+  return files.filter((file) => [...scopeInputs(directory, file).values()].includes(false));
+}
+
+function scopeInputMessage(directory, files, scope) {
+  const choices = explanationFiles(directory, files);
+  const file = choices.find((name) => isTestFile(directory, name)) ?? choices[0];
+  const next = file ? `Call explain with file ${file} and omit scope to list them.` : 'Add a test scope without inputs.';
+  return `${scope} needs inputs. Explain needs a scope without inputs. ${next}`;
+}
+
+async function agentScopeFile(context, program, flags, files = sourceFiles(program.directory)) {
+  let file = flags.fichier;
+  if (!files.length) throw new TypeError('Add a Catala source file to the program.');
+  if (file === undefined) {
+    const sources = files.filter((name) => !isTestFile(program.directory, name));
+    if (sources.length === 1) file = sources[0];
+  }
+  if (!files.includes(file)) throw new TypeError(`Set file to one of these paths: ${files.join(', ')}.`);
+  const { command, args } = toolCommand(context.pack, 'catala', ['dependency-graph', '--color=never', '-I', '.', file], context.platform, context.env);
+  const graph = await context.run(command, args, { cwd: program.directory, env: packEnv(context.pack, context.env) });
+  if (graph.code !== 0) throw new Error(`Cannot list scopes in ${file}. Run verify_program.`);
+  const scopes = Object.values(JSON.parse(graph.stdout).inter_scopes.nodes);
+  if (context.commande === 'expliquer') {
+    const inputs = scopeInputs(program.directory, file);
+    if (inputs.get(flags.scope)) throw new TypeError(scopeInputMessage(program.directory, files, flags.scope));
+    const available = inputs.size ? scopes.filter((name) => inputs.get(name) === false) : scopes;
+    if (!available.length) {
+      const choices = explanationFiles(program.directory, files.filter((name) => name !== file));
+      const next = choices.length ? `Set file to one of these paths: ${choices.join(', ')}.` : 'Add a test scope without inputs.';
+      throw new TypeError(`No scopes without inputs in ${file}. ${next}`);
+    }
+    if (!available.includes(flags.scope)) {
+      const rest = available.length > 20 ? ` ... (${available.length - 20} more)` : '';
+      throw new TypeError(`Set scope to one of these names: ${available.slice(0, 20).join(', ')}${rest}.`);
+    }
+    return file;
+  }
+  if (!scopes.length) throw new TypeError(`No scopes found in ${file}. Select a file with a scope declaration.`);
+  if (!scopes.includes(flags.scope)) throw new TypeError(`Set scope to one of these names: ${scopes.join(', ')}.`);
+  return file;
+}
+
 async function preuve(context, program, flags) {
   const agent = context.language === 'en' && context.commande === 'preuve';
   if (!context.pack.proof) throw new Error(agent ? 'This Catala pack does not support proof with Z3.' : 'La preuve n’est pas disponible dans ce pack Catala.');
   if (flags.whole_program) throw new TypeError('Preuve --whole-program refusée : Catala 1.3 peut masquer des conflits dans ce mode.');
   if (!agent && (!flags.scope || flags.scope === true)) throw new TypeError('Indiquez --scope <ChampDApplication>.');
-  let file = flags.fichier;
-  if (agent) {
-    const files = sourceFiles(program.directory);
-    if (!files.length) throw new TypeError('Add a Catala source file to the program.');
-    if (file === undefined) {
-      const sources = files.filter((name) => !isTestFile(program.directory, name));
-      if (sources.length === 1) file = sources[0];
-    }
-    if (!files.includes(file)) throw new TypeError(`Set file to one of these paths: ${files.join(', ')}.`);
-    const { command, args } = toolCommand(context.pack, 'catala', ['dependency-graph', '--color=never', '-I', '.', file], context.platform, context.env);
-    const graph = await context.run(command, args, { cwd: program.directory, env: packEnv(context.pack, context.env) });
-    if (graph.code !== 0) throw new Error(`Cannot list scopes in ${file}. Run verify_program.`);
-    const scopes = Object.values(JSON.parse(graph.stdout).inter_scopes.nodes);
-    if (!scopes.length) throw new TypeError(`No scopes found in ${file}. Select a file with a scope declaration.`);
-    if (!scopes.includes(flags.scope)) throw new TypeError(`Set scope to one of these names: ${scopes.join(', ')}.`);
-  } else if (!file || file === true) file = defaultProofFile(program);
+  const file = agent ? await agentScopeFile(context, program, flags) : flags.fichier && flags.fichier !== true ? flags.fichier : defaultProofFile(program);
   const started = context.now();
   const args = ['proof', '--debug', '--color=never', '-I', '.', file, '-s', String(flags.scope)];
   const { entry, result } = await check(context, program.directory, 'preuve', 'catala', args);
@@ -665,14 +708,61 @@ async function preuve(context, program, flags) {
   return `Preuve ${file} › ${flags.scope} : ${entry.passed ? `aucune erreur sur les obligations produites.${entry.message ? ` ${entry.message}` : ''}` : `échec — ${entry.message}.`}\n${output.trim()}\nDétail : .piecemaker/catala/${program.name}/resultats/preuve.json`;
 }
 
+function explanationSummary(report, graphe) {
+  let formulas = 0;
+  let conditions = 0;
+  const outputs = [];
+  function visit(events) {
+    for (const { element, value, trace } of events) {
+      if (element?.kind === 'scope_var' && element.input !== 'only_input') {
+        if (typeof value === 'boolean') conditions++;
+        else formulas++;
+        if (element.output && value !== undefined && outputs.length < 5) {
+          const text = JSON.stringify(value);
+          outputs.push(`${element.name} = ${text.length > 100 ? text.slice(0, 97) + '...' : text}`);
+        }
+      }
+      if (trace) visit(trace);
+    }
+  }
+  visit(report.provenance.trace);
+  if (!report.provenance.trace.length) {
+    const inputs = new Set(graphe.match(/subgraph\s+cluster_inputs\s*\{([^}]*)\}/)?.[1].match(/\bx\d+\b/g));
+    for (const [, id, attributes] of graphe.matchAll(/\b(x\d+)\s*\[\s*label\s*=([^\]]*)\]/g)) {
+      if (inputs.has(id) || /shape\s*=\s*plaintext/.test(attributes)) continue;
+      if (/style\s*=\s*"[^"]*dashed/.test(attributes)) conditions++;
+      else formulas++;
+    }
+  }
+  const base = `.piecemaker/catala/${report.programme}/resultats/explication`;
+  return [
+    `Program: ${report.programme}. File: ${report.fichier}. Scope: ${report.scope}.`,
+    `Formulas: ${formulas}. Conditions: ${conditions}.`,
+    ...outputs,
+    `Graph: ${base}.${graphe ? 'dot' : 'json'}`,
+    'Open the graph to see how each value is computed.',
+  ].join('\n');
+}
+
 async function expliquer(context, program, flags) {
-  if (!flags.scope || flags.scope === true) throw new TypeError('Indiquez --scope <ChampSansEntrees>.');
+  const agent = context.language === 'en' && context.commande === 'expliquer';
+  if (!agent && (!flags.scope || flags.scope === true)) throw new TypeError('Indiquez --scope <ChampSansEntrees>.');
   const files = sourceFiles(program.directory);
-  const file = flags.fichier && flags.fichier !== true ? String(flags.fichier) : files.length === 1 ? files[0] : null;
+  const file = agent ? await agentScopeFile(context, program, flags, files) : flags.fichier && flags.fichier !== true ? String(flags.fichier) : files.length === 1 ? files[0] : null;
   if (!file || !files.includes(file)) throw new TypeError(`Indiquez --fichier parmi : ${files.join(', ')}.`);
   const { report, graphe, message } = await explainScenario(context, program, file, String(flags.scope));
   writeResult(program.directory, 'explication.dot', graphe);
   writeResult(program.directory, 'explication.json', report);
+  if (agent) {
+    if (report.passed) return explanationSummary(report, graphe);
+    if (/\binputs?\b|entrées?/i.test(message)) throw new TypeError(scopeInputMessage(program.directory, files, flags.scope));
+    const cause = report.sources_sha256 !== sourcesDigest(program.directory, sourceFiles(program.directory)) ? 'The sources changed during execution.'
+      : /assertion/i.test(message) ? 'A scope assertion failed.'
+      : /division by zero/i.test(message) ? 'The calculation divided by zero.'
+      : report.checks[0].passed ? 'Catala returned no graph or trace.'
+      : `Catala could not explain ${flags.scope} (exit code ${report.checks[0].exit_code}).`;
+    throw new Error(`${cause} Check .piecemaker/catala/${program.name}/resultats/explication.log.`);
+  }
   if (!report.passed) throw new Error(`Explication échouée :\n${message}\nDétail : .piecemaker/catala/${program.name}/resultats/explication.log`);
   return `Explication ${file} › ${flags.scope} : graphe des formules et conditions appliquées.\nGraphe : .piecemaker/catala/${program.name}/resultats/explication.dot`;
 }
@@ -1049,10 +1139,11 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return lines.join('\n');
   }
   if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
-  if (commande === 'formater' || commande === 'preuve') {
+  if (commande === 'formater' || commande === 'preuve' || commande === 'expliquer') {
     const program = selectProgram(cwd, programme, language);
     if (!context.pack && language === 'en') throw new Error('Start the PieceMaker desktop app to install the Catala pack.');
     requirePack(context);
+    if (commande === 'expliquer') return expliquer(context, program, flags);
     return commande === 'preuve' ? preuve(context, program, flags) : formater(context, program);
   }
   if (commande === 'section') return section(context, selectProgram(cwd, programme), flags);
@@ -1066,7 +1157,6 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
   }
   const program = selectProgram(cwd, programme);
   if (commande === 'catleg') return catleg(context, program, flags);
-  if (commande === 'expliquer') return expliquer(context, program, flags);
   if (commande === 'exceptions') return exceptions(context, program, flags);
   if (commande === 'executer') return executer(context, program, flags);
   if (commande === 'squelette') return squelette(context, program, flags);
