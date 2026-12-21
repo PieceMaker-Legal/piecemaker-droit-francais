@@ -3145,8 +3145,8 @@
     },
     {
       "id": "mcp-features--featuredata-update-version",
-      "titre": "FeatureData · Source de la version pour update",
-      "quand": "Source de la version pour update.",
+      "titre": "FeatureData · Source de la version pour update et delete",
+      "quand": "Source de la version pour update et delete.",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
@@ -3171,7 +3171,27 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Delete one document."
+      "ancre": "Delete one document permanently."
+    },
+    {
+      "id": "mcp-features--featuredata-delete-absent",
+      "titre": "FeatureData · delete · Document absent",
+      "quand": "Document absent lors de la suppression.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "Nothing to delete."
+    },
+    {
+      "id": "mcp-features--featuredata-delete-conflit",
+      "titre": "FeatureData · delete · Version périmée",
+      "quand": "Version périmée lors de la suppression.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "Read it again with features.FeatureData.get and redo the delete."
     },
     {
       "id": "mcp-features--featuredata-batch",

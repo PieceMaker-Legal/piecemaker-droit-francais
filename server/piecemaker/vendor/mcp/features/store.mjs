@@ -198,11 +198,18 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     }
     if (!Number.isInteger(ifVersion) || ifVersion < 1) fail('invalid_argument', 'if_version is an integer from 1.');
     if (!current && featureVersionMessages) {
-      const hint = op === 'set' ? 'Omit if_version to create it.' : 'To create it, use features.FeatureData.set without if_version.';
+      const hint = op === 'delete'
+        ? 'Nothing to delete. Call features.FeatureData.list to see the document ids.'
+        : op === 'set' ? 'Omit if_version to create it.' : 'To create it, use features.FeatureData.set without if_version.';
       fail('version_target_not_found', `Document "${docPath.slice(index + 1)}" not found in collection "${docPath.slice(0, index)}". ${hint}`);
     }
     if (!current) fail('conflict', `"${docPath}" does not exist: omit if_version to create it.`);
-    if (current.version !== ifVersion) fail('conflict', `${document} is at version ${current.version}, not ${ifVersion}. ${featureVersionMessages ? 'Read it again with features.FeatureData.get and redo the write.' : 'Read it again and redo the write.'}`);
+    if (current.version !== ifVersion) {
+      const hint = featureVersionMessages
+        ? op === 'delete' ? 'Read it again with features.FeatureData.get and redo the delete.' : 'Read it again with features.FeatureData.get and redo the write.'
+        : 'Read it again and redo the write.';
+      fail('conflict', `${document} is at version ${current.version}, not ${ifVersion}. ${hint}`);
+    }
   }
 
   function plan(feature, operation) {

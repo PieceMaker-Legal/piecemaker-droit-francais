@@ -95,6 +95,7 @@ const dataFields = z.object({
   })).min(1).max(50).describe('Include each document only once.'),
 });
 const { collection, doc_id, data, if_version, field, old_str, new_str, replace_all, query, writes } = dataFields.shape;
+const requiredVersion = if_version.describe('Version from features.FeatureData.get or features.FeatureData.list.');
 const feature = name;
 const documentKey = { feature, collection, doc_id };
 
@@ -162,7 +163,7 @@ export const featureToolContracts = {
           feature,
           collection: collectionSchema,
           doc_id,
-          data, if_version: if_version.describe('Version from features.FeatureData.get or features.FeatureData.list.'),
+          data, if_version: requiredVersion,
         },
       },
       str_replace: {
@@ -175,12 +176,12 @@ export const featureToolContracts = {
         },
       },
       delete: {
-        description: 'Delete one document.',
+        description: 'Delete one document permanently. Documents in nested collections under it stay; delete each one separately. Pass version from features.FeatureData.get or features.FeatureData.list as if_version. A new document with the same id starts again at version 1. Return path and deleted: true.',
         inputSchema: {
           feature,
           collection: collectionSchema,
           doc_id,
-          if_version,
+          if_version: requiredVersion,
         },
       },
       batch: {

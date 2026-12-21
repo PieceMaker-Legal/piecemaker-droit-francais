@@ -124,6 +124,18 @@ test('FeatureData update identifies the source of the required version', async (
   assert.equal(version.isOptional(), false);
 });
 
+test('FeatureData delete describes nested collections, version and result', async () => {
+  const { featureToolContracts } = await import('./contracts.mjs');
+  assert.equal(featureToolContracts.FeatureData.actions.delete.description, 'Delete one document permanently. Documents in nested collections under it stay; delete each one separately. Pass version from features.FeatureData.get or features.FeatureData.list as if_version. A new document with the same id starts again at version 1. Return path and deleted: true.');
+});
+
+test('FeatureData delete identifies the source of the required version', async () => {
+  const { featureToolContracts } = await import('./contracts.mjs');
+  const version = featureToolContracts.FeatureData.actions.delete.inputSchema.if_version;
+  assert.equal(version.description, 'Version from features.FeatureData.get or features.FeatureData.list.');
+  assert.equal(version.isOptional(), false);
+});
+
 const note = { feature: 'case', collection: 'notes', doc_id: 'alpha' };
 
 test('FeatureData set and update reject extra keys on a delete marker', async () => {
@@ -176,11 +188,24 @@ test('FeatureData set identifies invalid data and missing fields', async () => {
   assert.equal(large.text, 'Invalid arguments. data: larger than 256 KiB. Split it into several documents.');
 });
 
+test('FeatureData delete directs the agent to list missing document ids', async () => {
+  const { call } = await connect();
+  const result = await call('FeatureData', { ...note, action: 'delete', if_version: 1 });
+  assert.deepEqual(result, { error: true, text: 'Document "alpha" not found in collection "notes". Nothing to delete. Call features.FeatureData.list to see the document ids.' });
+});
+
+test('FeatureData delete tells the agent to retry the delete after a conflict', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: {} });
+  const result = await call('FeatureData', { ...note, action: 'delete', if_version: 2 });
+  assert.equal(result.text, 'Version conflict. Document "alpha" in collection "notes" is at version 1, not 2. Read it again with features.FeatureData.get and redo the delete.');
+});
+
 test('FeatureData reports a missing document when a write supplies if_version', async () => {
   const { call } = await connect();
   const target = { collection: 'notes/a/items', doc_id: 'beta', if_version: 1 };
   const missing = 'Document "beta" not found in collection "notes/a/items". ';
-  for (const action of ['set', 'update', 'delete', 'str_replace']) {
+  for (const action of ['set', 'update', 'str_replace']) {
     const result = await call('FeatureData', { action, feature: 'case', ...target, data: {}, field: 'title', old_str: 'a', new_str: 'b' });
     const hint = action === 'set' ? 'Omit if_version to create it.' : 'To create it, use features.FeatureData.set without if_version.';
     assert.deepEqual(result, { error: true, text: missing + hint });
