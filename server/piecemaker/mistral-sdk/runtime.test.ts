@@ -361,12 +361,16 @@ test('le statut du fournisseur suit les identifiants enregistrés, pas une valeu
     await fs.rm(tempDirectory, { recursive: true, force: true });
     await fs.rm(home, { recursive: true, force: true });
   });
-  const provider = { auth: {}, models: {}, sessions: { fetchHistory: async () => { throw new Error('Sans historique.'); } } } as unknown as Parameters<typeof installMistralSdk>[0];
+  const vibeRuns: Array<Record<string, unknown>> = [];
+  const vibe = { run: async (_command: string, options: Record<string, unknown>) => { vibeRuns.push(options); }, abort: async () => false };
+  const provider = { auth: {}, models: {}, runtime: vibe, sessions: { fetchHistory: async () => { throw new Error('Sans historique.'); } } } as unknown as Parameters<typeof installMistralSdk>[0];
   installMistralSdk(provider, home);
   assert.equal((await provider.auth.getStatus()).authenticated, false);
   const user = userDb.createUser('compte-fictif', 'empreinte-fictive');
   credentialsDb.createCredential(Number(user.id), 'Compte Mistral', 'mistral_sdk', 'cle-fictive');
   assert.equal((await provider.auth.getStatus()).authenticated, true);
+  await provider.runtime.run('Bonjour', { sessionId: 'vibe-session' }, { userId: Number(user.id), send() {} }, context);
+  assert.equal(vibeRuns[0]?.mistralApiKey, 'cle-fictive');
 });
 
 test('les outils refusés par le tour ne sont pas proposés au modèle', async t => {

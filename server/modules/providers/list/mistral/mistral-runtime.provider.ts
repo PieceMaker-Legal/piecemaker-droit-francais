@@ -187,6 +187,7 @@ async function spawnVibe(
       maxPrice,
       maxTokens,
       libraryDisabledSkills,
+      mistralApiKey,
     } = options as {
       sessionId?: string;
       projectPath?: string;
@@ -199,6 +200,7 @@ async function spawnVibe(
       maxPrice?: number;
       maxTokens?: number;
       libraryDisabledSkills?: unknown;
+      mistralApiKey?: string | null;
     };
 
     // Callers pass the stable app session id; Vibe resumes with the
@@ -400,6 +402,10 @@ async function spawnVibe(
         env.VIBE_ACTIVE_MODEL = resolvedModel;
       }
       env.PIECEMAKER_DOSSIER = workingDir;
+      if (mistralApiKey) {
+        env.MISTRAL_API_KEY = mistralApiKey;
+        env.VIBE_CLI_OIDC_ENABLED = '0';
+      }
       env.VIBE_MODELS = buildVibeModelsEnvironment(resolvedModel ?? undefined, resolvedEffort);
       const disabledSkills = buildVibeDisabledSkills(libraryDisabledSkills, process.env.VIBE_DISABLED_SKILLS);
       if (disabledSkills) {

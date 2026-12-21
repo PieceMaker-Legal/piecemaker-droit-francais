@@ -121,7 +121,7 @@ export function installMistralSdk(provider: IProvider, home: string, unified?: U
     const start = limit === null ? 0 : Math.max(0, end - limit);
     return { messages: record.transcript.slice(start, end).map(message => ({ ...message, sessionId })), total: record.transcript.length, hasMore: start > 0, offset, limit, ...(record.tokenUsage ? { tokenUsage: record.tokenUsage } : {}) };
   };
-  const runtime = createMistralSdkRuntime(
+  const sdk = createMistralSdkRuntime(
     history,
     async id => (await legacyHistory(id)).messages,
     home,
@@ -131,6 +131,13 @@ export function installMistralSdk(provider: IProvider, home: string, unified?: U
         createMistralTools(cwd, disabledSkills, signal, userHome, unifiedLaunch, agentType, sessionContext, unified)
       : createMistralTools,
   );
+  const vibe = provider.runtime;
+  const runtime: IProviderRuntime = {
+    abort: async sessionId => await sdk.abort(sessionId) || vibe.abort(sessionId),
+    run: (command, options, writer, context) => context.resolveProviderSessionId(options.sessionId)?.startsWith('mistral-sdk-')
+      ? sdk.run(command, options, writer, context)
+      : vibe.run(command, { ...options, mistralApiKey: mistralSdkAuth.apiKey(Number(writer.userId)) }, writer, context),
+  };
   Object.assign(provider, { runtime, fork: createMistralSdkFork(history) });
 }
 
