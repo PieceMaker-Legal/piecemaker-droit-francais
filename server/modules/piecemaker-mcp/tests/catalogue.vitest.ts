@@ -1025,6 +1025,33 @@ it.each<[Record<string, unknown>, string]>([
   }
 });
 
+it('requires only intent for artifact quickstart', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.quickstart'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.quickstart');
+  const { inputSchema } = result.operations[0];
+  expect(inputSchema.required).toEqual(['intent']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['intent']);
+  expect(inputSchema.properties).toMatchObject({
+    intent: { enum: ['document', 'slides', 'design', 'other'], description: 'document: text to edit or circulate. slides: a presentation. design: a visual design. other: a dashboard, a tracker, an explainer or another interactive page.' },
+  });
+});
+
+it('describes when to call artifact quickstart', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.quickstart'] });
+  expect(result.ok && result.operations[0]).toMatchObject({ description: 'Get the steps to create a new artifact. Call this tool before the first artifacts.Artifact.publish of a new artifact. The result names the skill to follow, the templates for the intent and the next call. This tool creates nothing.' });
+});
+
+it.each([{}, { intent: 'unknown' }])('lists artifact quickstart intents for invalid arguments %#', async (args) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'artifacts.Artifact.quickstart', args)).toMatchObject({
+      refused: true, message: 'Invalid arguments. intent: must be one of: document, slides, design, other.',
+    });
+  } finally {
+    await session.close();
+  }
+});
+
 it('describes only the artifact pin operation', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.pin'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.pin');

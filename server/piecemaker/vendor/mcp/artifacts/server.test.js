@@ -316,18 +316,84 @@ test('files outside the case folder and reserved paths are refused', async () =>
   assert.match((await call('Artifact', { file_path: 'page.html', files: { 'preflight.js': 'page.html' } })).text, /reserved/);
 });
 
-test('quickstart names the bundled templates and type_url creates from one', async () => {
+test('quickstart gives the full tool names when no template matches', async () => {
+  const { call } = await connect();
+  const quick = await call('Artifact', { action: 'quickstart', intent: 'design' });
+  assert.equal(quick.text, `# Quickstart: design
+Follow the skill creation-artifacts. It gives the page rules (title, colors, light and dark themes, phone width, no outside data) and the design steps.
+
+## No template for this intent
+
+Write one .html page in the case folder. Then call artifacts.Artifact.publish with {"file_path": "<path of the page>"}.
+
+To see all the templates, call artifacts.ArtifactTemplates.list.`);
+});
+
+test('quickstart quotes template data and ends with the list call', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-home-'));
+  const folder = path.join(home, 'artifacts-templates', 'exemple');
+  fs.mkdirSync(folder, { recursive: true });
+  const title = 'Plan "A"';
+  const description = 'Étape 1\nÉtape "2"';
+  fs.writeFileSync(path.join(folder, 'template.json'), JSON.stringify({ title, description, intent: 'design' }));
+  fs.writeFileSync(path.join(folder, 'index.html'), PAGE);
+  const { call } = await connect({ home });
+  const quick = await call('Artifact', { action: 'quickstart', intent: 'design' });
+  assert.equal(quick.text.split('\n').slice(3).join('\n'), `## Start from a template
+
+- piecemaker://template/exemple (template title: ${JSON.stringify(title)}; description: ${JSON.stringify(description)}). Call artifacts.Artifact.publish with {"type_url": "piecemaker://template/exemple"}.
+
+To see all the templates, call artifacts.ArtifactTemplates.list.`);
+});
+
+test('quickstart publishes a bundled template with type_url alone', async () => {
   const { call } = await connect();
   const quick = await call('Artifact', { action: 'quickstart', intent: 'other' });
-  assert.match(quick.text, /piecemaker:\/\/template\/tracker/);
-  assert.match(quick.text, /creation-artifacts/);
-  const created = await call('Artifact', { type_url: 'piecemaker://template/tracker', title: 'Pièces à obtenir' });
+  const hint = quick.text.split('\n').find((line) => line.startsWith('- piecemaker://template/tracker '));
+  assert.ok(hint.endsWith('Call artifacts.Artifact.publish with {"type_url": "piecemaker://template/tracker"}.'));
+  const created = await call('Artifact', { type_url: 'piecemaker://template/tracker' });
   assert.equal(created.error, false, created.text);
   assert.match(created.text, /Read first: README\.md/);
   const url = urlIn(created.text);
+  assert.ok(created.text.includes(`\nTo fill it:
+1. Call artifacts.Artifact.read with {"url": "${url}"} to get the page.
+2. Write your version as an .html file in the case folder.
+3. Call artifacts.Artifact.publish with {"url": "${url}", "file_path": "<path of your file>"}.
+Follow the skill creation-artifacts.
+
+## Read first: README.md`));
   const [summary] = JSON.parse((await call('Artifact', { action: 'list', type: 'piecemaker://template/tracker' })).text);
   assert.equal(summary.url, url);
   assert.deepEqual(summary.capabilities, { db: {} });
+});
+
+test('a session can publish an HTML file to the URL it just created from a template', async () => {
+  const { call, write } = await connect();
+  const created = await call('Artifact', { action: 'publish', type_url: 'piecemaker://template/page' });
+  assert.equal(created.error, false, created.text);
+  const url = urlIn(created.text);
+  write('example.html', PAGE);
+  const updated = await call('Artifact', { action: 'publish', url, file_path: 'example.html' });
+  assert.equal(updated.error, false, updated.text);
+  assert.equal(urlIn(updated.text), url);
+  assert.match(updated.text, /version 2 of 2/);
+});
+
+test('a session can replace chronologie data without reading or changing the page', async () => {
+  const { openArtifacts, idOf } = await import('./artifacts.mjs');
+  const { call, write, root } = await connect();
+  const created = await call('Artifact', { type_url: 'piecemaker://template/chronologie' });
+  assert.equal(created.error, false, created.text);
+  const url = urlIn(created.text);
+  const data = 'window.CHRONOLOGIE = [];';
+  write('example.js', data);
+  const updated = await call('Artifact', { url, files: { 'data.js': 'example.js' } });
+  assert.equal(updated.error, false, updated.text);
+  const { versionFolder } = openArtifacts(root);
+  const file = (version, name) => fs.readFileSync(path.join(versionFolder(idOf(url), version), name), 'utf8');
+  assert.equal(file(2, 'index.html'), file(1, 'index.html'));
+  assert.notEqual(file(1, 'data.js'), data);
+  assert.equal(file(2, 'data.js'), data);
 });
 
 test('ArtifactData keeps a versioned database per artifact', async () => {
@@ -511,6 +577,14 @@ test('a template script runs in the PieceMaker Python environment and is never c
   assert.match(created.text, /ArtifactTemplates read type_url=piecemaker:\/\/template\/chronologie path=references\/format\.md/);
   assert.match(created.text, /- build \(<événements\.json\|csv>\): .* → ArtifactTemplates run/);
   const url = urlIn(created.text);
+  assert.ok(created.text.includes(`created from piecemaker://template/chronologie
+
+To fill it, replace only the data files (data.js). The page does not change.
+1. Follow "Read first" below to make the data files.
+2. Call artifacts.Artifact.publish with {"url": "${url}", "files": {"data.js": "<path of your file>"}}.
+Follow the skill creation-artifacts.
+
+## Read first: README.md`));
   const files = JSON.parse((await call('Artifact', { action: 'list', scope: 'files', url })).text).map((file) => file.path);
   assert.deepEqual(files, ['index.html', 'data.js']);
 

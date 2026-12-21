@@ -1592,6 +1592,36 @@
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
     {
+      "id": "mcp-artifacts--quickstart",
+      "titre": "Description (Artifact.quickstart)",
+      "quand": "À la consultation de artifacts.Artifact.quickstart.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Get the steps to create a new artifact. Call this tool before the first artifacts.Artifact.publish of a new artifact. The result names the skill to follow, the templates for the intent and the next call. This tool creates nothing."
+    },
+    {
+      "id": "mcp-artifacts--quickstart-intent",
+      "titre": "Paramètre intent (Artifact.quickstart)",
+      "quand": "À la consultation de artifacts.Artifact.quickstart.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "document: text to edit or circulate. slides: a presentation. design: a visual design. other: a dashboard, a tracker, an explainer or another interactive page."
+    },
+    {
+      "id": "mcp-artifacts--quickstart-error",
+      "titre": "Erreur de validation de intent (Artifact.quickstart)",
+      "quand": "Si intent manque ou est invalide.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "`",
+      "ancre": "must be one of: ${INTENTS.join(', ')}"
+    },
+    {
       "id": "mcp-artifacts--pin",
       "titre": "Description (Artifact.pin)",
       "quand": "À la consultation de artifacts.Artifact.pin.",
@@ -2249,7 +2279,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "it holds the page contract (title, tokens, light"
+      "ancre": "Follow the skill ${SKILL}. It gives the page rules (title, colors, light and dark themes, phone width, no outside data) and the design steps."
     },
     {
       "id": "mcp-artifacts--ligne-de-template-proposee-par-quickstart",
@@ -2259,7 +2289,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "→ Artifact publish type_url="
+      "ancre": "- ${template.type_url} (template title: ${JSON.stringify(template.title)}; description: ${JSON.stringify(template.description)}). Call artifacts.Artifact.publish with {\"type_url\": \"${template.type_url}\"}."
     },
     {
       "id": "mcp-artifacts--quickstart-sans-template-ecrire-la-page-soi-meme",
@@ -2269,7 +2299,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "'",
-      "ancre": "## No template for this intent\\n\\nWrite the page yourself"
+      "ancre": "\\n## No template for this intent\\n\\nWrite one .html page in the case folder. Then call artifacts.Artifact.publish with {\"file_path\": \"<path of the page>\"}."
     },
     {
       "id": "mcp-artifacts--titre-de-section-quickstart-avec-templates",
@@ -2289,17 +2319,27 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "'",
-      "ancre": "Other templates: ArtifactTemplates list. The lawyer"
+      "ancre": "\\nTo see all the templates, call artifacts.ArtifactTemplates.list."
     },
     {
       "id": "mcp-artifacts--consigne-de-remplissage-apres-creation-depuis-un",
       "titre": "Consigne de remplissage après création depuis un template",
-      "quand": "Renvoyé après une création Artifact avec type_url.",
+      "quand": "Renvoyé quand le modèle ne déclare aucun fichier de données.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "Fill it by publishing your own files to url="
+      "ancre": "\\nTo fill it:\n1. Call artifacts.Artifact.read with {\"url\": \"${result.url}\"} to get the page.\n2. Write your version as an .html file in the case folder.\n3. Call artifacts.Artifact.publish with {\"url\": \"${result.url}\", \"file_path\": \"<path of your file>\"}."
+    },
+    {
+      "id": "mcp-artifacts--remplacement-des-fichiers-de-donnees",
+      "titre": "Remplacement des fichiers de données du modèle",
+      "quand": "Quand le modèle déclare des fichiers de données.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "\\nTo fill it, replace only the data files (${template.data_files.join(', ')}). The page does not change.\n1. Follow \"Read first\" below to make the data files.\n2. Call artifacts.Artifact.publish with {\"url\": \"${result.url}\", \"files\": {${filePaths}}}."
     },
     {
       "id": "mcp-artifacts--consigne-de-suivre-le-skill-apres-creation-depui",
@@ -2309,7 +2349,8 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "Follow the skill ${SKILL}."
+      "ancre": "Follow the skill ${SKILL}.",
+      "rang": 0
     },
     {
       "id": "mcp-artifacts--lecture-prealable-d-un-fichier-de-template",

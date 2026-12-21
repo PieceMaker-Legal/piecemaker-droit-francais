@@ -32,6 +32,12 @@ export const artifactToolContracts = {
             url: url.unwrap().min(1).describe('The artifact link or ID to display.'),
           },
         },
+        quickstart: {
+          description: 'Get the steps to create a new artifact. Call this tool before the first artifacts.Artifact.publish of a new artifact. The result names the skill to follow, the templates for the intent and the next call. This tool creates nothing.',
+          inputSchema: {
+            intent: z.enum(INTENTS, { error: `must be one of: ${INTENTS.join(', ')}` }).describe('document: text to edit or circulate. slides: a presentation. design: a visual design. other: a dashboard, a tracker, an explainer or another interactive page.'),
+          },
+        },
         pin: {
           description: 'Pin the artifact only when the lawyer asks. artifacts.Artifact.list with scope pinned then includes it, and its button in the Artifacts tab shows "Désépingler". The content stays the same. If the artifact is already pinned, nothing changes. To undo this action, call artifacts.Artifact.unpin.',
           inputSchema: {

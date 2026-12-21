@@ -70,7 +70,20 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
     const result = artifacts.publish({ page, files: { ...copied, ...(files ?? {}) }, title: title || template.title, description, icon: icon ?? template.icon, label, pin, type: template.type_url, capabilities: template.capabilities, sourcePath: filePath });
     fs.rmSync(staging, { recursive: true, force: true });
     if (source && edits?.length) fs.writeFileSync(source, page);
-    return [header(result, [`created from ${template.type_url}`]), `\nFill it by publishing your own files to url=${result.url} (file_path for the page, files for the data files: ${template.data_files.join(', ') || 'see Read first'}).`, `Follow the skill ${SKILL}.`,readFirst(template)].join('\n');
+    const filePaths = template.data_files.map((name) => `${JSON.stringify(name)}: "<path of your file>"`).join(', ');
+    return [
+      header(result, [`created from ${template.type_url}`]),
+      filePaths
+        ? `\nTo fill it, replace only the data files (${template.data_files.join(', ')}). The page does not change.
+1. Follow "Read first" below to make the data files.
+2. Call artifacts.Artifact.publish with {"url": "${result.url}", "files": {${filePaths}}}.`
+        : `\nTo fill it:
+1. Call artifacts.Artifact.read with {"url": "${result.url}"} to get the page.
+2. Write your version as an .html file in the case folder.
+3. Call artifacts.Artifact.publish with {"url": "${result.url}", "file_path": "<path of your file>"}.`,
+      `Follow the skill ${SKILL}.`,
+      readFirst(template),
+    ].join('\n');
   }
 
   server.registerTool('Artifact', artifactToolContracts.Artifact, async (input) => {
@@ -81,10 +94,10 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         const matching = templates.list({ intent });
         return text([
           `# Quickstart: ${intent}`,
-          `Follow the skill ${SKILL}: it holds the page contract (title, tokens, light and dark themes, phone width, sandbox, no outside data) and the design pass.`,
-          matching.length ? '\n## Start from a template\n' : '\n## No template for this intent\n\nWrite the page yourself (a single .html in the case folder), then Artifact publish file_path=<it>.',
-          ...matching.map((template) => `- ${template.type_url} — ${template.title}: ${template.description} → Artifact publish type_url=${template.type_url} title="<name>"`),
-          '\nOther templates: ArtifactTemplates list. The lawyer\'s library comes from the templates repository (ArtifactTemplates status).',
+          `Follow the skill ${SKILL}. It gives the page rules (title, colors, light and dark themes, phone width, no outside data) and the design steps.`,
+          matching.length ? '\n## Start from a template\n' : '\n## No template for this intent\n\nWrite one .html page in the case folder. Then call artifacts.Artifact.publish with {"file_path": "<path of the page>"}.',
+          ...matching.map((template) => `- ${template.type_url} (template title: ${JSON.stringify(template.title)}; description: ${JSON.stringify(template.description)}). Call artifacts.Artifact.publish with {"type_url": "${template.type_url}"}.`),
+          '\nTo see all the templates, call artifacts.ArtifactTemplates.list.',
         ].join('\n'));
       }
       if (action === 'list') {
