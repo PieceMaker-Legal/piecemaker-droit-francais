@@ -405,7 +405,8 @@
             "tabular_review",
             "lancer"
           ],
-          "role": "Run a prepared review."
+          "role": "Start the AI review of a draft from prepare_review. Get the lawyer's approval first. Returns the review file, row count and AI. For research, call list_reviews after the download to get the file. Call read_review with the file to follow progress.",
+          "parametres": { "draft": "--projet" }
         },
         {
           "nom": "read_review",

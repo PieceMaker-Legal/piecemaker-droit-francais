@@ -14,6 +14,7 @@ const MAX_ROWS = 500;
 const MAX_DOCUMENTS_PER_ROW = 50;
 
 export type ReviewSettings = {
+  draftId?: string;
   provider: Provider;
   model: string;
   concurrency: number;
@@ -163,6 +164,7 @@ export async function createReview(project: string, template: Template, title: s
     projectPath: project,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
+    draftId: settings.draftId,
     provider: settings.provider,
     model: settings.model,
     concurrency: settings.concurrency,
@@ -331,6 +333,7 @@ export async function listReviews(projects: string[], isRunning: (project: strin
         const review = index?.fichier === file ? withIndexName(index.review) : readReviewFile(project, file);
         if (review.version !== 1 || !Array.isArray(review.rows)) continue;
         summaries.push({
+          draftId: review.draftId,
           project,
           file,
           title: review.title,

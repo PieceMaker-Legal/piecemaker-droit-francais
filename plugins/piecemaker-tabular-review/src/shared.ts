@@ -215,6 +215,7 @@ export function defaultUpdateSince(review: Pick<Review, 'createdAt' | 'research'
 }
 
 export type Review = {
+  draftId?: string;
   version: 1;
   title: string;
   templateName: string;
@@ -232,6 +233,7 @@ export type Review = {
 };
 
 export type ReviewSummary = {
+  draftId?: string;
   project: string;
   file: string;
   title: string;

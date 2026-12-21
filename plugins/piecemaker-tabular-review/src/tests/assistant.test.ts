@@ -51,7 +51,9 @@ describe('outil tabular_review', () => {
     expect(prepared).toMatchObject({ nom: 'Baux', mode: 'analyse', documents: ['Pièces/Contrats/avenant.md', 'Pièces/Contrats/bail.md'], questions: ['Quelle est la durée du bail ?'], ia: 'mistral', modele_ia: 'mistral-small', a_completer: [] });
     const listed = await assistant({ action: 'lister', project }, run) as { projets: { projet: string }[] };
     expect(listed.projets.map((entry) => entry.projet)).toEqual([prepared.projet]);
-    const launched = await assistant({ action: 'lancer', project, projet: prepared.projet, proxyOrigin: 'http://127.0.0.1:9' }, run);
+    const delegation = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}));
+    const launched = await assistant({ action: 'lancer', project, hostOrigin: 'http://127.0.0.1:3003', projet: prepared.projet, proxyOrigin: 'http://127.0.0.1:9' }, run);
+    delegation.mockRestore();
     expect(launched).toEqual({ fichier: 'Baux.json', statut: 'running' });
     expect(run.launchAnalysis).toHaveBeenCalledWith(expect.objectContaining({ project, provider: 'mistral', model: 'mistral-small', proxyOrigin: 'http://127.0.0.1:9', rows: [{ label: 'avenant', documents: ['Pièces/Contrats/avenant.md'] }, { label: 'bail', documents: ['Pièces/Contrats/bail.md'] }] }));
     expect((await assistant({ action: 'lister', project }, run) as { projets: unknown[] }).projets).toEqual([]);
@@ -269,5 +271,58 @@ describe('prepare_review', () => {
     expect(await prepare({ projet: draft.projet, recherche: { query: 'example', sources: ['cassation'] },
       questions: [{ name: 'Date', instruction: 'Find the date.', format: 'text' }], modele_ia: 'example' }))
       .toMatchObject({ projet: draft.projet, mode: 'recherche', questions: ['Date'], a_completer: ['search.matieres'] });
+  });
+});
+
+describe('run_review', () => {
+  const start = { project, action: 'lancer', language: 'en', hostOrigin: 'http://127.0.0.1:3003' };
+  const draft = { project, action: 'preparer', language: 'en', nom: 'Example', questions: [{ instruction: 'Find the date.' }] };
+
+  it('explains how to correct missing fields and invalid draft IDs', async () => {
+    const run = launchers();
+    const { projet } = await assistant({ ...draft, mode: 'research', recherche: { query: 'example' } }, run) as { projet: string };
+    await expect(assistant({ ...start, projet }, run)).rejects.toThrow(`Missing: search.sources. Call prepare_review with draft ${projet} to add the missing items.`);
+    await expect(assistant({ ...start, projet: 'unknown' }, run)).rejects.toThrow('Unknown draft: unknown. Call list_reviews to get draft IDs.');
+    await expect(assistant(start, run)).rejects.toThrow('draft ID from prepare_review');
+  });
+
+  it('returns the saved file on a second start without launching again', async () => {
+    const run = launchers();
+    const { projet } = await assistant({ ...draft, ia: 'claude', documents: ['Pièces/courrier.md'] }, run) as { projet: string };
+    expect(await assistant({ ...start, projet }, run)).toEqual({ fichier: 'Example.json', lignes: 1, ia: 'claude' });
+    const { draftId } = run.launchAnalysis.mock.calls[0][0];
+    fs.mkdirSync(path.join(project, REVIEW_FOLDER), { recursive: true });
+    fs.writeFileSync(path.join(project, REVIEW_FOLDER, 'Example.json'), JSON.stringify({
+      version: 1, draftId, title: 'Example', templateName: 'Example', rows: [], columns: [], createdAt: '2026-01-01',
+    }));
+    await expect(assistant({ ...start, projet }, run)).rejects.toThrow('already started. Call read_review with file Example.json');
+    expect(run.launchAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the lawyer to connect PISTE before creating a research job', async () => {
+    const run = launchers();
+    const { projet } = await assistant({ ...draft, ia: 'claude', mode: 'research', recherche: { query: 'example', sources: ['appel'] } }, run) as { projet: string };
+    const credentials = vi.spyOn(await import('../server/legifrance.js'), 'legifranceCredentials').mockReturnValue(null);
+    try {
+      await expect(assistant({ ...start, projet }, run)).rejects.toMatchObject({ message: 'Ask the lawyer to connect Légifrance (PISTE) in the PieceMaker settings, then call run_review again.' });
+      await expect(assistant({ ...start, projet, language: 'fr' }, run)).rejects.toThrow('Identifiants Légifrance absents');
+      expect(fs.existsSync(path.join(home, '.piecemaker', 'tabular-review', 'research'))).toBe(false);
+      expect(run.launchResearch).not.toHaveBeenCalled();
+    } finally {
+      credentials.mockRestore();
+    }
+  });
+
+  it('refuses Mistral before creating a review when no account is connected', async () => {
+    const run = launchers();
+    const { projet } = await assistant({ ...draft, ia: 'mistral', documents: ['Pièces/courrier.md'] }, run) as { projet: string };
+    const delegation = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 409 }));
+    try {
+      await expect(assistant({ ...start, projet }, run)).rejects.toThrow('Connect a Mistral account in the PieceMaker settings, or prepare the draft with ai claude or codex.');
+      expect(delegation).toHaveBeenCalledWith(`${start.hostOrigin}/api/piecemaker/local/mistral-sdk/delegation`, expect.objectContaining({ body: JSON.stringify({ project }) }));
+      expect(run.launchAnalysis).not.toHaveBeenCalled();
+    } finally {
+      delegation.mockRestore();
+    }
   });
 });

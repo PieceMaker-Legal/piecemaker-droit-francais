@@ -191,6 +191,10 @@ function commandArguments(id: string): Record<string, z.ZodType> | undefined {
         draft: z.string().trim().min(1).optional().describe('Draft ID to update.'),
       };
     }
+    case 'run_review': {
+      const message = 'Required. Use the draft ID from prepare_review';
+      return { draft: z.string({ error: message }).trim().min(1, message).describe('Draft ID from prepare_review.') };
+    }
     case 'read_review': {
       const message = 'Required. Use the File value from list_reviews';
       return {

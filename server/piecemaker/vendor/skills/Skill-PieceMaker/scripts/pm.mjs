@@ -868,6 +868,11 @@ async function readReview(api, project, flags) {
   return lines.map(line => line.replace(/[\r\n]+/g, ' ')).join('\n');
 }
 
+function startedReview({ fichier, lignes, ia, recherche }) {
+  if (recherche) return `Research started: ${recherche}\nAI: ${ia}\nCall list_reviews after the download to get the review file.`;
+  return `File: ${fichier}\nRows: ${lignes}\nAI: ${ia}\nCall read_review with file ${fichier} to follow progress.`;
+}
+
 function preparedReview(result) {
   if (result.suite) return 'Use the existing case index. Call read_index.';
   const { projet, nom, mode, modele, ia, modele_ia, questions = [], documents = [], recherche = {}, a_completer = [] } = result;
@@ -896,16 +901,18 @@ async function tabularReview(api, positional, flags, resolved) {
   const project = path.resolve(resolved);
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
   if (action === 'lire') return readReview(api, project, flags);
-  await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet, language: action === 'preparer' ? 'en' : undefined });
+  if (action === 'lancer' && !value(flags.projet)?.trim()) throw new Error('Set draft to the draft ID from prepare_review.');
+  const language = action === 'preparer' || action === 'lancer' ? 'en' : undefined;
+  await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet, language });
   if (action === 'create_template') return createTemplate(api.tabularFn, project, flags);
   if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));
   const input = reviewInput(flags);
+  if (language) input.language = language;
   if (action === 'preparer') {
-    input.language = 'en';
     if (String(flags.documents).trimStart().startsWith('[')) input.documents = parseJson(flags.documents, 'documents');
   }
   const result = await api.tabularFn({ ...input, action, project });
-  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : JSON.stringify(result);
+  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : action === 'lancer' ? startedReview(result) : JSON.stringify(result);
   if (result?.index) {
     const target = { ...voletTarget(project, 'index'), view: 'index-analysis' };
     return withNotice(text, await followPanel(api, panelRequest(project, target), target));

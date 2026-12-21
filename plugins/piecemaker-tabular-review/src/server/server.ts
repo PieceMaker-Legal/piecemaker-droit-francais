@@ -42,7 +42,7 @@ async function createAndLaunch(body: Body) {
   const request = body as unknown as CreateReviewRequest;
   const project = assertProject(request.project);
   const template = Array.isArray(request.columns) ? normalizeTemplate({ name: request.templateName || 'Questions personnalisées', columns: request.columns }) : findTemplate(request.templateId);
-  const settings = { provider: assertProvider(request.provider), model: assertModel(request.model), concurrency: concurrency(request.concurrency) };
+  const settings = { draftId: typeof body.draftId === 'string' ? body.draftId : undefined, provider: assertProvider(request.provider), model: assertModel(request.model), concurrency: concurrency(request.concurrency) };
   const environment = await launchEnvironment(request.proxyOrigin, body.language);
   const hostOrigin = assertHostOrigin(body.hostOrigin);
   const { file, review, created } = await createReview(project, template, request.title, request.rows, settings);
@@ -108,7 +108,7 @@ async function run(body: Body) {
 
 async function launchResearch(body: Body) {
   const project = assertProject(body.project);
-  const settings = { provider: assertProvider(body.provider), model: assertModel(body.model), concurrency: concurrency(body.concurrency) };
+  const settings = { draftId: typeof body.draftId === 'string' ? body.draftId : undefined, provider: assertProvider(body.provider), model: assertModel(body.model), concurrency: concurrency(body.concurrency) };
   const environment = await launchEnvironment(body.proxyOrigin);
   const { file, review } = createResearchReview(project, String(body.id ?? ''), body.title, body.columns, settings);
   await queueTasks(project, file, review.rows.map((row) => ({ rowId: row.id })), settings.concurrency, environment);

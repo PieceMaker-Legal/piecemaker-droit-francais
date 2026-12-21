@@ -6,11 +6,12 @@ import { readOntology } from '../../../../server/piecemaker/okf/ontology.js';
 import type { ClassificationFolder, Draft, Provider, Review, ReviewDetail, ReviewSummary, RowRequest, Template, TemplateColumn } from '../shared.js';
 import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, emptyColumns, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, isCellFilled, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
 import { addClassification, proposeClassification, readClassification, readClassificationProposal } from './classification.js';
+import { assertHostOrigin } from './classify.js';
 import { columnQuestions } from './column-questions.js';
 import { listMarkdownDocuments } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
 import { assertProject, assertReviewFile, isInside, isRealPathInside, UserError } from './paths.js';
-import { researchState, startResearch, validateFilters } from './research.js';
+import { legifranceConfigured, researchState, startResearch, validateFilters } from './research.js';
 import { deriveStatus, listReviews, readReview, updateReview } from './reviews.js';
 import { INDEX_TEMPLATE, MAX_COLUMNS, MENTIONS_COLUMN, normalizeColumn, readTemplates, upsertTemplate } from './templates.js';
 
@@ -130,9 +131,15 @@ function reviewSummary(review: ReviewSummary) {
   return { fichier: review.file, nom: review.title, ...(isCaseIndex(review) ? { index: true } : {}), categorie: review.category, statut: review.status, lignes: `${review.doneCount}/${review.rowCount}`, date: review.createdAt };
 }
 
-function findDraft(project: string, id: unknown, english = false): Draft {
+async function findDraft(project: string, id: unknown, english = false): Promise<Draft> {
+  if (english && !text(id)) throw new UserError('Set draft to the draft ID from prepare_review.');
   const draft = listDrafts([project]).find((entry) => entry.id === text(id));
-  if (!draft) throw new UserError(english ? 'Use a draft ID from list_reviews.' : `Projet de tabular review introuvable : ${text(id)} (action lister).`);
+  if (!draft && english) {
+    const started = (await listReviews([project], () => false)).find(review => review.draftId === text(id));
+    if (started) throw new UserError(`This draft already started. Call read_review with file ${started.file} to follow progress.`);
+    throw new UserError(`Unknown draft: ${text(id)}. Call list_reviews to get draft IDs.`);
+  }
+  if (!draft) throw new UserError(`Projet de tabular review introuvable : ${text(id)} (action lister).`);
   return draft;
 }
 
@@ -147,7 +154,7 @@ async function prepare(project: string, input: Input, launchers: AssistantLaunch
   if (Array.isArray(input.questions) && !input.questions.length) {
     throw new UserError(english ? 'Add at least one question.' : 'Ajoutez au moins une question.');
   }
-  const previous = input.projet ? findDraft(project, input.projet, english) : undefined;
+  const previous = input.projet ? await findDraft(project, input.projet, english) : undefined;
   const mode = input.mode === 'research' || input.mode === 'recherche' || (input.mode === undefined && previous?.mode === 'recherche') ? 'recherche' : undefined;
   const template = input.modele ? findTemplate(LEGACY_INDEX_NAMES.includes(input.modele) ? INDEX_TEMPLATE_NAME : input.modele, english) : null;
   const indexed = previous && isCaseIndex(previous);
@@ -454,16 +461,31 @@ function watchResearch(id: string, draft: Draft, launch: (body: Input) => Promis
 }
 
 async function launch(project: string, input: Input, launchers: AssistantLaunchers) {
-  const draft = findDraft(project, input.projet);
+  const english = input.language === 'en';
+  const draft = await findDraft(project, input.projet, english);
   const index = isCaseIndex(draft);
   if (index) Object.assign(draft, indexSettings(input, draft));
-  const absent = missing(draft);
+  const absent = missing(draft, english);
+  if (absent.length && english) throw new UserError(`Missing: ${absent.join(', ')}. Call prepare_review with draft ${draft.id} to add the missing items.`);
   if (absent.length) throw new UserError(`À compléter avant de lancer : ${absent.join(', ')}.`);
   const { provider, model } = resolved(draft);
-  const settings = { project, title: draft.title, columns: draft.columns, provider, model, concurrency: CONCURRENCY, language: input.language, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin };
+  if (english && draft.mode === 'recherche' && !legifranceConfigured()) {
+    throw new UserError('Ask the lawyer to connect Légifrance (PISTE) in the PieceMaker settings, then call run_review again.');
+  }
+  if (!index && provider === 'mistral') {
+    const origin = assertHostOrigin(input.hostOrigin);
+    const response = origin && await fetch(`${origin}/api/piecemaker/local/mistral-sdk/delegation`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project }), redirect: 'error',
+    });
+    if (!response || !response.ok) throw new UserError(english
+      ? 'Connect a Mistral account in the PieceMaker settings, or prepare the draft with ai claude or codex.'
+      : 'Connectez un compte Mistral dans les paramètres PieceMaker ou choisissez Claude ou Codex.');
+  }
+  const settings = { project, draftId: draft.id, title: draft.title, columns: draft.columns, provider, model, concurrency: CONCURRENCY, language: input.language, proxyOrigin: input.proxyOrigin, hostOrigin: input.hostOrigin };
   if (draft.mode === 'recherche') {
     const state = startResearch(draft.research);
     watchResearch(state.id, draft, (body) => launchers.launchResearch({ ...settings, ...body }));
+    if (english) return { recherche: state.id, ia: provider };
     return { recherche: state.id, suite: 'Recherche lancée : la revue démarre à la fin du téléchargement (action lister).' };
   }
   const detail = await launchers.launchAnalysis({ ...settings, templateName: draft.templateName || 'Questions personnalisées', rows: draft.rows });
@@ -473,6 +495,7 @@ async function launch(project: string, input: Input, launchers: AssistantLaunche
     ajoutes: draft.rows.length, relancees: 0, sans_reponse: draft.rows.length,
     message: 'Analysis started. Use read_index to check progress.',
   };
+  if (english) return { fichier: detail.file, lignes: draft.rows.length, ia: provider };
   return { fichier: detail.file, statut: detail.status };
 }
 

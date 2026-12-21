@@ -916,3 +916,19 @@ test('read_review gives the next step for the review status', async () => {
     assert.equal(text.split('\n').at(-1), step);
   }
 });
+
+test('run_review reports the file, rows, AI and next step in English', async () => {
+  const deps = {
+    refuseIndex: volets.refuseIndex,
+    tabularFn: async (input) => {
+      if (input.action === 'lister') return { projets: [] };
+      assert.equal(input.projet, 'd1');
+      assert.equal(input.language, 'en');
+      return { fichier: 'Example.json', lignes: 2, ia: 'claude' };
+    },
+  };
+  const args = ['tabular_review', 'lancer', '--dossier', TEST_HOME];
+  await assert.rejects(run(args, { deps }), /draft ID from prepare_review/);
+  assert.equal(await run([...args, '--projet', 'd1'], { deps }),
+    'File: Example.json\nRows: 2\nAI: claude\nCall read_review with file Example.json to follow progress.\nVisible : Analyse tabulaire.');
+});

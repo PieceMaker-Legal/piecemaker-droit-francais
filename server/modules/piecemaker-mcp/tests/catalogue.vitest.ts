@@ -420,3 +420,17 @@ it('describes draft requirements and approval without marking prepare_review rea
     expect(search.properties[key]).toMatchObject({ description: expect.stringMatching(/\S/) });
   }
 });
+
+it('requires only the approved draft ID to start a review', () => {
+  const id = 'features.tabular_review.run_review';
+  const contract = findOperation(id)?.contract as { inputSchema: { args: { parse(input: unknown): unknown } } };
+  const args = contract.inputSchema.args;
+  expect(args.parse({ draft: ' d1 ' })).toEqual({ draft: 'd1' });
+  expect(() => args.parse({})).toThrow('draft ID from prepare_review');
+  for (const input of [{ draft: ' ' }, { draft: 'd1', project: 'x' }]) expect(() => args.parse(input)).toThrow();
+  const result = describeOperations('dossier', { operations: [id] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    annotations: expect.not.objectContaining({ readOnlyHint: true }),
+    description: expect.stringMatching(/lawyer.*approval.*file.*row count.*AI.*read_review/i),
+  });
+});
