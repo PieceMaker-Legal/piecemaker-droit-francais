@@ -112,16 +112,64 @@ test('Feature list, read and open', async () => {
   assert.equal((await call('Feature', { action: 'read', name: 'nothing' })).error, true);
 });
 
+test('FeatureData set locates delete markers in objects and arrays', async () => {
+  const { call } = await connect();
+  const marker = { __delete__: true };
+  for (const [data, field] of [[{ a: marker }, 'data.a'], [{ items: [[{}, { a: marker }]] }, 'data.items.0.1.a']]) {
+    const result = await call('FeatureData', { action: 'set', feature: 'case', collection: 'notes', doc_id: 'alpha', data });
+    assert.equal(result.text, `Invalid arguments. ${field}: set rejects {"__delete__": true}. Use features.FeatureData.update to remove a field.`);
+  }
+});
+
+test('FeatureData set identifies invalid data and missing fields', async () => {
+  const { call } = await connect();
+  const target = { action: 'set', feature: 'case', collection: 'notes' };
+  const missing = await call('FeatureData', { ...target, data: {} });
+  assert.equal(missing.text, 'Invalid arguments. doc_id: required.');
+  const large = await call('FeatureData', { ...target, doc_id: 'alpha', data: { text: 'a'.repeat(256 * 1024) } });
+  assert.equal(large.text, 'Invalid arguments. data: is larger than 256 KiB. Split it into several documents.');
+});
+
+test('FeatureData reports a missing document when a write supplies if_version', async () => {
+  const { call } = await connect();
+  const target = { collection: 'notes/a/items', doc_id: 'beta', if_version: 1 };
+  const missing = 'Document "beta" not found in collection "notes/a/items". ';
+  for (const action of ['set', 'update', 'delete', 'str_replace']) {
+    const result = await call('FeatureData', { action, feature: 'case', ...target, data: {}, field: 'title', old_str: 'a', new_str: 'b' });
+    const hint = action === 'set' ? 'Omit if_version to create it.' : 'To create it, use features.FeatureData.set without if_version.';
+    assert.deepEqual(result, { error: true, text: missing + hint });
+  }
+  const batch = await call('FeatureData', { action: 'batch', feature: 'case', writes: [{ op: 'set', ...target, data: {} }] });
+  assert.equal(batch.text, missing + 'Omit if_version to create it.');
+});
+
+test('FeatureData distinguishes missing and stale if_version', async () => {
+  const { call } = await connect();
+  const target = { action: 'set', feature: 'case', collection: 'notes', doc_id: 'alpha', data: { a: 1 } };
+  await call('FeatureData', target);
+  const expected = 'Invalid arguments. if_version: required for an existing document. Document "alpha" in collection "notes" is at version 1. Read it with features.FeatureData.get, then pass its version as if_version.';
+  for (const action of ['set', 'update', 'delete', 'str_replace']) {
+    const result = await call('FeatureData', { ...target, action, field: 'title', old_str: 'a', new_str: 'b' });
+    assert.deepEqual(result, { error: true, text: expected });
+  }
+  const batch = await call('FeatureData', { action: 'batch', feature: 'case', writes: [{ op: 'delete', collection: 'notes', doc_id: 'alpha' }] });
+  assert.equal(batch.text, expected);
+  await call('FeatureData', { ...target, if_version: 1 });
+  assert.equal((await call('FeatureData', { ...target, if_version: 1 })).text, 'Version conflict. Document "alpha" in collection "notes" is at version 2, not 1. Read it again with features.FeatureData.get and redo the write.');
+});
+
 test('FeatureData round trip and errors', async () => {
   const { call } = await connect();
-  assert.equal((await call('FeatureData', { action: 'set', feature: 'deadlines', collection: 'notes', doc_id: 'n1', data: { a: 1 } })).error, false);
-  assert.equal(JSON.parse((await call('FeatureData', { action: 'get', feature: 'deadlines', collection: 'notes', doc_id: 'n1' })).text).data.a, 1);
-  assert.match((await call('FeatureData', { action: 'set', feature: 'deadlines', collection: 'notes', doc_id: 'n1', data: { a: 2 } })).text, /^conflict.*if_version/);
+  const target = { feature: 'deadlines', collection: 'notes', doc_id: 'n1' };
+  const saved = JSON.parse((await call('FeatureData', { action: 'set', ...target, data: { a: 1 } })).text);
+  assert.deepEqual(saved, JSON.parse((await call('FeatureData', { action: 'get', ...target })).text));
+  assert.equal(saved.data.a, 1);
+  assert.match((await call('FeatureData', { action: 'set', feature: 'deadlines', collection: 'notes', doc_id: 'n1', data: { a: 2 } })).text, /^Invalid arguments\. if_version: required/);
   assert.equal((await call('FeatureData', { action: 'update', feature: 'deadlines', collection: 'notes', doc_id: 'n1', data: { a: 2 }, if_version: 1 })).error, false);
   const missing = await call('FeatureData', { action: 'update', feature: 'deadlines', collection: 'notes', doc_id: 'absent', data: { a: 1 } });
-  assert.match(missing.text, /^invalid_argument/);
+  assert.equal(missing.text, 'Invalid arguments. doc_id: "notes/absent" does not exist. Use set to create it.');
   const denied = await call('FeatureData', { action: 'set', feature: 'case', collection: 'deadlines', doc_id: 'assignation', data: { a: 1 } });
-  assert.match(denied.text, /^permission_denied/);
+  assert.match(denied.text, /^Read-only collection\. case\/deadlines: Use features\.deadlines\.write_board /);
   const query = JSON.parse((await call('FeatureData', { action: 'query', feature: 'deadlines', collection: 'notes', query: { where: [['a', 'eq', 2]] } })).text);
   assert.equal(query.documents.length, 1);
   const batch = await call('FeatureData', { action: 'batch', feature: 'deadlines', writes: [{ op: 'delete', collection: 'notes', doc_id: 'n1', if_version: 2 }] });

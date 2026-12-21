@@ -90,6 +90,7 @@ const argumentError = (operation: Operation): z.core.$ZodErrorMap => issue => {
   }
   if (issue.code === 'invalid_value' && issue.inst instanceof z.ZodEnum) return `must be one of: ${issue.values.join(', ')}`;
   if (issue.code !== 'invalid_type') return;
+  if (issue.expected === 'record') return issue.input === undefined ? 'required object' : 'must be an object';
   if (issue.input === undefined) return `required ${issue.expected}`;
   if (issue.inst instanceof z.ZodNumber && issue.inst.isInt) {
     if (typeof issue.input === 'number') return 'must be a whole number';

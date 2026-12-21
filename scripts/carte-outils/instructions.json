@@ -3081,7 +3081,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Create or replace a document. Omit if_version only for "
+      "ancre": "Create a document or replace the entire document"
     },
     {
       "id": "mcp-features--featuredata-update",
@@ -3124,24 +3124,104 @@
       "ancre": "Apply up to 50 set, update or delete operations. If one"
     },
     {
-      "id": "mcp-features--featuredata-parent",
-      "titre": "FeatureData · Segment parent",
-      "quand": "Validation du chemin de collection ou du document.",
+      "id": "mcp-features--featuredata-absent",
+      "titre": "FeatureData · Document absent",
+      "quand": "Lors du refus d’une écriture FeatureData.",
       "de": "mcp:features",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
-      "guillemet": "'",
-      "ancre": "must not contain \"..\". Remove the \"..\" names"
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "Document \"${docPath.slice(index + 1)}\" not found in collection"
     },
     {
-      "id": "mcp-features--featuredata-current",
-      "titre": "FeatureData · Segment courant",
+      "id": "mcp-features--featuredata-creer",
+      "titre": "FeatureData · Création avec set",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "Omit if_version to create it."
+    },
+    {
+      "id": "mcp-features--featuredata-creer-set",
+      "titre": "FeatureData · Création avant modification",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "To create it, use features.FeatureData.set without if_version."
+    },
+    {
+      "id": "mcp-features--featuredata-lire-version",
+      "titre": "FeatureData · Version manquante",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "if_version required for an existing document."
+    },
+    {
+      "id": "mcp-features--featuredata-relire-version",
+      "titre": "FeatureData · Version périmée",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "Read it again with features.FeatureData.get and redo the write."
+    },
+    {
+      "id": "mcp-features--featuredata-conflit-version",
+      "titre": "FeatureData · Conflit de version",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Version conflict. ${error.message}"
+    },
+    {
+      "id": "mcp-features--featuredata-lecture-seule",
+      "titre": "FeatureData · Collection en lecture seule",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Read-only collection. ${error.message}"
+    },
+    {
+      "id": "mcp-features--featuredata-arguments-ecriture",
+      "titre": "FeatureData · Arguments d’écriture incorrects",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. ${message}"
+    },
+    {
+      "id": "mcp-features--featuredata-champ-requis",
+      "titre": "FeatureData · Champ obligatoire",
+      "quand": "Lors du refus d’une écriture FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "'",
+      "ancre": "$1: required."
+    },
+    {
+      "id": "mcp-features--featuredata-parent",
+      "titre": "FeatureData · Noms « . » et « .. »",
       "quand": "Validation du chemin de collection ou du document.",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "must not contain \".\" segments"
+      "ancre": "must not be \".\" or \"..\". Use letters, digits or _ - . ~ : @ +, as in \"a.b\""
     },
     {
       "id": "mcp-features--featuredata-empty",
@@ -3184,6 +3264,36 @@
       "ancre": "each name must have at most 200 characters"
     },
     {
+      "id": "mcp-features--featuredata-exemple-collection",
+      "titre": "FeatureData · Exemple de chemin de collection",
+      "quand": "Lors du signalement d’une erreur de chemin ou de version.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Use \"a\" for a top-level collection"
+    },
+    {
+      "id": "mcp-features--featuredata-collection-longue",
+      "titre": "FeatureData · Chemin de collection trop long",
+      "quand": "Lors du signalement d’une erreur de chemin ou de version.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Shorten the path to 15 names or fewer"
+    },
+    {
+      "id": "mcp-features--featuredata-document-version",
+      "titre": "FeatureData · Document et collection dans les erreurs de version",
+      "quand": "Lors du signalement d’une erreur de chemin ou de version.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "Document \"${docPath.slice(index + 1)}\" in collection"
+    },
+    {
       "id": "mcp-features--featuredata-path",
       "titre": "FeatureData · Chemin de collection",
       "quand": "Validation du chemin de collection ou du document.",
@@ -3201,7 +3311,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "must be one name without \"/\""
+      "ancre": "must be one name without \"/\". For a nested collection, put the path in collection. For example, use collection \"a/b/c\" and doc_id \"d\""
     },
     {
       "id": "mcp-features--description-de-l-outil-featuredata",
@@ -3312,6 +3422,26 @@
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Paging options."
+    },
+    {
+      "id": "mcp-features--objet-requis",
+      "titre": "Objet obligatoire",
+      "quand": "Un champ de type dictionnaire est absent.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "'",
+      "ancre": "required object"
+    },
+    {
+      "id": "mcp-features--type-objet",
+      "titre": "Objet attendu",
+      "quand": "La valeur fournie pour un dictionnaire doit être un objet.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "'",
+      "ancre": "must be an object"
     },
     {
       "id": "mcp-features--type-entier",
@@ -3532,27 +3662,27 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/vue-dossier.mjs",
       "guillemet": "'",
-      "ancre": "Write the concepts of the OKF bundle (.piecemaker/okf/) with Edit or Write"
+      "ancre": "Edit the concepts with the okf skill."
     },
     {
       "id": "mcp-features--consigne-ecriture-des-echeances-suivi",
       "titre": "Consigne : écriture des échéances (suivi)",
-      "quand": "Quand un FeatureData écrit dans case/deadlines (refus renvoyant vers l'écriture directe du fichier).",
+      "quand": "Quand un FeatureData écrit dans case/deadlines (refus renvoyant vers le suivi du dossier).",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/vue-dossier.mjs",
       "guillemet": "'",
-      "ancre": "Write goals/<goal>/Timeline.json in the case folder"
+      "ancre": "Use features.deadlines.write_board to mark deadlines as done. To change dates, edit Timeline.json in the goals/<goal>/ folder shown by features.case.check_case. If no goals path appears, edit .piecemaker/<goal>-suivi.json."
     },
     {
       "id": "mcp-features--consigne-ecriture-des-memoires",
       "titre": "Consigne : écriture des mémoires",
-      "quand": "Quand un FeatureData écrit dans case/memories (refus renvoyant vers l'écriture directe de Memory.md).",
+      "quand": "Quand un FeatureData écrit dans case/memories (refus renvoyant vers les notes du dossier).",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/vue-dossier.mjs",
       "guillemet": "'",
-      "ancre": "Write goals/<goal>/Memory.md in the case folder"
+      "ancre": "Edit Memory.md in the goals/<goal>/ folder shown by features.case.check_case. If no goals path appears, edit .piecemaker/memoires/<goal>.md."
     },
     {
       "id": "mcp-features--refus-donnees-verrouillees",
@@ -3572,7 +3702,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
       "guillemet": "`",
-      "ancre": "is read-only here. ${VIEW_WRITE_HINT[segments[0]]}"
+      "ancre": "case/${segments[0]}: ${VIEW_WRITE_HINT[segments[0]]}"
     },
     {
       "id": "mcp-features--refus-chemin-de-collection-au-lieu-de-document",
@@ -3632,7 +3762,17 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
       "guillemet": "`",
-      "ancre": "a document is limited to ${LIMITS.bytes / 1024} KiB."
+      "ancre": "data is larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents."
+    },
+    {
+      "id": "mcp-features--featuredata-chemin-suppression",
+      "titre": "FeatureData · Chemin du marqueur de suppression",
+      "quand": "Quand set reçoit un marqueur de suppression dans les données.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Use features.FeatureData.update to remove a field."
     },
     {
       "id": "mcp-features--refus-suppression-de-champ-par-set",
@@ -3662,7 +3802,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
       "guillemet": "`",
-      "ancre": "a write to an existing document needs if_version. Read it, then write."
+      "ancre": "a write to an existing document needs if_version."
     },
     {
       "id": "mcp-features--refus-version-donnee-pour-un-document-absent",
@@ -3682,7 +3822,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
       "guillemet": "`",
-      "ancre": "Read it again and redo the write."
+      "ancre": "is at version ${current.version}, not ${ifVersion}."
     },
     {
       "id": "mcp-features--refus-if-version-invalide",

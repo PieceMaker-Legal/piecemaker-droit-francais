@@ -951,6 +951,29 @@ it('limits FeatureData parameters and read access to each action', async () => {
   }
 });
 
+it('describes FeatureData.set replacement, version, size and result', () => {
+  const result = describeOperations('dossier', { operations: ['features.FeatureData.set'] });
+  const description = result.ok && result.operations[0].disponible && result.operations[0].description;
+  expect(description).toContain('replace the entire document. Remove fields missing from data. Use update to merge fields.');
+  expect(description).toContain('pass version from features.FeatureData.get or features.FeatureData.list as if_version');
+  expect(description).toContain('set rejects {"__delete__": true}; use update to remove fields.');
+  expect(description).toContain('256 KiB per document');
+  expect(description).toContain('Return id, path, data, version and updatedAt.');
+});
+
+it('requires an object for FeatureData.set data', async () => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    const target = { feature: 'case', collection: 'notes', doc_id: 'alpha' };
+    expect(await session.call('act', 'features.FeatureData.set', target))
+      .toMatchObject({ refused: true, message: 'Invalid arguments. data: required object.' });
+    expect(await session.call('act', 'features.FeatureData.set', { ...target, data: [] }))
+      .toMatchObject({ refused: true, message: 'Invalid arguments. data: must be an object.' });
+  } finally {
+    await session.close();
+  }
+});
+
 it('describes the FeatureData.list paging options', () => {
   const result = describeOperations('dossier', { operations: ['features.FeatureData.list'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('list');
@@ -1052,32 +1075,33 @@ it.each(['get', 'list'])('explains empty collections once in FeatureData.%s', ac
   expect(result.operations[0].description.split('A collection exists after its first write. An unknown collection reads as empty.')).toHaveLength(2);
 });
 
-const countError = 'must have an odd number of names (1, 3, 5 ... 15) separated by "/". It has';
-const parentError = 'must not contain "..". Remove the ".." names';
+const countError = (count: number) => `must have an odd number of names (1, 3, 5 ... 15) separated by "/". It has ${count}. Use "a" for a top-level collection, or add a collection name after the document, as in "a/b/c"`;
+const docIdPathError = 'must be one name without "/". For a nested collection, put the path in collection. For example, use collection "a/b/c" and doc_id "d"';
+const dotNameError = 'must not be "." or "..". Use letters, digits or _ - . ~ : @ +, as in "a.b"';
 const emptyNameError = 'must not contain an empty name between "/". Remove the extra "/"';
 const characterError = 'contains a character that is not allowed: "?". Use letters, digits or _ - . ~ : @ +';
 
 it.each([
   ['collection', '', 'must not be empty'],
-  ['collection', '../x', `${parentError}. Also: ${countError} 2`],
-  ['collection', 'okf/../x/y', `${parentError}. Also: ${countError} 4`],
-  ['collection', '?/../', `${parentError}. Also: ${characterError}. Also: ${emptyNameError}`],
-  ['collection', 'notes/./x', 'must not contain "." segments'],
+  ['collection', '../x', `${dotNameError}. Also: ${countError(2)}`],
+  ['collection', 'okf/../x/y', `${dotNameError}. Also: ${countError(4)}`],
+  ['collection', '?/../', `${dotNameError}. Also: ${characterError}. Also: ${emptyNameError}`],
+  ['collection', 'notes/./x', dotNameError],
   ['collection', 'a?%//b', `${characterError}. Also: ${emptyNameError}`],
   ['collection', 'a b', 'contains a character that is not allowed: "space". Use letters, digits or _ - . ~ : @ +'],
   ['collection', 'notes//x', emptyNameError],
-  ['collection', '/notes', `${emptyNameError}. Also: ${countError} 2`],
-  ['collection', 'notes/', `${emptyNameError}. Also: ${countError} 2`],
-  ['collection', 'a/b', countError + ' 2'],
-  ['collection', Array(17).fill('a').join('/'), countError + ' 17'],
+  ['collection', '/notes', `${emptyNameError}. Also: ${countError(2)}`],
+  ['collection', 'notes/', `${emptyNameError}. Also: ${countError(2)}`],
+  ['collection', 'a/b', countError(2)],
+  ['collection', Array(17).fill('a').join('/'), 'must have an odd number of names (1, 3, 5 ... 15) separated by "/". It has 17. Shorten the path to 15 names or fewer'],
   ['collection', 'a'.repeat(201), 'each name must have at most 200 characters'],
   ['doc_id', '', 'must not be empty'],
-  ['doc_id', '..', parentError],
-  ['doc_id', '.', 'must not contain "." segments'],
-  ['doc_id', '../x', `${parentError}. Also: must be one name without "/"`],
-  ['doc_id', 'x/y', 'must be one name without "/"'],
-  ['doc_id', 'x//y', `${emptyNameError}. Also: must be one name without "/"`],
-  ['doc_id', 'x?/y', `${characterError}. Also: must be one name without "/"`],
+  ['doc_id', '..', dotNameError],
+  ['doc_id', '.', dotNameError],
+  ['doc_id', '../x', `${dotNameError}. Also: ${docIdPathError}`],
+  ['doc_id', 'x/y', docIdPathError],
+  ['doc_id', 'x//y', `${emptyNameError}. Also: ${docIdPathError}`],
+  ['doc_id', 'x?/y', `${characterError}. Also: ${docIdPathError}`],
 ])('rejects FeatureData.get %s path %s before the store call', async (field, value, message) => {
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
@@ -1090,14 +1114,21 @@ it.each([
   }
 });
 
+it('accepts the dotted name and nested collection in the FeatureData.set hints', () => {
+  const { collection, doc_id } = featureToolContracts.FeatureData.actions.set.inputSchema;
+  expect(doc_id.parse('a.b')).toBe('a.b');
+  expect(collection.parse('a/b/c')).toBe('a/b/c');
+  expect(doc_id.parse('d')).toBe('d');
+});
+
 it('groups all path errors by FeatureData.batch field', () => {
   const result = featureToolContracts.FeatureData.actions.batch.inputSchema.writes.safeParse([
     { op: 'set', collection: '/a?', doc_id: 'a//b', data: {} },
   ]);
   expect(result.success).toBe(false);
   if (!result.success) expect(result.error.issues).toMatchObject([
-    { path: [0, 'collection'], message: `${characterError}. Also: ${emptyNameError}. Also: ${countError} 2` },
-    { path: [0, 'doc_id'], message: `${emptyNameError}. Also: must be one name without "/"` },
+    { path: [0, 'collection'], message: `${characterError}. Also: ${emptyNameError}. Also: ${countError(2)}` },
+    { path: [0, 'doc_id'], message: `${emptyNameError}. Also: ${docIdPathError}` },
   ]);
 });
 

@@ -114,7 +114,7 @@ function openFileError(root, file) {
 
 export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
   const server = new McpServer({ name: 'features', version: '0.1.0' });
-  const store = openStore(root, { checkListCursor: true });
+  const store = openStore(root, { checkListCursor: true, featureVersionMessages: true });
   const comments = openComments(root);
   const caseArgs = (args) => [...args, '--dossier', root];
 
@@ -175,16 +175,28 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       const target = docPath(collection, required(input.doc_id, 'doc_id', action));
       switch (action) {
         case 'get': return text(store.get(feature, target));
-        case 'set': return text(await store.set(feature, target, required(input.data, 'data', action), options));
+        case 'set': return text(await store.set(feature, target, required(input.data, 'data', action), { ...options, returnDocument: true }));
         case 'update': return text(await store.update(feature, target, required(input.data, 'data', action), options));
         case 'str_replace': return text(await store.strReplace(feature, target, required(input.field, 'field', action), required(input.old_str, 'old_str', action), input.new_str ?? required(undefined, 'new_str', action), { ...options, replace_all: input.replace_all }));
         default: return text(await store.delete(feature, target, options));
       }
     } catch (error) {
+      if (error.code === 'conflict') return text(`Version conflict. ${error.message}`, true);
+      if (error.code === 'permission_denied') return text(`Read-only collection. ${error.message}`, true);
+      if (error.code === 'invalid_argument' && !['get', 'list', 'query'].includes(action)) {
+        if (error.deletePath) return text(`Invalid arguments. ${error.deletePath}: set rejects {"__delete__": true}. Use features.FeatureData.update to remove a field.`, true);
+        const message = error.message
+          .replace(/^(data|doc_id|collection|if_version|old_str) /, '$1: ')
+          .replace(/^\w+ needs "(\w+)"\.$/, '$1: required.')
+          .replace(/^(?=\{"__delete__")/, 'data: ')
+          .replace(/^update needs an existing document: /, 'doc_id: ');
+        return text(`Invalid arguments. ${message}`, true);
+      }
       if (error.code === 'unknown_cursor') {
         if (action === 'query') return text('Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.', true);
         return text('Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.', true);
       }
+      if (error.code === 'version_target_not_found') return text(error.message, true);
       if (action === 'get' && error.code === 'not_found') {
         return text(`Document "${input.doc_id}" not found in collection "${collection}". Call features.FeatureData.list with feature and collection to see the document ids.`, true);
       }

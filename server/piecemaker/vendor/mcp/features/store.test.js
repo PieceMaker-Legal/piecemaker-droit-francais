@@ -91,6 +91,14 @@ test('query with where, orderBy and limit', async () => {
   assert.deepEqual(store.list('review', 'rows', { cursor: first.next_cursor }).documents.map((doc) => doc.id), ['r4']);
 });
 
+test('set explains how to split oversized data', async () => {
+  const { openStore, LIMITS } = await load();
+  const store = openStore(caseFolder());
+  await assert.rejects(store.set('review', 'notes/n1', { text: 'a'.repeat(LIMITS.bytes) }), {
+    code: 'invalid_argument', message: 'data is larger than 256 KiB. Split it into several documents.',
+  });
+});
+
 test('case views are readable and not writable', async () => {
   const { openStore } = await load();
   const store = openStore(caseFolder());
@@ -99,8 +107,15 @@ test('case views are readable and not writable', async () => {
   assert.equal(store.get('case', okf[0].path).data.title, 'Contrat Société Exemple SAS');
   assert.equal(store.get('case', 'deadlines/assignation').data.matter.client, 'Jean Dupont');
   assert.equal(store.get('case', 'memories/assignation').data.text, '# Assignation\n');
-  await rejects(store.set('case', 'deadlines/assignation', { a: 1 }), 'permission_denied');
-  await rejects(store.set('case', 'memories/assignation', { a: 1 }), 'permission_denied');
+  for (const [collection, hint] of Object.entries({
+    okf: 'Edit the concepts with the okf skill.',
+    deadlines: 'Use features.deadlines.write_board to mark deadlines as done. To change dates, edit Timeline.json in the goals/<goal>/ folder shown by features.case.check_case. If no goals path appears, edit .piecemaker/<goal>-suivi.json.',
+    memories: 'Edit Memory.md in the goals/<goal>/ folder shown by features.case.check_case. If no goals path appears, edit .piecemaker/memoires/<goal>.md.',
+  })) {
+    await assert.rejects(store.set('case', `${collection}/assignation`, { a: 1 }), {
+      code: 'permission_denied', message: `case/${collection}: ${hint}`,
+    });
+  }
   await rejects(store.update('case', okf[0].path, { title: 'x' }), 'permission_denied');
   await store.set('case', 'notes/n1', { a: 1 });
 });

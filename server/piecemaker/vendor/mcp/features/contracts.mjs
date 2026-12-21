@@ -9,15 +9,15 @@ function pathError(value, field) {
   if (!value) return emptyPathError;
   const errors = [];
   const names = value.split('/');
-  if (names.includes('..')) errors.push('must not contain "..". Remove the ".." names');
+  if (names.includes('.') || names.includes('..')) errors.push('must not be "." or "..". Use letters, digits or _ - . ~ : @ +, as in "a.b"');
   const invalid = value.match(/[^A-Za-z0-9_.~:@+\/-]/u)?.[0];
   if (invalid) errors.push(`contains a character that is not allowed: "${invalid === ' ' ? 'space' : invalid}". Use letters, digits or _ - . ~ : @ +`);
   if (names.includes('')) errors.push('must not contain an empty name between "/". Remove the extra "/"');
-  if (names.includes('.')) errors.push('must not contain "." segments');
   if (names.some(name => name.length > 200)) errors.push('each name must have at most 200 characters');
-  if (field === 'doc_id' && names.length !== 1) errors.push('must be one name without "/"');
+  if (field === 'doc_id' && names.length !== 1) errors.push('must be one name without "/". For a nested collection, put the path in collection. For example, use collection "a/b/c" and doc_id "d"');
   if (field === 'collection' && (names.length % 2 === 0 || names.length > 15)) {
-    errors.push(`must have an odd number of names (1, 3, 5 ... 15) separated by "/". It has ${names.length}`);
+    const hint = names.length > 15 ? 'Shorten the path to 15 names or fewer' : 'Use "a" for a top-level collection, or add a collection name after the document, as in "a/b/c"';
+    errors.push(`must have an odd number of names (1, 3, 5 ... 15) separated by "/". It has ${names.length}. ${hint}`);
   }
   return errors.join('. Also: ');
 }
@@ -148,7 +148,7 @@ export const featureToolContracts = {
         },
       },
       set: {
-        description: 'Create or replace a document. Omit if_version only for a new document.',
+        description: 'Create a document or replace the entire document. Remove fields missing from data. Use update to merge fields. set rejects {"__delete__": true}; use update to remove fields. For an existing document, pass version from features.FeatureData.get or features.FeatureData.list as if_version. For a new document, omit if_version. Limit data to 256 KiB per document. Return id, path, data, version and updatedAt.',
         inputSchema: {
           feature,
           collection: collectionSchema,

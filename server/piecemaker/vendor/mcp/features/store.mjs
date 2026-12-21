@@ -42,24 +42,24 @@ function depthOf(value) {
 function checkData(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('invalid_argument', 'data must be an object.');
   if (depthOf(data) > LIMITS.depth) fail('invalid_argument', `data is nested deeper than ${LIMITS.depth} levels.`);
-  if (Buffer.byteLength(JSON.stringify(data)) > LIMITS.bytes) fail('invalid_argument', `a document is limited to ${LIMITS.bytes / 1024} KiB.`);
+  if (Buffer.byteLength(JSON.stringify(data)) > LIMITS.bytes) fail('invalid_argument', `data is larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
   return data;
 }
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isDelete = (value) => isObject(value) && value.__delete__ === true && Object.keys(value).length === 1;
 
-function findDelete(value, inArray = false) {
-  if (isDelete(value)) return inArray ? 'array' : 'object';
-  if (Array.isArray(value)) return value.map((item) => findDelete(item, true)).find(Boolean);
-  if (isObject(value)) return Object.values(value).map((item) => findDelete(item, inArray)).find(Boolean);
+function findDelete(value, field = 'data', inArray = false) {
+  if (isDelete(value)) return { field, inArray };
+  if (Array.isArray(value)) return value.map((item, index) => findDelete(item, `${field}.${index}`, true)).find(Boolean);
+  if (isObject(value)) return Object.entries(value).map(([key, item]) => findDelete(item, `${field}.${key}`, inArray)).find(Boolean);
   return undefined;
 }
 
 function checkDeletes(data, op) {
   const found = findDelete(data);
-  if (found && op === 'set') fail('invalid_argument', 'set rejects {"__delete__": true}: use update to remove a field.');
-  if (found === 'array') fail('invalid_argument', '{"__delete__": true} is rejected inside arrays.');
+  if (found && op === 'set') throw Object.assign(new FeatureDataError('invalid_argument', 'set rejects {"__delete__": true}: use update to remove a field.'), { deletePath: found.field });
+  if (found?.inArray) fail('invalid_argument', '{"__delete__": true} is rejected inside arrays.');
   return data;
 }
 
@@ -154,7 +154,7 @@ function countDocuments(folder) {
  * `options` sert au MCP artifacts : `base` (dossier sous la racine), `namePattern` (nom du
  * propriétaire des données), `views` (collections de lecture du dossier, propres à features).
  */
-export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true, checkListCursor = false } = {}) {
+export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true, checkListCursor = false, featureVersionMessages = false } = {}) {
   const base = path.join(root, ...baseParts);
   const dataFolder = (feature) => path.join(base, 'data', feature);
   const isView = (feature, segments) => views && isCaseView(feature, segments);
@@ -178,17 +178,24 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
   }
 
   function guardWrite(feature, segments) {
-    if (isView(feature, segments)) fail('permission_denied', `case/${segments[0]} is read-only here. ${VIEW_WRITE_HINT[segments[0]]}`);
+    if (isView(feature, segments)) fail('permission_denied', `case/${segments[0]}: ${VIEW_WRITE_HINT[segments[0]]}`);
   }
 
-  function checkVersion(docPath, current, ifVersion) {
+  function checkVersion(docPath, current, ifVersion, op) {
+    const index = docPath.lastIndexOf('/');
+    const document = featureVersionMessages ? `Document "${docPath.slice(index + 1)}" in collection "${docPath.slice(0, index)}"` : `"${docPath}"`;
     if (ifVersion === undefined || ifVersion === null) {
+      if (current && featureVersionMessages) fail('invalid_argument', `if_version required for an existing document. ${document} is at version ${current.version}. Read it with features.FeatureData.get, then pass its version as if_version.`);
       if (current) fail('conflict', `"${docPath}" exists at version ${current.version}: a write to an existing document needs if_version. Read it, then write.`);
       return;
     }
     if (!Number.isInteger(ifVersion) || ifVersion < 1) fail('invalid_argument', 'if_version is an integer from 1.');
+    if (!current && featureVersionMessages) {
+      const hint = op === 'set' ? 'Omit if_version to create it.' : 'To create it, use features.FeatureData.set without if_version.';
+      fail('version_target_not_found', `Document "${docPath.slice(index + 1)}" not found in collection "${docPath.slice(0, index)}". ${hint}`);
+    }
     if (!current) fail('conflict', `"${docPath}" does not exist: omit if_version to create it.`);
-    if (current.version !== ifVersion) fail('conflict', `"${docPath}" is at version ${current.version}, not ${ifVersion}. Read it again and redo the write.`);
+    if (current.version !== ifVersion) fail('conflict', `${document} is at version ${current.version}, not ${ifVersion}. ${featureVersionMessages ? 'Read it again with features.FeatureData.get and redo the write.' : 'Read it again and redo the write.'}`);
   }
 
   function plan(feature, operation) {
@@ -196,7 +203,7 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     const segments = segmentsOf(feature, docPath, 'document');
     guardWrite(feature, segments);
     const current = readDoc(feature, segments);
-    checkVersion(docPath, current, ifVersion);
+    checkVersion(docPath, current, ifVersion, op);
     const now = new Date().toISOString();
     const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next), version: (current?.version ?? 0) + 1, updatedAt: now } });
     if (op === 'set') return write(checkDeletes(checkData(data), op));
@@ -221,7 +228,7 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     return fail('invalid_argument', `unknown operation "${op}". Use set, update, str_replace or delete.`);
   }
 
-  async function commit(feature, operations) {
+  async function commit(feature, operations, returnDocument = false) {
     if (!Array.isArray(operations) || !operations.length) fail('invalid_argument', 'no operation given.');
     if (operations.length > LIMITS.batch) fail('invalid_argument', `a batch is limited to ${LIMITS.batch} operations.`);
     segmentsOf(feature, 'x/x', 'document');
@@ -251,6 +258,10 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
         }
         throw error;
       }
+      if (returnDocument) {
+        const { segments, next } = writes[0];
+        return [{ id: segments.at(-1), path: segments.join('/'), ...next }];
+      }
       return writes.map((write) => (write.next ? { path: write.segments.join('/'), version: write.next.version } : { path: write.segments.join('/'), deleted: true }));
     });
   }
@@ -267,7 +278,7 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     query(feature, collection, query = {}) {
       return runQuery(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);
     },
-    async set(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'set', path: docPath, data, ...options }]))[0]; },
+    async set(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'set', path: docPath, data, ...options }], options.returnDocument))[0]; },
     async update(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'update', path: docPath, data, ...options }]))[0]; },
     async strReplace(feature, docPath, field, oldText, newText, options = {}) { return (await commit(feature, [{ op: 'str_replace', path: docPath, field, old_str: oldText, new_str: newText, ...options }]))[0]; },
     async delete(feature, docPath, options = {}) { return (await commit(feature, [{ op: 'delete', path: docPath, ...options }]))[0]; },
