@@ -308,8 +308,8 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
       if (!doc) fail('not_found', `"${docPath}" does not exist.`);
       return doc;
     },
-    list(feature, collection, query = {}, { checkCursor = checkListCursor } = {}) {
-      return page(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkCursor);
+    list(feature, collection, query = {}) {
+      return page(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);
     },
     query(feature, collection, query = {}) {
       return runQuery(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);

@@ -130,7 +130,7 @@ describe('dispatch des opérations Node', () => {
     expect(firstText(resultOf(get))).toBe(`not_found: "items/zz" does not exist. To see the documents, call artifacts.ArtifactData.list with {"url": "${url}", "collection": "items"}.`);
   });
 
-  it('checks cursors only for ArtifactData.list', async ({ onTestFinished }) => {
+  it('checks cursors for ArtifactData.list and query', async ({ onTestFinished }) => {
     const root = await newCaseRoot();
     const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
     onTestFinished(() => session.close());
@@ -154,10 +154,22 @@ describe('dispatch des opérations Node', () => {
       expect(await list(cursor)).toBe('Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.');
     }
     const query = await session.call('read', 'artifacts.ArtifactData.query', { ...args, query: { cursor: 'missing' } });
-    expect(JSON.parse(firstText(resultOf(query))).documents).toMatchObject([{ id: 'b' }]);
+    expect(firstText(resultOf(query))).toBe('Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.');
   });
 
-  it('uses Artifact.read errors for unknown and invalid ArtifactData.get and list links', async ({ onTestFinished }) => {
+  it('returns a null cursor for sorted ArtifactData.query results', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    const page = `${root}/page.html`;
+    (await import('node:fs')).writeFileSync(page, '<html><title>Example</title></html>');
+    const published = await session.call('act', 'artifacts.Artifact.publish', { file_path: page });
+    const url = /piecemaker:\/\/artifact\/[a-z0-9-]+/.exec(firstText(resultOf(published)))?.[0];
+    const sorted = await session.call('read', 'artifacts.ArtifactData.query', { url, collection: 'items', query: { order_by: { field: 'type' } } });
+    expect(JSON.parse(firstText(resultOf(sorted)))).toEqual({ documents: [], next_cursor: null });
+  });
+
+  it('uses Artifact.read errors for unknown and invalid ArtifactData.get, list and query links', async ({ onTestFinished }) => {
     const root = await newCaseRoot();
     const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
     onTestFinished(() => session.close());
@@ -167,6 +179,8 @@ describe('dispatch des opérations Node', () => {
       expect(firstText(resultOf(get))).toBe(firstText(resultOf(read)));
       const list = await session.call('read', 'artifacts.ArtifactData.list', { url, collection: 'items' });
       expect(firstText(resultOf(list))).toBe(firstText(resultOf(read)));
+      const query = await session.call('read', 'artifacts.ArtifactData.query', { url, collection: 'items' });
+      expect(firstText(resultOf(query))).toBe(firstText(resultOf(read)));
     }
   });
 

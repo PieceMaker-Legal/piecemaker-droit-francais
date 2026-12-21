@@ -1488,6 +1488,22 @@ it('limits ArtifactData.list to the collection and paging options', async ({ onT
   }
 });
 
+it('limits ArtifactData.query to the artifact, collection and strict query options', async ({ onTestFinished }) => {
+  const operation = 'artifacts.ArtifactData.query';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toContain('Filter and sort the documents of a collection in the database of an artifact.');
+  expect(inputSchema.required).toEqual(['url', 'collection']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'collection', 'query']);
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  for (const extra of [{ doc_id: 'a' }, { query: { typo: true } }, { query: { where: [['x', 'in', 1]] } }, { query: { cursor: 'a', order_by: { field: 'x' } } }]) {
+    expect(await session.call('read', operation, { url: 'example', collection: 'items', ...extra }))
+      .toMatchObject({ refused: true });
+  }
+});
+
 it('limits ArtifactData.get to its three required parameters', async ({ onTestFinished }) => {
   const operation = 'artifacts.ArtifactData.get';
   const result = describeOperations('dossier', { operations: [operation] });
@@ -1618,11 +1634,11 @@ it('returns a null cursor for empty and nonempty sorted FeatureData.query result
   }
 });
 
-it('reports exact and minimum array sizes', async () => {
+it('reports invalid filter triples and minimum array sizes', async () => {
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
     expect(await session.call('read', 'artifacts.ArtifactData.query', { url: 'piecemaker://artifact/example', collection: 'notes', query: { where: [['x']] } }))
-      .toMatchObject({ message: 'Invalid arguments. query.where[0]: must have exactly 3 items.' });
+      .toMatchObject({ message: 'Invalid arguments. query.where.0: must be [field, operator, value].' });
     expect(await session.call('act', 'features.FeatureData.batch', { feature: 'case', writes: [] }))
       .toMatchObject({ message: 'Invalid arguments. writes: must not be empty.' });
   } finally {

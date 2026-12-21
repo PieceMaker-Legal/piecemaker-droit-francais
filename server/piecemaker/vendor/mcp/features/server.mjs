@@ -26,7 +26,9 @@ export function runPmScript(args, cwd) {
 }
 
 export const unknownListCursor = 'Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.';
+export const unknownQueryCursor = 'Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.';
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
+export const queryResult = ({ documents, next_cursor = null }) => text({ documents, next_cursor });
 const failure = (error) => text(`${error.code ? `${error.code}: ` : ''}${error.message}`, true);
 const commands = CATALOGUE.flatMap(({ nom, commandes = [] }) => commandes.map((command) => ({
   name: 'features.' + nom + '.' + command.nom,
@@ -169,10 +171,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       if (action === 'batch') return text(await store.batch(feature, required(input.writes, 'writes', action).map(({ collection: folder, doc_id: docId, ...write }) => ({ ...write, path: docPath(folder, docId) }))));
       required(collection, 'collection', action);
       if (action === 'list') return text(store.list(feature, collection, input.query));
-      if (action === 'query') {
-        const { documents, next_cursor = null } = store.query(feature, collection, input.query);
-        return text({ documents, next_cursor });
-      }
+      if (action === 'query') return queryResult(store.query(feature, collection, input.query));
       const target = docPath(collection, required(input.doc_id, 'doc_id', action));
       switch (action) {
         case 'get': return text(store.get(feature, target));
@@ -197,7 +196,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
         return text(`Invalid arguments. ${prefix}${message}`, true);
       }
       if (error.code === 'unknown_cursor') {
-        if (action === 'query') return text('Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.', true);
+        if (action === 'query') return text(unknownQueryCursor, true);
         return text(unknownListCursor, true);
       }
       if (error.code === 'version_target_not_found') return text(write + error.message, true);

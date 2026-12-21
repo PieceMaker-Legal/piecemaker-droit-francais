@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { openStore } from '../features/store.mjs';
-import { runPmScript, unknownListCursor } from '../features/server.mjs';
+import { queryResult, runPmScript, unknownListCursor, unknownQueryCursor } from '../features/server.mjs';
 import { applyEdits, CUSTOM_VIEW_ID, idOf, isCustomView, isText, ID_PATTERN, openArtifacts, required, sourceFile, urlOf } from './artifacts.mjs';
 import { openTemplates } from './templates.mjs';
 import { artifactToolContracts, SKILL } from './contracts.mjs';
@@ -18,7 +18,7 @@ export { SKILL };
 const INLINE_TEXT_BYTES = 64 * 1024;
 const OWNER = ID_PATTERN;
 const artifactListHint = ' Call artifacts.Artifact.list to see the artifact links.';
-const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false };
+const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false, checkListCursor: true };
 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
 function failure(error) {
@@ -216,8 +216,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       const data = () => input.data ?? (input.file_path ? JSON.parse(fs.readFileSync(sourceFile(root, input.file_path), 'utf8')) : required(undefined, 'data', action));
       if (action === 'batch') return text(await store.batch(owner, required(input.writes, 'writes', action).map(({ collection: folder, doc_id: docId, ...write }) => ({ ...write, path: docPath(folder, docId) }))));
       required(collection, 'collection', action);
-      if (action === 'list') return text(store.list(owner, collection, input.query, { checkCursor: true }));
-      if (action === 'query') return text(store.query(owner, collection, input.query));
+      if (action === 'list') return text(store.list(owner, collection, input.query));
+      if (action === 'query') return queryResult(store.query(owner, collection, input.query));
       const target = docPath(collection, required(input.doc_id, 'doc_id', action));
       switch (action) {
         case 'get': return text(store.get(owner, target));
@@ -228,7 +228,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       }
     } catch (error) {
       if (action === 'list' && error.code === 'unknown_cursor') return text(unknownListCursor, true);
-      if ((action === 'get' || action === 'list') && error.code === 'not_found') {
+      if (action === 'query' && error.code === 'unknown_cursor') return text(unknownQueryCursor, true);
+      if (['get', 'list', 'query'].includes(action) && error.code === 'not_found') {
         if (error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
         else if (action === 'get') error.message += ` To see the documents, call artifacts.ArtifactData.list with {"url": "${input.url}", "collection": "${collection}"}.`;
       }

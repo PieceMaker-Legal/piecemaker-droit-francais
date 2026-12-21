@@ -127,6 +127,10 @@ test('la page s’affiche par un jeton, sa base n’est ouverte qu’avec la cap
   assert.equal((await post(`artifacts/${plain.id}/data`, { op: 'list', args: { collection: 'items' } })).status, 403);
   const set = await post(`artifacts/${withDb.id}/data`, { op: 'set', args: { collection: 'items', doc_id: 'a', data: { done: false } } });
   assert.equal(set.status, 200);
+  const document = await (await post(`artifacts/${withDb.id}/data`, { op: 'get', args: { collection: 'items', doc_id: 'a' } })).json();
+  const pageQuery = async (query: object) => (await post(`artifacts/${withDb.id}/data`, { op: 'query', args: { collection: 'items', query } })).json();
+  assert.deepEqual(await pageQuery({ cursor: 'missing' }), { documents: [document], next_cursor: null });
+  assert.deepEqual(await pageQuery({ order_by: { field: 'done' } }), { documents: [document] });
   const conflict = await post(`artifacts/${withDb.id}/data`, { op: 'update', args: { collection: 'items', doc_id: 'a', data: { done: true } } });
   assert.equal(conflict.status, 409);
   const detail = await (await request(`/api/piecemaker/artifacts/${withDb.id}?${query}`)).json() as { data_stamp: number };
