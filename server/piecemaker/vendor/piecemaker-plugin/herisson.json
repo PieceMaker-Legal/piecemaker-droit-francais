@@ -657,7 +657,14 @@
             "catala",
             "exceptions"
           ],
-          "role": "Exception tree of a variable."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "variable": "--variable",
+            "file": "--fichier"
+          },
+          "role": "Show the exception tree of a variable: its base rule and the exceptions that override it. Omit scope or variable to list the names."
         },
         {
           "nom": "run_scenario",

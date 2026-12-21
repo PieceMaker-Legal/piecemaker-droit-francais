@@ -706,3 +706,49 @@ it('describes the scope requirement and writes for explain', () => {
     description: 'Explain how a scope without inputs computes its result: formulas and conditions applied. Omit scope to get the scope names. The tool writes only the explanation result files.',
   });
 });
+
+const exceptionsId = 'features.catala.show_exceptions';
+
+it.each([proveId, explainId, exceptionsId])('ends the blank program error with one period for %s', async (id) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    const args = { program: ' ', scope: 'Prime', ...(id === exceptionsId ? { variable: 'montant' } : {}) };
+    expect(await session.call('act', id, args)).toMatchObject({
+      refused: true,
+      message: 'Invalid arguments. program: Set program to a valid name or omit it.',
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+it('accepts only optional program, scope, variable and file for show_exceptions', async () => {
+  const result = describeOperations('dossier', { operations: [exceptionsId] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala exception tree');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['program', 'scope', 'variable', 'file']);
+  expect(operation.inputSchema.required ?? []).toEqual([]);
+  expect(operation.inputSchema.properties).toMatchObject({
+    variable: { description: 'Variable whose base rule and exceptions to show. Omit it to list the names.' },
+  });
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    for (const key of ['date', 'source', 'excerpt', 'title']) {
+      expect(await session.call('act', exceptionsId, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+it('marks show_exceptions as an idempotent log write', () => {
+  const result = describeOperations('dossier', { operations: [exceptionsId] });
+  expect(result.ok && result.operations[0]).toMatchObject({ classification: 'action', annotations: { destructiveHint: false, idempotentHint: true } });
+});
+
+it('describes the exception tree and name discovery', () => {
+  const result = describeOperations('dossier', { operations: [exceptionsId] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: 'Show the exception tree of a variable: its base rule and the exceptions that override it. Omit scope or variable to list the names.',
+  });
+});

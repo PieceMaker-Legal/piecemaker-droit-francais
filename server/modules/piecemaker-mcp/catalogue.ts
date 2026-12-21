@@ -162,6 +162,13 @@ const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'show_exceptions':
+      return {
+        program: z.string().regex(/\S/, 'Set program to a valid name or omit it').optional().describe('Omit program to use the only program.'),
+        scope: z.string().optional().describe('Scope that contains the variable. Omit it to list the names.'),
+        variable: z.string().optional().describe('Variable whose base rule and exceptions to show. Omit it to list the names.'),
+        file: z.string().optional().describe('Path relative to the program folder. The default is the only non-test Catala file.'),
+      };
     case 'explain':
     case 'prove':
       return {

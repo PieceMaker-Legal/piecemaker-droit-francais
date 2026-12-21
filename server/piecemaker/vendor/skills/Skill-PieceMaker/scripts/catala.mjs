@@ -641,6 +641,14 @@ function scopeInputMessage(directory, files, scope) {
   return `${scope} needs inputs. Explain needs a scope without inputs. ${next}`;
 }
 
+function requireAgentName(field, value, names, scope) {
+  if (names.includes(value)) return;
+  const location = scope ? ` in ${scope}` : '';
+  const unknown = typeof value === 'string' && value.trim() ? `Unknown ${field} ${JSON.stringify(value)}${location}. ` : '';
+  const choices = field === 'file' ? 'paths' : 'names';
+  throw new TypeError(`${unknown}Set ${field} to one of these ${choices}${location}: ${names.join(', ')}.`);
+}
+
 async function agentScopeFile(context, program, flags, files = sourceFiles(program.directory)) {
   let file = flags.fichier;
   if (!files.length) throw new TypeError('Add a Catala source file to the program.');
@@ -648,7 +656,7 @@ async function agentScopeFile(context, program, flags, files = sourceFiles(progr
     const sources = files.filter((name) => !isTestFile(program.directory, name));
     if (sources.length === 1) file = sources[0];
   }
-  if (!files.includes(file)) throw new TypeError(`Set file to one of these paths: ${files.join(', ')}.`);
+  requireAgentName('file', file, files);
   const { command, args } = toolCommand(context.pack, 'catala', ['dependency-graph', '--color=never', '-I', '.', file], context.platform, context.env);
   const graph = await context.run(command, args, { cwd: program.directory, env: packEnv(context.pack, context.env) });
   if (graph.code !== 0) throw new Error(`Cannot list scopes in ${file}. Run verify_program.`);
@@ -662,14 +670,11 @@ async function agentScopeFile(context, program, flags, files = sourceFiles(progr
       const next = choices.length ? `Set file to one of these paths: ${choices.join(', ')}.` : 'Add a test scope without inputs.';
       throw new TypeError(`No scopes without inputs in ${file}. ${next}`);
     }
-    if (!available.includes(flags.scope)) {
-      const rest = available.length > 20 ? ` ... (${available.length - 20} more)` : '';
-      throw new TypeError(`Set scope to one of these names: ${available.slice(0, 20).join(', ')}${rest}.`);
-    }
+    requireAgentName('scope', flags.scope, available);
     return file;
   }
   if (!scopes.length) throw new TypeError(`No scopes found in ${file}. Select a file with a scope declaration.`);
-  if (!scopes.includes(flags.scope)) throw new TypeError(`Set scope to one of these names: ${scopes.join(', ')}.`);
+  requireAgentName('scope', flags.scope, scopes);
   return file;
 }
 
@@ -847,12 +852,47 @@ function requireScope(flags, hint = 'ChampDApplication') {
   return String(flags.scope);
 }
 
+function ruleVariables(directory, file, scope) {
+  const names = new Set();
+  let selected = false;
+  for (const line of fs.readFileSync(path.join(directory, file), 'utf8').split(/\r?\n/)) {
+    const code = line.trim();
+    if (/^(?:déclaration|declaration|champ d'application|scope)\s|^```/.test(code)) {
+      selected = code.match(/^(?:champ d'application|scope)\s+([\p{L}\p{N}_]+)\s*:/u)?.[1] === scope;
+    }
+    if (!selected || code.startsWith('#')) continue;
+    const rule = code.match(/(?:^|\s)(?:définition|definition|règle|rule)\s+([\p{L}\p{N}_.]+)(?:\s+(?:état|state)\s+([\p{L}\p{N}_]+))?/u);
+    if (rule) names.add(rule[2] ? `${rule[1]}.${rule[2]}` : rule[1]);
+  }
+  return [...names];
+}
+
 async function exceptions(context, program, flags) {
-  const scope = requireScope(flags);
-  if (!flags.variable || flags.variable === true) throw new TypeError('Indiquez --variable <nom>.');
-  const file = chosenFile(program, flags, () => defaultProofFile(program));
+  const agent = context.language === 'en' && context.commande === 'exceptions';
+  const scope = agent ? flags.scope : requireScope(flags);
+  if (!agent && (!flags.variable || flags.variable === true)) throw new TypeError('Indiquez --variable <nom>.');
+  const file = agent ? await agentScopeFile(context, program, flags) : chosenFile(program, flags, () => defaultProofFile(program));
+  if (agent) {
+    const names = ruleVariables(program.directory, file, scope);
+    if (!names.length) throw new TypeError(`No rules found in ${scope}. Select a scope with rules.`);
+    requireAgentName('variable', flags.variable, names, scope);
+  }
   const { entry, result } = await check(context, program.directory, 'exceptions', 'catala', ['exceptions', '--color=never', '-I', '.', file, '-s', scope, '-v', String(flags.variable)]);
   const output = `${result.stdout}${result.stderr}`;
+  if (agent) {
+    const tree = result.stdout.split('The exception tree structure is as follows:').pop();
+    const lines = tree.split(/\r?\n/)
+      .filter((line) => !line.startsWith('┌─[RESULT]') && line !== '└─')
+      .map((line) => line.replace(/^│ ?/, '').trimEnd()).filter(Boolean);
+    if (!entry.passed || !lines.length) {
+      const cause = entry.passed ? 'Catala returned an empty tree' : 'Catala failed to compute the tree';
+      throw new Error(`${cause} for ${scope}.${flags.variable}. Check resultats/exceptions.log and run verify_program.`);
+    }
+    const shown = lines.slice(0, 40);
+    if (lines.length === 1) shown.push('No exceptions: only the base rule applies.');
+    if (lines.length > 40) shown.push(`... (${lines.length - 40} more lines)`);
+    return [`Program: ${program.name} File: ${file} Scope: ${scope} Variable: ${flags.variable}`, ...shown, 'Run prove to check for conflicts between these rules.'].join('\n');
+  }
   if (!entry.passed) throw new Error(`Arbre des exceptions indisponible :\n${compilerErrors(output).join('\n')}`);
   return `Arbre des exceptions ${file} › ${scope}.${flags.variable} :\n${output.trim()}`;
 }
@@ -1139,10 +1179,11 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return lines.join('\n');
   }
   if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
-  if (commande === 'formater' || commande === 'preuve' || commande === 'expliquer') {
+  if (commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || (commande === 'exceptions' && language === 'en')) {
     const program = selectProgram(cwd, programme, language);
     if (!context.pack && language === 'en') throw new Error('Start the PieceMaker desktop app to install the Catala pack.');
     requirePack(context);
+    if (commande === 'exceptions') return exceptions(context, program, flags);
     if (commande === 'expliquer') return expliquer(context, program, flags);
     return commande === 'preuve' ? preuve(context, program, flags) : formater(context, program);
   }

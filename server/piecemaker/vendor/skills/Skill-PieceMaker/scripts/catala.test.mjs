@@ -1220,7 +1220,7 @@ test('prove lists the scopes when scope is missing or blank', async (t) => {
 
 test('prove rejects an unknown scope before it runs Z3', async (t) => {
   const { directory, prove } = proofFixture(t);
-  await assert.rejects(prove('--scope', 'Absent'), { message: 'Set scope to one of these names: Prime, AutrePrime.' });
+  await assert.rejects(prove('--scope', 'Absent'), { message: 'Unknown scope "Absent". Set scope to one of these names: Prime, AutrePrime.' });
   assert.equal(fs.existsSync(path.join(directory, 'resultats', 'preuve.log')), false);
 });
 
@@ -1230,9 +1230,12 @@ test('prove rejects blank programs and lists programs for an unknown name', asyn
   await assert.rejects(prove('--programme', 'absent'), { message: 'Unknown program "absent". Set program to one of these names: prime.' });
 });
 
-test('prove lists valid files for an unknown file', async (t) => {
-  const { prove } = proofFixture(t);
-  await assert.rejects(prove('--scope', 'Prime', '--fichier', 'absent.catala_fr'), { message: 'Set file to one of these paths: prime.catala_fr, test_prime.catala_fr.' });
+test('prove, explain and show_exceptions identify unknown files and list valid paths', async (t) => {
+  for (const command of [proofFixture(t).prove, explainFixture(t).explain, exceptionsFixture(t).show]) {
+    const paths = 'Set file to one of these paths: prime.catala_fr, test_prime.catala_fr.';
+    await assert.rejects(command('--scope', 'Prime', '--fichier', 'absent.catala_fr'), { message: `Unknown file "absent.catala_fr". ${paths}` });
+    await assert.rejects(command('--scope', 'Prime', '--fichier', ' '), { message: paths });
+  }
 });
 
 test('prove reports success without a log path or solver output', async (t) => {
@@ -1270,9 +1273,10 @@ function explainFixture(t) {
 test('explain lists scope names for missing, blank and unknown scopes', async (t) => {
   const { directory, explain } = explainFixture(t);
   fs.appendFileSync(path.join(directory, 'prime.catala_fr'), "```catala-metadata\ndéclaration champ d'application AutrePrime:\n  entrée base contenu argent\n```\n");
-  for (const args of [[], ['--scope', ' '], ['--scope', 'Absent']]) {
+  for (const args of [[], ['--scope', ' ']]) {
     await assert.rejects(explain(...args), { message: 'Set scope to one of these names: Prime.' });
   }
+  await assert.rejects(explain('--scope', 'Absent'), { message: 'Unknown scope "Absent". Set scope to one of these names: Prime.' });
 });
 
 test('explain lists only files with scopes without inputs and directs callers to a test file', async (t) => {
@@ -1290,15 +1294,14 @@ test('explain lists only files with scopes without inputs and directs callers to
   await assert.rejects(explain('--fichier', 'test_prime.catala_fr'), { message: 'Set scope to one of these names: JeanDupont.' });
 });
 
-test('explain lists at most 20 scopes and counts the remaining names', async (t) => {
+test('explain lists all eligible scopes on one line', async (t) => {
   const { directory, deps, explain } = explainFixture(t);
   for (const count of [20, 40]) {
     const names = Array.from({ length: count }, (_, index) => `Example${index + 1}`);
     const declarations = names.map((name) => `declaration scope ${name}:\n  output amount content integer`);
     fs.writeFileSync(path.join(directory, 'examples.catala_en'), ['```catala-metadata', ...declarations, '```'].join('\n'));
     deps.run = async () => ({ code: 0, stdout: JSON.stringify({ inter_scopes: { nodes: names } }), stderr: '' });
-    const suffix = count === 20 ? '' : ' ... (20 more)';
-    await assert.rejects(explain('--fichier', 'examples.catala_en'), { message: `Set scope to one of these names: ${names.slice(0, 20).join(', ')}${suffix}.` });
+    await assert.rejects(explain('--fichier', 'examples.catala_en'), { message: `Set scope to one of these names: ${names.join(', ')}.` });
   }
 });
 
@@ -1368,4 +1371,78 @@ test('explain marks only output values longer than 100 characters', async (t) =>
   const lines = (await explain('--scope', 'Prime')).split('\n');
   assert.ok(lines.includes(`exact = "${'A'.repeat(98)}"`));
   assert.ok(lines.includes(`long = "${'B'.repeat(96)}...`));
+});
+
+function exceptionsFixture(t) {
+  const { directory, dossier, deps } = verifyFixture(t);
+  fs.appendFileSync(path.join(directory, 'prime.catala_fr'), [
+    '```catala', "champ d'application Prime:", '  #[doc="Une règle fictive"]', '  définition montant égal à 2 €',
+    '  exception définition montant égal à 1 €', '  règle accord rempli',
+    "champ d'application AutrePrime:", '  définition autre égal à 0', '```',
+  ].join('\n'));
+  const show = (...args) => run(['catala', 'exceptions', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { directory, deps, show };
+}
+
+test('show_exceptions lists scopes for missing, blank and unknown scopes', async (t) => {
+  const { show } = exceptionsFixture(t);
+  for (const args of [[], ['--scope', ' ']]) {
+    await assert.rejects(show(...args), { message: 'Set scope to one of these names: Prime, AutrePrime.' });
+  }
+  await assert.rejects(show('--scope', 'Absent'), { message: 'Unknown scope "Absent". Set scope to one of these names: Prime, AutrePrime.' });
+});
+
+test('show_exceptions lists only distinct variables with rules in the selected scope', async (t) => {
+  const { show, directory } = exceptionsFixture(t);
+  for (const args of [[], ['--variable', ' ']]) {
+    await assert.rejects(show('--scope', 'Prime', ...args), { message: 'Set variable to one of these names in Prime: montant, accord.' });
+  }
+  await assert.rejects(show('--scope', 'Prime', '--variable', 'autre'), {
+    message: 'Unknown variable "autre" in Prime. Set variable to one of these names in Prime: montant, accord.',
+  });
+  const names = Array.from({ length: 22 }, (_, i) => `amount${i}`);
+  const rules = names.map((name) => `  definition ${name} equals 0`);
+  fs.writeFileSync(path.join(directory, 'demo.catala_en'), ['```catala', 'scope Prime:', ...rules, '```'].join('\n'));
+  await assert.rejects(show('--scope', 'Prime', '--fichier', 'demo.catala_en'), { message: `Set variable to one of these names in Prime: ${names.join(', ')}.` });
+});
+
+test('show_exceptions gives a single recovery step for a failed or empty tree', async (t) => {
+  const { deps, show } = exceptionsFixture(t);
+  const runner = deps.run;
+  for (const [code, cause] of [[1, 'Catala failed to compute the tree'], [0, 'Catala returned an empty tree']]) {
+    deps.run = async (...args) => args[1][0] === 'exceptions' ? { code, stdout: '', stderr: 'Erreur\n' } : runner(...args);
+    await assert.rejects(show('--scope', 'Prime', '--variable', 'montant'), { message: `${cause} for Prime.montant. Check resultats/exceptions.log and run verify_program.` });
+  }
+});
+
+test('show_exceptions rejects blank and unknown programs without internal paths', async (t) => {
+  const { show } = exceptionsFixture(t);
+  await assert.rejects(show('--programme', ' '), { message: 'Set program to a valid name or omit it.' });
+  await assert.rejects(show('--programme', 'absent'), { message: 'Unknown program "absent". Set program to one of these names: prime.' });
+});
+
+test('show_exceptions states when only the base rule applies', async (t) => {
+  const { deps, show } = exceptionsFixture(t);
+  const runner = deps.run;
+  const stdout = '┌─[RESULT]─\n│ The exception tree structure is as follows:\n│ \n│ "base_case"\n└─\n';
+  deps.run = async (...args) => args[1][0] === 'exceptions' ? { code: 0, stdout, stderr: '' } : runner(...args);
+  assert.equal(await show('--scope', 'Prime', '--variable', 'accord'), [
+    'Program: prime File: prime.catala_fr Scope: Prime Variable: accord',
+    '"base_case"',
+    'No exceptions: only the base rule applies.',
+    'Run prove to check for conflicts between these rules.',
+  ].join('\n'));
+});
+
+test('show_exceptions logs the dump and returns only the compact tree and next step', async (t) => {
+  const { deps, directory, show } = exceptionsFixture(t);
+  const runner = deps.run;
+  const lines = ['"base_case"', ...Array.from({ length: 42 }, (_, i) => `└── "bonus${i}"`)];
+  const stdout = ['┌─[RESULT]─', '│ Example source', '└─', '┌─[RESULT]─', '│ The exception tree structure is as follows:', '│ ', ...lines.map(line => '│ ' + line), '└─', ''].join('\n');
+  deps.run = async (...args) => args[1][0] === 'exceptions' ? { code: 0, stdout, stderr: '' } : runner(...args);
+  assert.equal(await show('--scope', 'Prime', '--variable', 'montant'), [
+    'Program: prime File: prime.catala_fr Scope: Prime Variable: montant',
+    ...lines.slice(0, 40), '... (3 more lines)', 'Run prove to check for conflicts between these rules.',
+  ].join('\n'));
+  assert.equal(fs.readFileSync(path.join(directory, 'resultats', 'exceptions.log'), 'utf8'), stdout);
 });
