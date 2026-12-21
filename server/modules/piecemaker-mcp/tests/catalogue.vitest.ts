@@ -1525,6 +1525,24 @@ it('limits ArtifactData.set to document replacement parameters', async ({ onTest
   }
 });
 
+it('limits ArtifactData.update to versioned field changes', async ({ onTestFinished }) => {
+  const operation = 'artifacts.ArtifactData.update';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toContain('Return path and version.');
+  expect(inputSchema.required).toEqual(['url', 'collection', 'doc_id', 'if_version']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'collection', 'doc_id', 'data', 'file_path', 'if_version']);
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  const args = { url: 'example', collection: 'items', doc_id: 'first', data: { x: 1 } };
+  expect(await session.call('act', operation, args)).toMatchObject({ refused: true, message: expect.stringContaining('if_version') });
+  for (const key of ['query', 'old_str', 'writes', 'field', 'replace_all']) {
+    expect(await session.call('act', operation, { ...args, if_version: 1, [key]: true }))
+      .toMatchObject({ refused: true, message: expect.stringContaining(`Unknown parameter: ${key}.`) });
+  }
+});
+
 it('limits ArtifactData.get to its three required parameters', async ({ onTestFinished }) => {
   const operation = 'artifacts.ArtifactData.get';
   const result = describeOperations('dossier', { operations: [operation] });

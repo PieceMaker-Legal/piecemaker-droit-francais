@@ -134,6 +134,10 @@ test('la page s’affiche par un jeton, sa base n’est ouverte qu’avec la cap
   const conflict = await post(`artifacts/${withDb.id}/data`, { op: 'update', args: { collection: 'items', doc_id: 'a', data: { done: true } } });
   assert.equal(conflict.status, 409);
   assert.deepEqual(await conflict.json(), { code: 'conflict', error: '"items/a" exists at version 1: a write to an existing document needs if_version. Read it, then write.' });
+  const marker = { collection: 'items', doc_id: 'a', if_version: 1, data: { __delete__: true } };
+  assert.equal((await post(`artifacts/${withDb.id}/data`, { op: 'update', args: marker })).status, 200);
+  const updated = await (await post(`artifacts/${withDb.id}/data`, { op: 'get', args: { collection: 'items', doc_id: 'a' } })).json();
+  assert.partialDeepStrictEqual(updated, { data: { done: false, __delete__: true } });
   const detail = await (await request(`/api/piecemaker/artifacts/${withDb.id}?${query}`)).json() as { data_stamp: number };
   assert.ok(detail.data_stamp > 0);
 

@@ -8,6 +8,10 @@ const SEGMENT_PATTERN = '[A-Za-z0-9_\\-.~:@+]{1,200}';
 const collectionSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}(/${SEGMENT_PATTERN}){0,14}$`));
 const docIdSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}$`));
 const artifactDataUrl = z.string().min(1).describe('Artifact link piecemaker://artifact/<id>, from artifacts.Artifact.list.');
+const artifactDataFields = {
+  data: featureToolContracts.FeatureData.actions.set.inputSchema.data.optional(),
+  file_path: z.string().min(1).optional().describe('A JSON file in the case folder that contains the fields instead of data.'),
+};
 const versionSchema = z.number().int().min(1);
 
 export const artifactToolContracts = {
@@ -153,9 +157,18 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
           url: artifactDataUrl,
           collection: getCollection,
           doc_id: getDocId('For an existing document, get the id from artifacts.ArtifactData.list.'),
-          data: featureToolContracts.FeatureData.actions.set.inputSchema.data.optional(),
-          file_path: z.string().min(1).optional().describe('A JSON file in the case folder that contains the fields instead of data.'),
+          ...artifactDataFields,
           if_version: versionSchema.optional().describe('Version from artifacts.ArtifactData.get or artifacts.ArtifactData.list. Required for an existing document.'),
+        },
+      },
+      update: {
+        description: 'Merge fields into an existing document. The page of the artifact reads and writes the same database. Pass data or file_path, not both. Nested objects merge field by field. Arrays and other values replace the old value. To remove a field, set it to {"__delete__": true}. Use artifacts.ArtifactData.set to create a document or replace it. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Limit the merged document to 256 KiB. Return path and version.',
+        inputSchema: {
+          url: artifactDataUrl,
+          collection: getCollection,
+          doc_id: getDocId('Get the document id from artifacts.ArtifactData.list.'),
+          ...artifactDataFields,
+          if_version: versionSchema.describe('Get the version from artifacts.ArtifactData.get or artifacts.ArtifactData.list.'),
         },
       },
       list: {

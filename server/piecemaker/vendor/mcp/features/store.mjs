@@ -65,6 +65,7 @@ function findDelete(value, featureOp, field = 'data', inArray = false) {
 
 function checkDeletes(data, op, dataTool) {
   if (dataTool && op === 'update' && !Object.keys(data).length) fail('invalid_argument', 'data: must not be empty. Add at least one field.');
+  if (dataTool && op === 'update' && isDelete(data)) fail('invalid_argument', `data: {"__delete__": true} removes a field. Use it as the value of a field. Use ${dataTool}.delete to delete the document.`);
   const found = findDelete(data, dataTool && op);
   if (found && op === 'set') throw Object.assign(new FeatureDataError('invalid_argument', 'set rejects {"__delete__": true}: use update to remove a field.'), { deletePath: found.field });
   if (dataTool && found?.inArray) fail('invalid_argument', `${found.field}: {"__delete__": true} is not allowed inside an array. To change an array, pass the full new array.`);

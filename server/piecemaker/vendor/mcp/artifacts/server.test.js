@@ -404,6 +404,17 @@ async function artifactData() {
   return { request, write, root };
 }
 
+test('ArtifactData.update merges fields from data or a file and returns path and version', async () => {
+  const { request, write } = await artifactData();
+  const update = { action: 'update', if_version: 1, data: { meta: { x: 2, old: { __delete__: true } }, tags: ['c'] } };
+  assert.match((await request(update)).text, /not found.*artifacts.ArtifactData.set/);
+  await request({ data: { meta: { x: 1, keep: true, old: 1 }, tags: ['a', 'b'] } });
+  assert.deepEqual(JSON.parse((await request(update)).text), { path: 'items/a', version: 2 });
+  write('patch.json', '{"done":true}');
+  assert.deepEqual(JSON.parse((await request({ action: 'update', if_version: 2, file_path: 'patch.json' })).text), { path: 'items/a', version: 3 });
+  assert.deepEqual(JSON.parse((await request({ action: 'get' })).text).data, { meta: { x: 2, keep: true }, tags: ['c'], done: true });
+});
+
 test('ArtifactData.set returns the entire replacement and removes omitted fields', async () => {
   const { request } = await artifactData();
   await request({ data: { a: 1, b: 2 } });
@@ -438,6 +449,17 @@ test('ArtifactData.set explains source file errors without disclosing absolute p
     assert.equal((await request({ file_path })).text, 'Invalid arguments. file_path: the path does not exist or is not a file. Give a file path relative to the case folder.');
   }
   assert.equal((await request({ file_path: 'files/link.json' })).text, 'Invalid arguments. file_path: the file is a symbolic link. Give the path to the file.');
+});
+
+test('ArtifactData update rejects a root delete marker directly and in a batch', async () => {
+  const { request } = await artifactData();
+  await request({ data: { x: 1 } });
+  const patch = { if_version: 1, data: { __delete__: true } };
+  const message = 'Use artifacts.ArtifactData.delete to delete the document.';
+  assert.ok((await request({ action: 'update', ...patch })).text.endsWith(message));
+  const writes = [{ op: 'update', collection: 'items', doc_id: 'a', ...patch }];
+  const batch = await request({ action: 'batch', writes });
+  assert.ok(batch.text.startsWith('Invalid arguments. writes[0].data: ') && batch.text.endsWith(message), batch.text);
 });
 
 test('ArtifactData set rejects mixed delete markers directly and in a batch', async () => {

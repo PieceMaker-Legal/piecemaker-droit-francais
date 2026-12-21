@@ -145,6 +145,18 @@ test('FeatureData update rejects extra keys on a delete marker', async () => {
   assert.equal(result.text, 'Invalid arguments. data.a: {"__delete__": true} must be the only key. Remove the other keys, or remove "__delete__".');
 });
 
+test('FeatureData update rejects a root delete marker directly and in a batch', async () => {
+  const { call } = await connect();
+  const request = (args) => call('FeatureData', { ...note, action: 'set', ...args });
+  await request({ data: { x: 1 } });
+  const patch = { if_version: 1, data: { __delete__: true } };
+  const message = 'Use features.FeatureData.delete to delete the document.';
+  assert.ok((await request({ action: 'update', ...patch })).text.endsWith(message));
+  const writes = [{ op: 'update', collection: 'notes', doc_id: 'alpha', ...patch }];
+  const batch = await request({ action: 'batch', writes });
+  assert.ok(batch.text.startsWith('Invalid arguments. writes[0].data: ') && batch.text.endsWith(message), batch.text);
+});
+
 test('FeatureData set rejects mixed delete markers directly and in a batch', async () => {
   const { call } = await connect();
   const data = { text: 'x', __delete__: true };
