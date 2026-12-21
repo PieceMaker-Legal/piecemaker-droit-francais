@@ -434,3 +434,17 @@ it('requires only the approved draft ID to start a review', () => {
     description: expect.stringMatching(/lawyer.*approval.*file.*row count.*AI.*read_review/i),
   });
 });
+
+it('documents the optional deadline file name and the default selection', () => {
+  const result = describeOperations('dossier', { operations: ['features.deadlines.verify_deadlines'] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    inputSchema: { properties: { deadlines: { description: expect.stringMatching(/Optional.*file name, not a path.*suivi.json for the main goal.*<goal>-suivi.json for another goal.*all deadline files/) } } },
+  });
+});
+
+it('explains the effects and next steps of verify_deadlines', () => {
+  const result = describeOperations('dossier', { operations: ['features.deadlines.verify_deadlines'] });
+  const role = result.ok && result.operations[0]?.disponible ? result.operations[0].description : '';
+  expect(role.length).toBeLessThanOrEqual(800);
+  expect(role).toMatch(/events and deadlines.*checks.*recomputes.*Suivi des dossiers.*writes no case file.*file name.*Fix.*read_board/);
+});

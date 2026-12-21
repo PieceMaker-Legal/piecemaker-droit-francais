@@ -36,8 +36,8 @@ const unknownKey = (key: string, admitted: string[]) => {
 export const SUIVI_FILE = path.join('.piecemaker', 'suivi.json');
 export const SUIVI_LEGACY_FILE = path.join('.piecemaker', 'suivi.yaml');
 export const SUIVI_NAME = 'suivi.json';
-export const suiviPath = (fichier: unknown) => {
-  if (typeof fichier !== 'string' || !/^(?:[^/\\\0]+-)?suivi\.json$/.test(fichier)) throw new TypeError('Suivi : nom de fichier attendu, suivi.json ou <nom>-suivi.json.');
+export const suiviPath = (fichier: unknown, language?: unknown) => {
+  if (typeof fichier !== 'string' || !/^(?:[^/\\\0]+-)?suivi\.json$/.test(fichier)) throw new TypeError(language === 'en' ? 'Set deadlines to a deadline file name, not a path: suivi.json or <goal>-suivi.json. Omit it to check all deadline files of the case.' : 'Suivi : nom de fichier attendu, suivi.json ou <nom>-suivi.json.');
   return path.join('.piecemaker', fichier);
 };
 
@@ -401,6 +401,67 @@ export async function verifySuivi(input: {
     };
   }).sort((left, right) => (left.date ?? '9999').localeCompare(right.date ?? '9999'));
   return { evenements: evenements.sort((left, right) => left.date.localeCompare(right.date)), echeances, issues };
+}
+
+function issueSummary(text: string) {
+  if (text.startsWith('JSON illisible')) return 'Fix the JSON syntax.';
+  if (text.startsWith('clé en double')) return 'Merge the duplicate keys.';
+  if (text.startsWith('clé inconnue')) return `Unknown field. Allowed fields: ${text.split('admises ici : ').at(-1)?.slice(0, -1)}.`;
+  if (text.startsWith('le suivi')) return 'Use a JSON object with matter, evenements and echeances.';
+  if (/^(evenements|echeances|matter :)/.test(text)) return 'Use a JSON object for this field.';
+  if (text.startsWith('événement :')) return 'Specify an event with date and preuve.';
+  if (text.startsWith('échéance :')) return 'Specify a deadline with intitule and a fixed or calculated date.';
+  if (text.startsWith('hypothese :')) return 'Set hypothese to true or false.';
+  if (text.startsWith('fait :')) return 'Specify fait with date and preuve.';
+  if (text.startsWith('date AAAA')) return 'Use a valid YYYY-MM-DD date.';
+  if (text.startsWith('date écrite')) return 'The date differs from the calculated date. Check the date and period.';
+  if (text.startsWith('date saisie')) return 'Add the date and its evidence to evenements or echeances.';
+  if (text.startsWith('date non prouvée')) return 'Add preuve with piece and citation, or set hypothese to true for an assumed date.';
+  if (text.startsWith('hypothese et')) return 'Use either hypothese or preuve.';
+  if (text.startsWith('événement qui')) return 'Link the event to a deadline or cite its basis in selon.';
+  if (text.startsWith('échéance dépassée')) return 'Overdue. If complete, add fait with date and preuve.';
+  if (text.startsWith('échéances qui')) return 'Remove the circular dependency.';
+  if (text.includes('n’est ni un événement')) return 'Reference an existing event or deadline.';
+  if (text.includes('est déjà un événement')) return 'Use a different name for the deadline.';
+  if (text.startsWith('échéance sans date')) return 'Set date or specify de or avant with delai.';
+  if (text.startsWith('de (') || text.startsWith('delai sans')) return 'Set exactly one of de and avant.';
+  if (/^(durée|délai manquant|prolongation :)/.test(text)) return 'Specify delai with one time unit and a nonnegative integer.';
+  if (/^(décompte non|decompte :)/.test(text)) return 'Add decompte with depart, report and selon.';
+  if (text.startsWith('depart')) return 'Set depart to inclus or exclu.';
+  if (text.startsWith('report')) return 'Set report to jour_ouvrable_suivant, jour_ouvrable_precedent or aucun.';
+  if (text.includes('sans fondement') || text.includes('{ source')) return 'Add selon with source and citation.';
+  if (text.startsWith('date sans justification')) return 'Add evidence in preuve or a source in selon.';
+  if (text.startsWith('la citation')) return 'Quote the passage that contains the date.';
+  if (text.startsWith('citation introuvable')) return 'Quote the exact text of the source.';
+  if (text.startsWith('pièce introuvable')) return 'Check the exhibit path.';
+  if (text.includes('{ piece') || text.startsWith('accomplissement')) return 'Add preuve with piece and citation.';
+  if (text.startsWith('source sans')) return 'Use the official source ID.';
+  if (text.startsWith('source non')) return 'Check the source manually.';
+  if (text.startsWith('source introuvable')) return 'Source not found. Check the ID.';
+  if (text.startsWith('version citée')) return 'Cite the version in force on the event date.';
+  if (/^(historique|décision)/.test(text)) return 'Check the appeal history and cite the applicable decision.';
+  if (text.startsWith('intitule')) return 'Enter a clear title in intitule.';
+  if (text.startsWith('matter.')) return 'Remove this field. The case database supplies it.';
+  if (text.startsWith('nom en')) return 'Use a French name with spaces between words.';
+  if (text.startsWith('okf remplace')) return 'Remove date, preuve and hypothese when you use okf.';
+  if (/^(concept|okf)/.test(text)) return 'Reference an OKF concept with a date and evidence.';
+  return 'Check the field type and format in the deadline file.';
+}
+
+export function describeDeadlineFile(name: string, snapshot: SuiviSnapshot) {
+  const lines = [name];
+  for (const event of snapshot.evenements) {
+    lines.push(`Event: ${day(event.date)} — ${event.intitule} (${event.nom})${event.suppose ? ' — estimated' : ''}`);
+  }
+  for (const item of snapshot.echeances) {
+    const state = item.fait ? ` — done on ${day(item.fait.date)}` : item.suppose ? ' — estimated' : '';
+    lines.push(`Deadline: ${item.date ? day(item.date) : 'unknown date'} — ${item.intitule} (${item.nom})${state}`);
+  }
+  for (const issue of snapshot.issues) {
+    const location = `${issue.path || name}${issue.line ? ` (line ${issue.line})` : ''}`;
+    lines.push(`${issue.kind === 'erreur' ? 'Error' : 'Missing information'} at ${location}: ${issueSummary(issue.text)}`);
+  }
+  return lines.join('\n');
 }
 
 export function describeSuivi(snapshot: Pick<SuiviSnapshot, 'issues' | 'code' | 'echeances'>, today = new Date().toISOString().slice(0, 10)) {

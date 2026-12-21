@@ -509,7 +509,7 @@
             "suivi_dossiers",
             "verifier"
           ],
-          "role": "Verify a deadline file and recompute the deadlines.",
+          "role": "A deadline file contains events and deadlines. This tool checks the file and recomputes the deadlines. It refreshes the Suivi des dossiers board. It writes no case file. Set deadlines to a file name, not a path. Use suivi.json for the main goal or <goal>-suivi.json for another goal. Omit deadlines to check all deadline files of the case. Fix the listed issues. If all files are valid, call read_board.",
           "parametres": {
             "deadlines": "--suivi"
           }

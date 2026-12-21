@@ -97,9 +97,9 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   bordereau <path…>
       Stamp case files in exhibit order. Use paths relative to the case root.
 
-  suivi_dossiers verifier [--suivi FICHIER]
-      vérifie .piecemaker/<nom>-suivi.json et recalcule les échéances ;
-      --suivi est requis quand le dossier en compte plusieurs
+  suivi_dossiers verifier [--suivi FILE]
+      Check events and recompute deadlines. Use suivi.json for the main goal
+      or <goal>-suivi.json for another goal. Omit --suivi to check all files.
   suivi_dossiers lire <chemin>
       lit un document du Matter board (ex. projects/cabinet/requests)
   suivi_dossiers ecrire <chemin> --json '{...}'
@@ -1035,13 +1035,8 @@ async function suiviDossiers(api, positional, flags, resolved) {
   if (!SUIVI_COMMANDS.includes(commande)) usage(`suivi_dossiers attend ${SUIVI_COMMANDS.join(', ')}.`);
   const cwd = path.resolve(resolved);
   if (commande === 'verifier') {
-    if (flags.suivi === true) usage('Indiquez une valeur pour --suivi.');
-    if (flags.suivi) return api.suiviFn({ commande, cwd, suivi: String(flags.suivi) });
-    const tous = suivisOf(cwd);
-    if (tous.length < 2) return api.suiviFn({ commande, cwd, ...(tous.length ? { suivi: tous[0] } : {}) });
-    const textes = [];
-    for (const suivi of tous) textes.push(`${suivi}\n${await api.suiviFn({ commande, cwd, suivi })}`);
-    return textes.join('\n\n');
+    if (flags.suivi === true) usage('Set --suivi to a deadline file name.');
+    return api.suiviFn({ commande, cwd, language: 'en', ...(flags.suivi !== undefined ? { suivi: String(flags.suivi) } : {}) });
   }
   if (!chemin) usage(`suivi_dossiers ${commande} attend un chemin.`);
   if (commande === 'lire') return api.suiviFn({ commande, chemin, cwd });

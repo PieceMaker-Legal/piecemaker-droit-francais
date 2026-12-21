@@ -962,3 +962,11 @@ test('rerun_review reports progress, completion and active runs', async () => {
   Object.assign(result, { running: false, statut: 'done' });
   assert.match(await run(args, { deps }), /Nothing to rerun: every row is complete\./);
 });
+
+test('verify_deadlines requests English for one file or all files', async () => {
+  const deps = { suiviFn: async (body) => body };
+  const expected = { commande: 'verifier', cwd: process.cwd(), language: 'en' };
+  const args = ['suivi_dossiers', 'verifier'];
+  assert.deepEqual(await run(args, { deps }), expected);
+  assert.deepEqual(await run([...args, '--suivi', 'appel-suivi.json'], { deps }), { ...expected, suivi: 'appel-suivi.json' });
+});
