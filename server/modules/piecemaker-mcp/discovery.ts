@@ -93,7 +93,6 @@ function compositeShape(operation: Operation): Record<string, z.ZodType> {
 }
 
 export function operationDescription(operation: Operation): string {
-  if (operation.id === 'features.Feature.read') return 'Read a feature or a skill reference. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".';
   if (operation.origin.server === 'legifrance') return (operation.contract as LegalToolContract).description;
   if (operation.origin.server === 'fil' || operation.origin.server === 'orchestrateur') {
     return (operation.contract as RelayToolContract)[0];

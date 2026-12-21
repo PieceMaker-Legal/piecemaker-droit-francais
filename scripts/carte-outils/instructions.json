@@ -2814,14 +2814,24 @@
       "ancre": "PieceMaker features: the tabs of the case. For new work"
     },
     {
+      "id": "mcp-features--description-quickstart",
+      "titre": "Description de quickstart",
+      "quand": "Quand le modèle consulte l’action quickstart de Feature.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "\"",
+      "ancre": "Start new work in the case. Set intent"
+    },
+    {
       "id": "mcp-features--parametre-intent-de-feature",
       "titre": "Paramètre intent de Feature",
       "quand": "Quand le modèle remplit le paramètre intent de l'action quickstart (schéma de l'outil Feature).",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
-      "guillemet": "'",
-      "ancre": "quickstart: what the lawyer asks for (review = tabular review"
+      "guillemet": "`",
+      "ancre": "case = case state, conversion, filing, document index (build_index, read_index) and database"
     },
     {
       "id": "mcp-features--parametre-name-de-feature",
@@ -2831,7 +2841,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Feature name, from list."
+      "ancre": "Feature name from the list."
     },
     {
       "id": "mcp-features--parametre-path-de-feature",
@@ -2841,7 +2851,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "read: one reference of the feature, as listed by read."
+      "ancre": "A reference path from the feature guide."
     },
     {
       "id": "mcp-features--parametre-command-de-feature",
@@ -2871,7 +2881,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "open: a file of the case, relative to the case folder."
+      "ancre": "A file path relative to the case folder."
     },
     {
       "id": "mcp-features--titre-de-section-commandes-d-une-feature",
@@ -2881,7 +2891,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "'",
-      "ancre": "\\n## Commands (Feature run name="
+      "ancre": "\\n## Tools\\n"
     },
     {
       "id": "mcp-features--titre-de-section-fichiers-du-dossier",
@@ -2891,7 +2901,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "'",
-      "ancre": "\\n## Files of the case (Feature open projects file=<path>)"
+      "ancre": "\\n## Files of the case (features.Feature.open"
     },
     {
       "id": "mcp-features--titre-de-section-etat-du-dossier-quickstart",
@@ -2911,7 +2921,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "`",
-      "ancre": "more line(s): Feature run case check_case."
+      "ancre": "more line(s). Call features.case.check_case {}."
     },
     {
       "id": "mcp-features--description-de-l-outil-featuredata",

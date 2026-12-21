@@ -32,7 +32,7 @@ export function readFeature(name) {
     description: feature.description,
     tab: feature.volet,
     start: feature.demarrage ?? [],
-    commands: (feature.commandes ?? []).map((command) => ({ name: command.nom, role: command.role, parameters: Object.keys(command.parametres ?? feature.parametres ?? {}), pm: command.pm.join(' ') })),
+    commands: (feature.commandes ?? []).map((command) => ({ name: command.nom, role: command.role, parameters: Object.keys(command.parametres ?? feature.parametres ?? {}) })),
     skills: feature.skills.map((skill) => ({
       name: skillName(skill),
       references: (skill.references ?? []).map((reference) => `${skillName(skill)}/references/${reference}`),

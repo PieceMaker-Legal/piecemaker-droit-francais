@@ -29,6 +29,7 @@ const text = (value, isError = false) => ({ content: [{ type: 'text', text: type
 const failure = (error) => text(`${error.code ? `${error.code}: ` : ''}${error.message}`, true);
 const commands = CATALOGUE.flatMap(({ nom, commandes = [] }) => commandes.map((command) => ({
   name: 'features.' + nom + '.' + command.nom,
+  readOnly: command.readOnly,
   path: command.pm.join(' '),
   parameters: Object.entries(commandOf(nom, command.nom).parametres),
 }))).sort((a, b) => b.path.length - a.path.length);
@@ -74,16 +75,25 @@ export function caseFiles(root) {
     .map(({ file, stat }) => `- ${file} (${Math.ceil(stat.size / 1024)} KiB, ${stat.mtime.toISOString().slice(0, 10)})`);
 }
 
+function markReadOnly(call) {
+  const name = call.split(' ', 1)[0];
+  return commands.some((command) => command.name === name && command.readOnly === true) ? `${call} (read-only)` : call;
+}
+
 function featureText(name, root, includeFiles = true) {
   const feature = readFeature(name);
   const files = name === 'projects' && includeFiles ? caseFiles(root) : [];
   return [
-    `# Feature ${feature.name} — ${feature.title}`,
+    `# Feature ${feature.name} (tab: ${feature.title})`,
     feature.description,
-    ...(feature.commands.length ? ['\n## Commands (Feature run name=' + feature.name + ' command=<name> args={...})\n', ...feature.commands.map((command) => `- ${command.name}(${command.parameters.join(', ')}): ${command.role} [pm ${command.pm}]`)] : []),
+    ...(feature.commands.length ? ['\n## Tools\n', ...feature.commands.map((command) => {
+      const parameters = command.parameters.length ? `(${command.parameters.join(', ')})` : '{}';
+      const call = `features.${feature.name}.${command.name} ${parameters}`;
+      return `- ${markReadOnly(call)}: ${command.role}`;
+    })] : []),
     '\n## Read first\n',
-    ...feature.skills.flatMap((skill) => (skill.references.length ? skill.references : [`${skill.name}/SKILL.md`]).map((reference) => `- Feature read ${feature.name} path=${reference}`)),
-    ...(name === 'projects' && includeFiles ? ['\n## Files of the case (Feature open projects file=<path>)\n', ...(files.length ? files.slice(0, FILE_LINES) : ['(none)']), ...(files.length > FILE_LINES ? [`… ${files.length - FILE_LINES} more file(s).`] : [])] : []),
+    ...feature.skills.flatMap((skill) => (skill.references.length ? skill.references : [`${skill.name}/SKILL.md`]).map((reference) => `- features.Feature.read ${JSON.stringify({ name, path: reference })}`)),
+    ...(name === 'projects' && includeFiles ? ['\n## Files of the case (features.Feature.open {"name":"projects","file":"<path>"})\n', ...(files.length ? files.slice(0, FILE_LINES) : ['(none)']), ...(files.length > FILE_LINES ? [`… ${files.length - FILE_LINES} more file(s).`] : [])] : []),
   ].join('\n');
 }
 
@@ -98,13 +108,20 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       if (action === 'list') return text(listFeatures());
       if (action === 'quickstart') {
         const feature = INTENTS[required(intent, 'intent', action)];
+        if (intent === 'other') {
+          const intents = new Map(Object.entries(INTENTS).map(([key, value]) => [value, key]));
+          return text([
+            ...listFeatures().map(({ name, description }) => `${name} (intent: ${intents.get(name)}) — ${description}`),
+            'Call quickstart with the matching intent.',
+          ].join('\n'));
+        }
         const check = await pm(caseArgs(['check']), root);
         const lines = toolNames(String(check.stdout || check.stderr).trim()).split('\n');
         return text([
           featureText(feature, root, false),
           toolNames('\n## Case state (pm check)\n'),
-          ...lines.slice(0, CHECK_LINES), ...(lines.length > CHECK_LINES ? [`… ${lines.length - CHECK_LINES} more line(s): Feature run case check_case.`] : []),
-          ...(readFeature(feature).start.length ? [`\n## First calls\n`, ...readFeature(feature).start.map((call, index) => `${index + 1}. ${call}`)] : []),
+          ...lines.slice(0, CHECK_LINES), ...(lines.length > CHECK_LINES ? [`… ${lines.length - CHECK_LINES} more line(s). Call features.case.check_case {}.`] : []),
+          ...(readFeature(feature).start.length ? [`\n## First calls\n`, ...readFeature(feature).start.map((call, index) => `${index + 1}. ${markReadOnly(call)}`)] : []),
         ].join('\n'));
       }
       required(name, 'name', action);

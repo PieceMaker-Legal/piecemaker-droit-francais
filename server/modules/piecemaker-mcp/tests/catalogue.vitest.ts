@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { artifactToolContracts } from '../../../piecemaker/vendor/mcp/artifacts/contracts.mjs';
 import { featureToolContracts } from '../../../piecemaker/vendor/mcp/features/contracts.mjs';
+import herisson from '../../../piecemaker/vendor/piecemaker-plugin/herisson.json' with { type: 'json' };
 import {
   catalogue,
   describeOperations,
@@ -168,6 +169,68 @@ describe('registre MCP canonique', () => {
           });
         }
       }
+    }
+  });
+
+  it.each([
+    ['quickstart', ['intent'], ['intent']],
+    ['read', ['name', 'path'], ['name']],
+    ['open', ['name', 'file'], ['name']],
+    ['list', [], []],
+  ] as const)('exposes only the fields of Feature.%s', (action, fields, required) => {
+    const result = describeOperations('dossier', { operations: [`features.Feature.${action}`] });
+    if (!result.ok || !result.operations[0].disponible) throw new Error(action);
+    const { inputSchema } = result.operations[0];
+    expect(Object.keys(inputSchema.properties ?? {})).toEqual(fields);
+    expect(inputSchema.required ?? []).toEqual(required);
+  });
+
+  it.each(herisson.catalogue.flatMap(feature => feature.demarrage ?? []).filter(step => step.startsWith('features.')))(
+    'includes all required fields in the first call %s', step => {
+      const [id, ...json] = step.split(' ');
+      const args = JSON.parse(json.join(' '));
+      const result = describeOperations('dossier', { operations: [id] });
+      if (!result.ok || !result.operations[0].disponible) throw new Error(id);
+      for (const key of result.operations[0].inputSchema.required ?? []) {
+        expect(args).toHaveProperty(key);
+      }
+    },
+  );
+
+  it('describes quickstart and each intent separately', () => {
+    const result = describeOperations('dossier', { operations: ['features.Feature.quickstart'] });
+    expect(result.ok && result.operations[0]).toMatchObject({
+      description: expect.stringMatching(/^Start new work.*Set intent to the value that matches the lawyer's request\. .*first calls\.$/),
+      inputSchema: { properties: { intent: { description: [
+        'case = case state, conversion, filing, document index (build_index, read_index) and database',
+        'index = OKF bundle: concepts and ontology, not the document index', 'review = tabular review',
+        'stamp = exhibit list and stamps', 'deadlines = deadlines and board',
+        'catala = Catala programs', 'draft = write a Word document', 'other = list all features',
+      ].join('\n') } } },
+    });
+  });
+
+  it('lists the same choices for a missing or invalid intent', async () => {
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+    try {
+      const id = 'features.Feature.quickstart';
+      for (const args of [{}, { intent: 'x' }]) {
+        expect(await session.call('read', id, args)).toMatchObject({
+          refused: true, message: 'Invalid arguments. intent: Set intent to one of: case, index, review, stamp, deadlines, catala, draft, other.',
+        });
+      }
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('rejects unrelated quickstart parameters before dispatch', async () => {
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+    try {
+      expect(await session.call('read', 'features.Feature.quickstart', { intent: 'case', name: 'zzz' }))
+        .toMatchObject({ refused: true, message: 'Invalid arguments. Unknown parameter: name. Parameters: intent.' });
+    } finally {
+      await session.close();
     }
   });
 
@@ -354,7 +417,7 @@ it('marks review listing as read-only and describes the output and next step', (
   const result = describeOperations('dossier', { operations: [listReviews] });
   expect(result.ok && result.operations[0]).toMatchObject({
     annotations: { readOnlyHint: true },
-    description: expect.stringMatching(/one line per review.*file.*name.*kind.*status.*rows.*date.*case index.*read_review/i),
+    description: expect.stringMatching(/one line per review.*file.*name.*kind.*status.*rows.*date.*case index.*features\.case\.read_index.*read_review/i),
   });
 });
 
@@ -625,7 +688,7 @@ it('accepts only an optional nonblank program for Catala formatting', async () =
 it('explains when the Catala formatter rewrites files', () => {
   const result = describeOperations('dossier', { operations: [formatId] });
   expect(result.ok && result.operations[0]).toMatchObject({
-    description: expect.stringMatching(/Catala formatter.*rewrite the program files in place.*after an edit.*before verify_program/),
+    description: expect.stringMatching(/Catala formatter.*rewrite the program files in place.*verify_program also formats.*format without a full check/),
   });
 });
 

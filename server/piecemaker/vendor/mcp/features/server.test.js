@@ -35,7 +35,7 @@ test('Feature list, read and open', async () => {
   const list = JSON.parse((await call('Feature', { action: 'list' })).text);
   assert.ok(list.some((feature) => feature.name === 'exhibits'));
   const read = await call('Feature', { action: 'read', name: 'exhibits' });
-  assert.match(read.text, /## Read first\n\n- Feature read exhibits path=piecemaker\/references\/bordereau\.md/);
+  assert.ok(read.text.includes('## Read first\n\n- features.Feature.read {"name":"exhibits","path":"piecemaker/references/bordereau.md"}'));
   assert.doesNotMatch(read.text, /## Skill/);
   const reference = await call('Feature', { action: 'read', name: 'exhibits', path: 'piecemaker/references/bordereau.md' });
   assert.equal(reference.error, false);
@@ -83,16 +83,73 @@ test('Feature run and quickstart', async () => {
   const { INTENTS } = await import('./server.mjs');
   const { readFeature } = await import('./catalogue.mjs');
   for (const [intent, feature] of Object.entries(INTENTS)) {
+    if (intent === 'other') continue;
     const quick = await call('Feature', { action: 'quickstart', intent });
     assert.equal(quick.error, false);
     const read = readFeature(feature);
     assert.match(quick.text, new RegExp(`# Feature ${feature} `));
-    for (const skill of read.skills) assert.ok(quick.text.includes(`path=${skill.references[0] ?? `${skill.name}/SKILL.md`}`));
-    for (const command of read.commands) assert.ok(quick.text.includes(`- ${command.name}(`));
+    for (const skill of read.skills) assert.ok(quick.text.includes(`features.Feature.read ${JSON.stringify({ name: feature, path: skill.references[0] ?? `${skill.name}/SKILL.md` })}`));
+    if (read.commands.length) assert.ok(quick.text.includes('## Tools\n'));
+    for (const command of read.commands) {
+      const parameters = command.parameters.length ? `(${command.parameters.join(', ')})` : '{}';
+      assert.ok(quick.text.includes(`- features.${feature}.${command.name} ${parameters}`));
+    }
+    assert.doesNotMatch(quick.text, /Feature run|Feature read|FeatureData list|\[pm /);
     assert.match(quick.text, /## Case state \(features\.case\.check_case\)/);
     assert.ok(read.start.every((call, index) => quick.text.includes(`${index + 1}. ${call}`)));
   }
   assert.deepEqual(calls.at(-1), ['check', '--dossier', root]);
+});
+
+test('Tools marks only commands explicitly declared read-only', async () => {
+  const { call } = await connect();
+  const { catalogue } = require('../../piecemaker-plugin/herisson.json');
+  for (const { nom, commandes = [] } of catalogue) {
+    const result = await call('Feature', { action: 'read', name: nom });
+    for (const command of commandes) {
+      const tool = `- features.${nom}.${command.nom} `;
+      const line = result.text.split('\n').find((entry) => entry.startsWith(tool));
+      assert.ok(line, tool);
+      assert.equal(line.includes(' (read-only):'), command.readOnly === true, tool);
+      assert.ok(!line.includes(' (writes files)'), tool);
+    }
+  }
+});
+
+test('other lists each feature and its intent without checking the case', async () => {
+  const { call, calls } = await connect();
+  const lines = (await call('Feature', { action: 'quickstart', intent: 'other' })).text.split('\n');
+  assert.equal(lines.pop(), 'Call quickstart with the matching intent.');
+  const intents = { case: 'case', index: 'index', tabular_review: 'review', exhibits: 'stamp', deadlines: 'deadlines', catala: 'catala', projects: 'draft' };
+  const features = JSON.parse((await call('Feature', { action: 'list' })).text);
+  assert.deepEqual(lines, features.map(({ name, description }) => `${name} (intent: ${intents[name]}) — ${description}`));
+  assert.deepEqual(calls, []);
+});
+
+test('quickstart marks the French tab title', async () => {
+  const { call } = await connect();
+  const review = await call('Feature', { action: 'quickstart', intent: 'review' });
+  assert.equal(review.text.split('\n')[0], '# Feature tabular_review (tab: Analyse tabulaire)');
+});
+
+for (const [intent, expected] of [
+  ['case', '1. features.case.check_case {}'],
+  ['index', '1. features.index.verify_index {}\n2. features.index.read_ontology {} (read-only)'],
+  ['stamp', '1. Get the lawyer\'s approval of the exhibit order. The tool writes stamped files.\n2. features.exhibits.stamp_exhibits {"exhibits":["<path>"]}'],
+  ['catala', '1. features.catala.show_environment {} (read-only)\n2. features.catala.list_programs {} (read-only)'],
+  ['deadlines', '1. features.deadlines.verify_deadlines {}\n2. features.deadlines.read_board {"path":"projects/cabinet/matters"} (read-only)'],
+]) {
+  test(`quickstart gives the first calls for ${intent} in order`, async () => {
+    const { call } = await connect();
+    const result = await call('Feature', { action: 'quickstart', intent });
+    assert.equal(result.text.split('## First calls\n\n')[1], expected);
+  });
+}
+
+test('quickstart names the tool for the remaining case state lines', async () => {
+  const { call } = await connect({ pm: async () => ({ stdout: 'example\n'.repeat(41) }) });
+  const result = await call('Feature', { action: 'quickstart', intent: 'case' });
+  assert.ok(result.text.includes('1 more line(s). Call features.case.check_case {}'));
 });
 
 test('Feature read projects lists the case files, Word documents first', async () => {

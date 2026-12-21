@@ -1,23 +1,47 @@
 import { z } from 'zod';
 
-export const INTENTS = { case: 'case', index: 'index', review: 'tabular_review', stamp: 'exhibits', deadlines: 'deadlines', catala: 'catala', draft: 'projects', other: 'case' };
+export const INTENTS = { case: 'case', index: 'index', review: 'tabular_review', stamp: 'exhibits', deadlines: 'deadlines', catala: 'catala', draft: 'projects', other: null };
 
 const SEGMENT_PATTERN = '[A-Za-z0-9_\\-.~:@+]{1,200}';
 const collectionSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}(/${SEGMENT_PATTERN}){0,14}$`));
 const docIdSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}$`));
 const versionSchema = z.number().int().min(1);
 
+const intentValues = Object.keys(INTENTS);
+const intent = z.enum(intentValues, {
+  error: `Set intent to one of: ${intentValues.join(', ')}`,
+}).describe(`case = case state, conversion, filing, document index (build_index, read_index) and database
+index = OKF bundle: concepts and ontology, not the document index
+review = tabular review
+stamp = exhibit list and stamps
+deadlines = deadlines and board
+catala = Catala programs
+draft = write a Word document
+other = list all features`);
+const name = z.string().describe('Feature name from the list.');
+const path = z.string().optional().describe('A reference path from the feature guide.');
+const file = z.string().optional().describe('A file path relative to the case folder.');
+
 export const featureToolContracts = {
   Feature: {
+    actions: {
+      quickstart: {
+        description: "Start new work in the case. Set intent to the value that matches the lawyer's request. Returns the feature, its tools, the pages to read first, the case state and the first calls.",
+        inputSchema: { intent },
+      },
+      list: { description: 'List all features of the case.', inputSchema: {} },
+      read: { description: 'Read a feature or a skill reference. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".', inputSchema: { name, path } },
+      open: { description: 'Show the lawyer a tab or a file in the case.', inputSchema: { name, file } },
+    },
     description: 'PieceMaker features: the tabs of the case. For new work, call quickstart first: it returns the feature, its commands, the pages to read first, the case state and the first calls. Otherwise list, then read a feature before you work with it. run executes a command of the feature (instead of the pm shell command). open shows the lawyer a tab or a file of the case without changing it: use it right after a run, FeatureData write or file edit that changed what the lawyer should now see, or when the lawyer asks to see it. stamp_exhibits opens its tab itself.',
     inputSchema: {
       action: z.enum(['quickstart', 'list', 'read', 'run', 'open']),
-      intent: z.enum(Object.keys(INTENTS)).optional().describe('quickstart: what the lawyer asks for (review = tabular review, stamp = exhibits, draft = write a document).'),
-      name: z.string().optional().describe('Feature name, from list.'),
-      path: z.string().optional().describe('read: one reference of the feature, as listed by read.'),
+      intent: intent.optional().describe(intent.description),
+      name: name.optional().describe(name.description),
+      path,
       command: z.string().optional().describe('run: command name, as listed by read.'),
       args: z.record(z.string(), z.any()).optional().describe('run: parameters of the command, by name.'),
-      file: z.string().optional().describe('open: a file of the case, relative to the case folder.'),
+      file,
     },
   },
   FeatureData: {

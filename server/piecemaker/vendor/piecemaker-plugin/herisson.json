@@ -118,6 +118,7 @@
   "catalogue": [
     {
       "nom": "case",
+      "demarrage": ["features.case.check_case {}"],
       "titre": "Dossier",
       "volet": "dossier",
       "description": "Case state, document conversion, folder tree, filing and the case database: start here with check_case.",
@@ -282,8 +283,8 @@
         }
       ],
       "demarrage": [
-        "Feature run index verify_index",
-        "Feature run index read_ontology"
+        "features.index.verify_index {}",
+        "features.index.read_ontology {}"
       ],
       "commandes": [
         {
@@ -334,8 +335,8 @@
         }
       ],
       "demarrage": [
-        "Feature run tabular_review list_reviews",
-        "Feature run tabular_review list_templates"
+        "features.tabular_review.list_reviews {}",
+        "features.tabular_review.list_templates {}"
       ],
       "parametres": {
         "file": "--fichier",
@@ -358,7 +359,7 @@
             "lister"
           ],
           "readOnly": true,
-          "role": "List one line per review with file, name, kind, status, rows done/total, date and a case index mark. For the case index, use read_index. For other reviews, use read_review with file. If no reviews exist, use prepare_review.",
+          "role": "List one line per review with file, name, kind, status, rows done/total, date and a case index mark. For the case index, use features.case.read_index. For other reviews, use read_review with file. If no reviews exist, use prepare_review.",
           "parametres": {}
         },
         {
@@ -471,7 +472,8 @@
         }
       ],
       "demarrage": [
-        "Feature run exhibits stamp_exhibits exhibits=[...]"
+        "Get the lawyer's approval of the exhibit order. The tool writes stamped files.",
+        "features.exhibits.stamp_exhibits {\"exhibits\":[\"<path>\"]}"
       ],
       "commandes": [
         {
@@ -501,8 +503,8 @@
         }
       ],
       "demarrage": [
-        "Feature run deadlines verify_deadlines",
-        "FeatureData list feature=case collection=deadlines"
+        "features.deadlines.verify_deadlines {}",
+        "features.deadlines.read_board {\"path\":\"projects/cabinet/matters\"}"
       ],
       "commandes": [
         {
@@ -565,8 +567,8 @@
         }
       ],
       "demarrage": [
-        "Feature run catala list_programs",
-        "Feature run catala verify_program"
+        "features.catala.show_environment {}",
+        "features.catala.list_programs {}"
       ],
       "parametres": {
         "program": "--programme",
@@ -621,7 +623,7 @@
           "parametres": {
             "program": "--programme"
           },
-          "role": "Run the Catala formatter to rewrite the program files in place. Use this tool after an edit and before verify_program."
+          "role": "Run the Catala formatter to rewrite the program files in place. verify_program also formats; use this tool to format without a full check."
         },
         {
           "nom": "prove",
@@ -731,7 +733,7 @@
       "volet": null,
       "description": "For Word, read docx-cli first. Use features.case.link_note_source, features.case.link_note_sources and features.case.check_docx_sources for citations.",
       "keywords": "word docx docx-cli document fichier rédaction rédiger un acte créer lire modifier éditer ajouter un commentaire commentaires propositions choix révision révisions suivi des modifications répondre affiner annuler modèle style draft edit comment proposal review tracked changes",
-      "demarrage": ["Feature read projects path=docx-cli/SKILL.md"],
+      "demarrage": ["features.Feature.read {\"name\":\"projects\",\"path\":\"docx-cli/SKILL.md\"}"],
       "skills": [
         {
           "chemin": "vendor/skills/docx-cli"

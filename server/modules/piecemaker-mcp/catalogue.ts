@@ -81,7 +81,15 @@ function makeOperation(
 
 type ActionEnumSchema = { options: readonly string[] };
 type WrappedActionEnumSchema = { unwrap: () => ActionEnumSchema };
-type CompositeToolContract = { inputSchema: { action: ActionEnumSchema | WrappedActionEnumSchema } };
+type CompositeToolContract = {
+  inputSchema: { action: ActionEnumSchema | WrappedActionEnumSchema };
+  actions?: Record<string, { description: string; inputSchema: Record<string, z.ZodType> }>;
+};
+
+function actionContract(contract: CompositeToolContract, action: string) {
+  const split = contract.actions?.[action];
+  return split ? { description: split.description, inputSchema: { action: contract.inputSchema.action, ...split.inputSchema } } : contract;
+}
 
 function actionEnumValues(schema: ActionEnumSchema | WrappedActionEnumSchema): readonly string[] {
   return 'unwrap' in schema ? schema.unwrap().options : schema.options;
@@ -102,7 +110,7 @@ function compositeToolOperations(
         tool,
         action,
         { action },
-        contract,
+        actionContract(contract, action),
         readToolActions[tool].has(action) ? 'read' : 'action',
         ['dossier'],
       )),
