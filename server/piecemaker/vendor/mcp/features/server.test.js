@@ -271,7 +271,7 @@ test('FeatureData reports a missing document when a write supplies if_version', 
     assert.deepEqual(result, { error: true, text: missing + hint });
   }
   const batch = await call('FeatureData', { action: 'batch', feature: 'case', writes: [{ op: 'set', ...target, data: {} }] });
-  assert.equal(batch.text, missing + 'Omit if_version to create it.');
+  assert.equal(batch.text, 'writes[0]: ' + missing + 'Omit if_version to create it.');
 });
 
 test('FeatureData distinguishes missing and stale if_version', async () => {
@@ -284,7 +284,7 @@ test('FeatureData distinguishes missing and stale if_version', async () => {
     assert.deepEqual(result, { error: true, text: expected });
   }
   const batch = await call('FeatureData', { action: 'batch', feature: 'case', writes: [{ op: 'delete', collection: 'notes', doc_id: 'alpha' }] });
-  assert.equal(batch.text, expected);
+  assert.equal(batch.text, expected.replace('if_version:', 'writes[0].if_version:'));
   await call('FeatureData', { ...target, if_version: 1 });
   assert.equal((await call('FeatureData', { ...target, if_version: 1 })).text, 'Version conflict. Document "alpha" in collection "notes" is at version 2, not 1. Read it again with features.FeatureData.get and redo the write.');
 });

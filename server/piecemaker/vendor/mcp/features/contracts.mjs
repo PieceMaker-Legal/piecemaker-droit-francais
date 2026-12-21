@@ -87,12 +87,12 @@ const dataFields = z.object({
     order_by: z.strictObject({ field: z.string().min(1), direction: z.enum(['asc', 'desc']).optional() }).optional().describe('Sort by one field. direction: asc (default) or desc. Returns only the first limit documents (default 100, max 1000), with next_cursor null. Do not pass cursor. Documents without the field come first in asc, last in desc. Strings compare by UTF-16 code unit.'),
   }),
   writes: z.array(z.strictObject({
-    op: z.enum(['set', 'update', 'delete']),
+    op: z.enum(['set', 'update', 'delete']).describe('set, update or delete.'),
     collection: collectionSchema,
     doc_id: writeDocId,
-    data: z.record(z.string(), z.any()).optional(),
-    if_version: versionSchema.optional(),
-  })).min(1).max(50).describe('Include each document only once.'),
+    data: z.record(z.string(), z.any()).optional().describe('Fields to write. Required for set and update. Not allowed for delete.'),
+    if_version: versionSchema.optional().describe('Version from features.FeatureData.get or features.FeatureData.list. Required for update, delete and set on an existing document.'),
+  })).min(1).max(50, 'must have at most 50 items. Split the writes into several calls').describe('Include each document only once.'),
 });
 const { collection, doc_id, data, if_version, field, old_str, new_str, replace_all, query, writes } = dataFields.shape;
 const requiredVersion = if_version.describe('Version from features.FeatureData.get or features.FeatureData.list.');
@@ -189,7 +189,7 @@ export const featureToolContracts = {
         },
       },
       batch: {
-        description: 'Apply up to 50 set, update or delete operations. If one fails, none take effect.',
+        description: 'Apply up to 50 set, update or delete writes to one feature in one call. If one write fails, none take effect. Each document may appear once. set needs data and creates or replaces; update needs data and if_version and merges ({"__delete__": true} removes a field); delete needs if_version and takes no data. Pass if_version for every existing document, from features.FeatureData.get or features.FeatureData.list. Each document stays under 256 KiB. Return one result per write, in the same order: path and version, or path and deleted: true.',
         inputSchema: { feature, writes },
       },
     },

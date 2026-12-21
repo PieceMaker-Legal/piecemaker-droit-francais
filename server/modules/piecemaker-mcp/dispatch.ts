@@ -80,15 +80,16 @@ const argumentError = (operation: Operation): z.core.$ZodErrorMap => issue => {
     }
     return issue.code === 'too_small' ? `must be at least ${issue.minimum}` : `must be at most ${issue.maximum}`;
   }
+  if (issue.code === 'too_small' && issue.minimum === 1 && (issue.origin === 'string' || (issue.origin === 'array' && !issue.exact))) return 'must not be empty';
   if ((issue.code === 'too_small' || issue.code === 'too_big') && issue.origin === 'array') {
     const count = issue.code === 'too_small' ? issue.minimum : issue.maximum;
     const constraint = issue.exact ? 'exactly' : issue.code === 'too_small' ? 'at least' : 'at most';
-    return `must have ${constraint} ${count} items`;
+    return `must have ${constraint} ${count} ${count === 1 ? 'item' : 'items'}`;
   }
   if (issue.code === 'too_small' && issue.origin === 'string') {
-    return issue.minimum === 1 ? 'must not be empty' : `must contain at least ${issue.minimum} characters`;
+    return `must contain at least ${issue.minimum} characters`;
   }
-  if (issue.code === 'invalid_value' && issue.inst instanceof z.ZodEnum) return `must be one of: ${issue.values.join(', ')}`;
+  if (issue.code === 'invalid_value' && issue.inst instanceof z.ZodEnum) return issue.input === undefined ? 'required string' : `must be one of: ${issue.values.join(', ')}`;
   if (issue.code !== 'invalid_type') return;
   if (issue.expected === 'record') return issue.input === undefined ? 'required object' : 'must be an object';
   if (issue.input === undefined) return `required ${issue.expected}`;

@@ -2834,9 +2834,99 @@
       "ancre": "List all features of the case. Takes no parameters."
     },
     {
+      "id": "mcp-features--batch-op",
+      "titre": "FeatureData · Opération",
+      "quand": "Opération dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "set, update or delete."
+    },
+    {
+      "id": "mcp-features--batch-data",
+      "titre": "FeatureData · Données",
+      "quand": "Données dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Fields to write. Required for set and update."
+    },
+    {
+      "id": "mcp-features--batch-version",
+      "titre": "FeatureData · Version",
+      "quand": "Version dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Required for update, delete and set on an existing document."
+    },
+    {
+      "id": "mcp-features--batch-duplicate",
+      "titre": "FeatureData · Document répété",
+      "quand": "Document répété dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "is already in writes["
+    },
+    {
+      "id": "mcp-features--batch-delete",
+      "titre": "FeatureData · Données interdites pour delete",
+      "quand": "Données interdites pour delete dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "data: not allowed with delete."
+    },
+    {
+      "id": "mcp-features--batch-missing",
+      "titre": "FeatureData · Données obligatoires",
+      "quand": "Données obligatoires dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "data: required object."
+    },
+    {
+      "id": "mcp-features--batch-enum",
+      "titre": "FeatureData · Valeur énumérée absente",
+      "quand": "Valeur énumérée absente dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "'",
+      "ancre": "required string"
+    },
+    {
+      "id": "mcp-features--batch-size",
+      "titre": "FeatureData · Taille du tableau",
+      "quand": "Taille du tableau dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "must have ${constraint}"
+    },
+    {
+      "id": "mcp-features--batch-index",
+      "titre": "FeatureData · Indice de l’écriture",
+      "quand": "Indice de l’écriture dans un lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "writes[${index}]"
+    },
+    {
       "id": "mcp-features--chaine-vide",
       "titre": "Chaîne vide",
-      "quand": "Quand un outil exige au moins un caractère.",
+      "quand": "Quand un outil exige une chaîne ou un tableau non vide.",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
@@ -3151,6 +3241,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
+      "rang": 1,
       "ancre": "Version from features.FeatureData.get or features.FeatureData.list."
     },
     {
@@ -3311,7 +3402,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Apply up to 50 set, update or delete operations. If one"
+      "ancre": "Apply up to 50 set, update or delete writes to one feature"
     },
     {
       "id": "mcp-features--featuredata-absent",
@@ -3332,6 +3423,26 @@
       "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
       "guillemet": "'",
       "ancre": "Omit if_version to create it."
+    },
+    {
+      "id": "mcp-features--batch-creer",
+      "titre": "FeatureData · Création dans un lot",
+      "quand": "Quand update vise un document inexistant dans une écriture du lot.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "To create it, use op set without if_version."
+    },
+    {
+      "id": "mcp-features--batch-relire",
+      "titre": "FeatureData · Nouvel envoi du lot",
+      "quand": "Quand une version du lot est périmée.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "Read it again with features.FeatureData.get and send the whole batch again."
     },
     {
       "id": "mcp-features--featuredata-creer-set",
@@ -3371,7 +3482,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "`",
-      "ancre": "Version conflict. ${error.message}"
+      "ancre": "Version conflict. ${write}${error.message}"
     },
     {
       "id": "mcp-features--featuredata-lecture-seule",
@@ -3381,7 +3492,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "`",
-      "ancre": "Read-only collection. ${error.message}"
+      "ancre": "Read-only collection. ${write}${error.message}"
     },
     {
       "id": "mcp-features--featuredata-arguments-ecriture",
@@ -3391,7 +3502,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "`",
-      "ancre": "Invalid arguments. ${message}"
+      "ancre": "Invalid arguments. ${prefix}${message}"
     },
     {
       "id": "mcp-features--featuredata-champ-requis",
@@ -3763,6 +3874,16 @@
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
       "ancre": "Sort by one field. direction: asc (default) or desc. Returns only the first limit documents"
+    },
+    {
+      "id": "mcp-features--batch-limite-ecritures",
+      "titre": "FeatureData · Limite de 50 écritures",
+      "quand": "Quand le lot contient plus de 50 écritures.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Split the writes into several calls"
     },
     {
       "id": "mcp-features--parametre-writes-de-featuredata",

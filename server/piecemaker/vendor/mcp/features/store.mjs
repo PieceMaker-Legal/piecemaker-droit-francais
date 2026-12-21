@@ -189,36 +189,39 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     if (isView(feature, segments)) fail('permission_denied', `case/${segments[0]}: ${VIEW_WRITE_HINT[segments[0]]}`);
   }
 
-  function checkVersion(docPath, current, ifVersion, op) {
+  function checkVersion(docPath, current, ifVersion, op, featureBatch) {
     const index = docPath.lastIndexOf('/');
     const document = featureVersionMessages ? `Document "${docPath.slice(index + 1)}" in collection "${docPath.slice(0, index)}"` : `"${docPath}"`;
     if (ifVersion === undefined || ifVersion === null) {
       if (current && featureVersionMessages) fail('invalid_argument', `if_version required for an existing document. ${document} is at version ${current.version}. Read it with features.FeatureData.get, then pass its version as if_version.`);
       if (current) fail('conflict', `"${docPath}" exists at version ${current.version}: a write to an existing document needs if_version. Read it, then write.`);
-      return;
+      if (!featureBatch || op === 'set') return;
+    } else if (!Number.isInteger(ifVersion) || ifVersion < 1) {
+      fail('invalid_argument', 'if_version is an integer from 1.');
     }
-    if (!Number.isInteger(ifVersion) || ifVersion < 1) fail('invalid_argument', 'if_version is an integer from 1.');
     if (!current && featureVersionMessages) {
       const hint = op === 'delete'
         ? 'Nothing to delete. Call features.FeatureData.list to see the document ids.'
-        : op === 'set' ? 'Omit if_version to create it.' : 'To create it, use features.FeatureData.set without if_version.';
+        : op === 'set' ? 'Omit if_version to create it.'
+        : featureBatch ? 'To create it, use op set without if_version.' : 'To create it, use features.FeatureData.set without if_version.';
       fail('version_target_not_found', `Document "${docPath.slice(index + 1)}" not found in collection "${docPath.slice(0, index)}". ${hint}`);
     }
     if (!current) fail('conflict', `"${docPath}" does not exist: omit if_version to create it.`);
     if (current.version !== ifVersion) {
-      const hint = featureVersionMessages
+      const hint = featureBatch ? 'Read it again with features.FeatureData.get and send the whole batch again.'
+        : featureVersionMessages
         ? op === 'delete' ? 'Read it again with features.FeatureData.get and redo the delete.' : 'Read it again with features.FeatureData.get and redo the write.'
         : 'Read it again and redo the write.';
       fail('conflict', `${document} is at version ${current.version}, not ${ifVersion}. ${hint}`);
     }
   }
 
-  function plan(feature, operation) {
+  function plan(feature, operation, featureBatch) {
     const { op, path: docPath, data, if_version: ifVersion } = operation;
     const segments = segmentsOf(feature, docPath, 'document');
     guardWrite(feature, segments);
     const current = readDoc(feature, segments);
-    checkVersion(docPath, current, ifVersion, op);
+    checkVersion(docPath, current, ifVersion, op, featureBatch);
     const now = new Date().toISOString();
     const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next, featureVersionMessages && op), version: (current?.version ?? 0) + 1, updatedAt: now } });
     if (op === 'set') return write(checkDeletes(checkData(data, featureVersionMessages && op), op, featureVersionMessages));
@@ -252,19 +255,28 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     return fail('invalid_argument', `unknown operation "${op}". Use set, update, str_replace or delete.`);
   }
 
-  async function commit(feature, operations, returnDocument = false) {
+  async function commit(feature, operations, returnDocument = false, featureBatch = false) {
     if (!Array.isArray(operations) || !operations.length) fail('invalid_argument', 'no operation given.');
     if (operations.length > LIMITS.batch) fail('invalid_argument', `a batch is limited to ${LIMITS.batch} operations.`);
     segmentsOf(feature, 'x/x', 'document');
     return locked(path.join(base, 'data', `${feature}.lock`), async () => {
       const writes = [];
       const pending = new Map();
-      for (const operation of operations) {
-        const key = segmentsOf(feature, operation?.path, 'document').join('/');
-        if (pending.has(key)) fail('invalid_argument', `"${key}" appears twice in the batch.`);
-        const write = plan(feature, operation);
-        pending.set(key, write);
-        writes.push(write);
+      for (const [index, operation] of operations.entries()) {
+        try {
+          const key = segmentsOf(feature, operation?.path, 'document').join('/');
+          if (pending.has(key)) {
+            if (featureBatch) fail('invalid_argument', `"${key}" is already in writes[${pending.get(key)}]. Put all changes to one document in one write.`);
+            fail('invalid_argument', `"${key}" appears twice in the batch.`);
+          }
+          if (featureBatch && operation.op === 'delete' && operation.data !== undefined) fail('invalid_argument', 'data: not allowed with delete. Remove data.');
+          if (featureBatch && operation.op !== 'delete' && operation.data === undefined) fail('invalid_argument', 'data: required object.');
+          writes.push(plan(feature, operation, featureBatch));
+          pending.set(key, index);
+        } catch (error) {
+          if (featureBatch) error.writePath = `writes[${index}]`;
+          throw error;
+        }
       }
       const created = writes.filter((write) => write.next && !write.previous).length;
       if (created && countDocuments(dataFolder(feature)) + created > LIMITS.documents) fail('resource_exhausted', `a feature holds at most ${LIMITS.documents} documents.`);
@@ -308,7 +320,7 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     async delete(feature, docPath, options = {}) { return (await commit(feature, [{ op: 'delete', path: docPath, ...options }]))[0]; },
     async batch(feature, writes) {
       if (Array.isArray(writes) && writes.some((write) => !['set', 'update', 'delete'].includes(write?.op))) fail('invalid_argument', 'a batch entry is set, update or delete.');
-      return commit(feature, writes);
+      return commit(feature, writes, false, featureVersionMessages);
     },
   };
 }

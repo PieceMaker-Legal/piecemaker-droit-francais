@@ -1194,8 +1194,77 @@ it('reports exact and minimum array sizes', async () => {
     expect(await session.call('read', 'artifacts.ArtifactData.query', { url: 'piecemaker://artifact/example', collection: 'notes', query: { where: [['x']] } }))
       .toMatchObject({ message: 'Invalid arguments. query.where[0]: must have exactly 3 items.' });
     expect(await session.call('act', 'features.FeatureData.batch', { feature: 'case', writes: [] }))
-      .toMatchObject({ message: 'Invalid arguments. writes: must have at least 1 items.' });
+      .toMatchObject({ message: 'Invalid arguments. writes: must not be empty.' });
   } finally {
     await session.close();
   }
+});
+
+describe('FeatureData.batch', () => {
+  const operation = 'features.FeatureData.batch';
+  const target = { collection: 'notes', doc_id: 'a' };
+  const set = { ...target, op: 'set', data: { title: 'Example' } };
+
+  it('describes the batch and its write fields', () => {
+    const result = describeOperations('dossier', { operations: [operation] });
+    if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+    expect(result.operations[0].description).toContain('Each document stays under 256 KiB. Return one result per write, in the same order: path and version, or path and deleted: true.');
+    expect(result.operations[0].inputSchema.properties).toMatchObject({
+      writes: { items: { properties: {
+        op: { description: 'set, update or delete.' },
+        data: { description: 'Fields to write. Required for set and update. Not allowed for delete.' },
+        if_version: { description: 'Version from features.FeatureData.get or features.FeatureData.list. Required for update, delete and set on an existing document.' },
+      } } },
+    });
+  });
+
+  it.each([
+    [target, 'required string'],
+    [{ ...target, op: 'add' }, 'must be one of: set, update, delete'],
+  ] as const)('reports an absent or invalid op for %j', async (write, message) => {
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+    try {
+      expect(await session.call('act', operation, { feature: 'case', writes: [write] }))
+        .toMatchObject({ message: `Invalid arguments. writes[0].op: ${message}.` });
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('tells the caller to split more than 50 writes', async () => {
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+    const writes = Array.from({ length: 51 }, (_, index) => ({ ...set, doc_id: `note-${index}` }));
+    try {
+      expect(await session.call('act', operation, { feature: 'case', writes }))
+        .toMatchObject({ message: 'Invalid arguments. writes: must have at most 50 items. Split the writes into several calls.' });
+    } finally {
+      await session.close();
+    }
+  });
+
+  const first = { ...set, doc_id: 'b' };
+  it.each([
+    [[first, { ...set, if_version: 2 }], 'Version conflict. writes[1]: Document "a" in collection "notes" is at version 1, not 2. Read it again with features.FeatureData.get and send the whole batch again.'],
+    [[first, { ...set, doc_id: 'missing', if_version: 1 }], 'writes[1]: Document "missing" not found in collection "notes". Omit if_version to create it.'],
+    [[first, { ...set, op: 'update', doc_id: 'missing', if_version: 1 }], 'writes[1]: Document "missing" not found in collection "notes". To create it, use op set without if_version.'],
+    [[first, { ...target, op: 'delete', doc_id: 'missing', if_version: 1 }], 'writes[1]: Document "missing" not found in collection "notes". Nothing to delete. Call features.FeatureData.list to see the document ids.'],
+    [[{ ...set, op: 'update', doc_id: 'missing' }], 'writes[0]: Document "missing" not found in collection "notes". To create it, use op set without if_version.'],
+    [[{ ...target, op: 'delete', doc_id: 'missing' }], 'writes[0]: Document "missing" not found in collection "notes". Nothing to delete. Call features.FeatureData.list to see the document ids.'],
+    [[first, { ...set, collection: 'okf' }], expect.stringContaining('Read-only collection. writes[1]: case/okf:')],
+    [[{ ...target, op: 'set' }], 'Invalid arguments. writes[0].data: required object.'],
+    [[{ ...target, op: 'update', if_version: 1 }], 'Invalid arguments. writes[0].data: required object.'],
+    [[first, first], 'Invalid arguments. writes[1]: "notes/b" is already in writes[0]. Put all changes to one document in one write.'],
+    [[{ ...set, op: 'delete', if_version: 1 }], 'Invalid arguments. writes[0].data: not allowed with delete. Remove data.'],
+  ] as const)('identifies the failed write in %j', async (writes, message) => {
+    const caseRoot = await mkdtemp(path.join(tmpdir(), 'feature-batch-'));
+    const session = createDispatchSession({ profile: 'dossier', caseRoot });
+    try {
+      await session.call('act', operation, { feature: 'case', writes: [set] });
+      expect(await session.call('act', operation, { feature: 'case', writes }))
+        .toMatchObject({ result: { isError: true, content: [{ text: message }] } });
+    } finally {
+      await session.close();
+      await rm(caseRoot, { recursive: true, force: true });
+    }
+  });
 });
