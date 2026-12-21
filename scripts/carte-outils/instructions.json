@@ -1592,6 +1592,66 @@
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
     {
+      "id": "mcp-artifacts--open",
+      "titre": "Description (Artifact.open)",
+      "quand": "À la consultation de artifacts.Artifact.open.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "`",
+      "ancre": "Show the artifact to the lawyer"
+    },
+    {
+      "id": "mcp-artifacts--open-url",
+      "titre": "Paramètre url (Artifact.open)",
+      "quand": "À la consultation de artifacts.Artifact.open.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The artifact link or ID to display."
+    },
+    {
+      "id": "mcp-artifacts--open-shown",
+      "titre": "Affichage de l’artefact",
+      "quand": "Lors de l’appel à artifacts.Artifact.open.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Shown in the Artifacts tab:"
+    },
+    {
+      "id": "mcp-artifacts--open-view",
+      "titre": "Affichage de la vue personnalisée",
+      "quand": "Lors de l’appel à artifacts.Artifact.open.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Shown in the \"Agent\" panel"
+    },
+    {
+      "id": "mcp-artifacts--open-missing-view",
+      "titre": "Vue personnalisée absente",
+      "quand": "Si Artifact.open ne trouve pas la vue personnalisée.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "The custom view does not exist yet."
+    },
+    {
+      "id": "mcp-artifacts--open-error",
+      "titre": "Affichage non confirmé",
+      "quand": "Lors de l’appel à artifacts.Artifact.open.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "not_confirmed: The PieceMaker app"
+    },
+    {
       "id": "mcp-artifacts--delete",
       "titre": "Description (Artifact.delete)",
       "quand": "À la consultation de artifacts.Artifact.delete.",

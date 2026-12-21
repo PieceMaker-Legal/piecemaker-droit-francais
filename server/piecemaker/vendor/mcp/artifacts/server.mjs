@@ -110,9 +110,11 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (action === 'pin' || action === 'unpin') return text(artifacts.pin(required(input.url, 'url', action), action === 'pin'));
       if (action === 'open') {
         const id = existing(required(input.url, 'url', action));
-        if (isCustomView(artifacts.load(id))) return text('Preview: Agent › Vue personnalisée');
+        const url = urlOf(id);
+        if (isCustomView(artifacts.load(id))) return text(`Shown in the "Agent" panel ("Vue personnalisée"): ${url}.`);
         const result = await pm(caseArgs(['tab', 'afficher', 'artifacts', id]), root);
-        return text([result.stdout, result.stderr].map((part) => String(part || '').trim()).filter(Boolean).join('\n') || `exit code ${result.code}`, result.code !== 0);
+        if (result.code !== 0) return text(`not_confirmed: The PieceMaker app did not confirm the display of ${url}. No app window is open on this case. Ask the lawyer to open the case in the app. Then call again.`, true);
+        return text(`Shown in the Artifacts tab: ${url}.`);
       }
       const customView = action === 'save_view';
       if (customView) {
@@ -161,8 +163,10 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (customView) return text(header(result, ['Preview: Agent › Vue personnalisée']));
       return text([header(result, [`published: ${result.published_files.join(', ')}`]), result.created ? `\nShown in the Artifacts tab. Give the lawyer the link ${result.url}.` : '\nThe Artifacts tab shows the new version.'].join('\n'));
     } catch (error) {
-      if (['read', 'list', 'publish', 'save_view', 'delete'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
-        if (action === 'read' && input.url === urlOf(CUSTOM_VIEW_ID)) {
+      if (['read', 'list', 'publish', 'save_view', 'delete', 'open'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
+        if (action === 'open' && idOf(input.url) === CUSTOM_VIEW_ID) {
+          error.message = 'The custom view does not exist yet. If the lawyer asks for one, create it with artifacts.Artifact.save_view.';
+        } else if (action === 'read' && input.url === urlOf(CUSTOM_VIEW_ID)) {
           error.message = 'the custom view is empty. Call artifacts.Artifact.save_view to create it.';
         } else {
           error.message += ' Call artifacts.Artifact.list to see the artifact links.';

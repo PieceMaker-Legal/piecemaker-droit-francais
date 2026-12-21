@@ -1000,6 +1000,31 @@ it('describes the artifact list scopes and parameters', () => {
   expect(description).toContain('The custom view (the interactive HTML view of the case, made with artifacts.Artifact.save_view) is not listed; read it with url=piecemaker://artifact/vue-personnalisee.');
 });
 
+it('describes only the artifact open operation', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.open'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.open');
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toMatch(/^Show the artifact to the lawyer in the Artifacts tab of the PieceMaker app.*does not change the artifact.*lawyer asks.*after publication.*only url/);
+  expect(description).toContain('The custom view opens in the "Agent" panel ("Vue personnalisée"). For this view, use url=piecemaker://artifact/vue-personnalisee.');
+  expect(inputSchema.required).toEqual(['url']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url']);
+  expect(inputSchema.properties).toMatchObject({ url: { type: 'string', minLength: 1 } });
+});
+
+it.each<[Record<string, unknown>, string]>([
+  [{}, 'url: required string.'],
+  [{ url: '' }, 'url: must not be empty.'],
+  [{ url: 'example', x: true }, 'Unknown parameter: x. Parameters: url.'],
+])('rejects invalid artifact open arguments %#', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.Artifact.open', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
 it('describes only the artifact delete operation', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.delete'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.delete');

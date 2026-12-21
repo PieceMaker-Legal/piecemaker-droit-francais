@@ -7,10 +7,10 @@ const { execFileSync } = require('node:child_process');
 
 const PAGE = '<!doctype html><html><head><title>Chronologie du litige</title></head><body><h1>v1</h1></body></html>';
 
-async function connect({ home, root = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-server-')) } = {}) {
+async function connect({ home, pmResult, root = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-server-')) } = {}) {
   fs.mkdirSync(path.join(root, '.piecemaker'), { recursive: true });
   const calls = [];
-  const pm = async (args) => { calls.push(args); return { code: 0, stdout: `Volet affiché : ${args[2]}`, stderr: '' }; };
+  const pm = async (args) => { calls.push(args); return pmResult ?? { code: 0, stdout: `Volet affiché : ${args[2]}`, stderr: '' }; };
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
   const { createServer } = await import('./server.mjs');
@@ -43,7 +43,7 @@ test('the project view keeps one editable HTML history per project across MCP se
   assert.equal(urlIn(saved.text), url);
   assert.match((await second.call('Artifact', { action: 'read', url })).text, /not_found/);
   assert.deepEqual(JSON.parse((await first.call('Artifact', { action: 'list' })).text), []);
-  assert.match((await first.call('Artifact', { action: 'open', url })).text, /Agent › Vue personnalisée/);
+  assert.equal((await first.call('Artifact', { action: 'open', url })).text, `Shown in the "Agent" panel ("Vue personnalisée"): ${url}.`);
   assert.deepEqual(first.calls, []);
 
   const metadata = path.join(first.root, '.piecemaker', 'artifacts', 'items', url.split('/').at(-1), 'artifact.json');
@@ -161,7 +161,7 @@ test('save_view keeps one versioned project view outside artifact galleries', as
   assert.match(first.text, new RegExp(viewUrl));
   assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list' })).text), []);
   assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list', scope: 'pinned' })).text), []);
-  assert.match((await call('Artifact', { action: 'open', url: viewUrl })).text, /Preview: Agent › Vue personnalisée/);
+  assert.equal((await call('Artifact', { action: 'open', url: viewUrl })).text, `Shown in the "Agent" panel ("Vue personnalisée"): ${viewUrl}.`);
   assert.equal(calls.length, 0);
   const metadataPath = path.join(root, '.piecemaker', 'artifacts', 'items', 'vue-personnalisee', 'artifact.json');
   const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
@@ -423,12 +423,32 @@ test('delete by asset id keeps the source file and the artifact', async () => {
   assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list', url, scope: 'assets' })).text), []);
 });
 
+test('open gives the next step for a missing view or artifact', async () => {
+  const { call } = await connect();
+  const open = (url) => call('Artifact', { action: 'open', url });
+  assert.deepEqual(await open('piecemaker://artifact/vue-personnalisee'), {
+    error: true, text: 'not_found: The custom view does not exist yet. If the lawyer asks for one, create it with artifacts.Artifact.save_view.',
+  });
+  assert.deepEqual(await open('piecemaker://artifact/example'), {
+    error: true, text: 'not_found: No artifact found at piecemaker://artifact/example. Call artifacts.Artifact.list to see the artifact links.',
+  });
+});
+
+test('open reports an unconfirmed display without CLI output', async () => {
+  const { call, write } = await connect({ pmResult: { code: 1, stderr: 'Affichage non confirmé.' } });
+  write('page.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
+  assert.deepEqual(await call('Artifact', { action: 'open', url }), {
+    error: true, text: `not_confirmed: The PieceMaker app did not confirm the display of ${url}. No app window is open on this case. Ask the lawyer to open the case in the app. Then call again.`,
+  });
+});
+
 test('open shows the Artifacts tab on the artifact, pin and delete', async () => {
   const { call, write, calls, root } = await connect();
   write('page.html', PAGE);
   const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
   const id = url.split('/').pop();
-  await call('Artifact', { action: 'open', url });
+  assert.deepEqual(await call('Artifact', { action: 'open', url }), { error: false, text: `Shown in the Artifacts tab: ${url}.` });
   assert.deepEqual(calls[0].slice(0, 4), ['tab', 'afficher', 'artifacts', id]);
   assert.equal(JSON.parse((await call('Artifact', { action: 'pin', url })).text).pinned, true);
   assert.equal(JSON.parse((await call('Artifact', { action: 'list', scope: 'pinned' })).text).length, 1);

@@ -26,6 +26,12 @@ export const artifactToolContracts = {
             asset,
           },
         },
+        open: {
+          description: `Show the artifact to the lawyer in the Artifacts tab of the PieceMaker app. The custom view opens in the "Agent" panel ("Vue personnalisée"). For this view, use url=${urlOf(CUSTOM_VIEW_ID)}. This action does not change the artifact. Call it when the lawyer asks to see an artifact or wants to see it after publication. Give only url.`,
+          inputSchema: {
+            url: url.unwrap().min(1).describe('The artifact link or ID to display.'),
+          },
+        },
         delete: {
           description: 'Delete only when the lawyer asks. You cannot undo this action. Without path, delete the artifact and all its versions, files and assets. With path, delete only the asset with that id. Get the id from artifacts.Artifact.list with scope assets. The case folder keeps the source files (.html, .docx and asset sources). To remove a published file, call artifacts.Artifact.read with this url. In the same session, call artifacts.Artifact.publish with files {"<path>": null}.',
           inputSchema: {
