@@ -86,6 +86,9 @@ const argumentError = (operation: Operation): z.core.$ZodErrorMap => issue => {
     const constraint = issue.exact ? 'exactly' : issue.code === 'too_small' ? 'at least' : 'at most';
     return `must have ${constraint} ${count} ${count === 1 ? 'item' : 'items'}`;
   }
+  if (issue.code === 'too_big' && issue.origin === 'string') {
+    return `must be at most ${issue.maximum} characters`;
+  }
   if (issue.code === 'too_small' && issue.origin === 'string') {
     return `must contain at least ${issue.minimum} characters`;
   }

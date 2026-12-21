@@ -293,11 +293,9 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
 
     publishDocument({ filePath, title, description, icon, pin, linkOnly = false }) {
       const document = artifactProjectFile(root, filePath);
-      if (linkOnly) {
-        const existing = ids().map(load).find((entry) => entry.document === document);
-        if (existing) return { ...summary(existing), created: false, published_files: [document] };
-      }
       if (!linkOnly && !/\.docx$/i.test(document)) fail('invalid_argument', 'Expected a .docx document.');
+      const existing = ids().map(load).find((entry) => entry.document === document);
+      if (existing) return { ...summary(existing), created: false, published_files: [document] };
       checkText('description', description, LIMITS.description);
       checkText('icon', icon, LIMITS.icon);
       const resolvedTitle = title || path.basename(document, path.extname(document));
@@ -330,11 +328,11 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
         const live = meta.versions.at(-1)?.version ?? 0;
         if (!seen.has(id)) {
           seen.set(id, live);
-          fail('conflict', `${urlOf(id)} was neither read nor published in this session. Its live version (${live}) is now marked read: build on it (Artifact read url=${urlOf(id)}), merge your changes and publish again.`, { url: urlOf(id), version: live });
+          fail('conflict', `${urlOf(id)} was not read or published in this session. Call artifacts.Artifact.read with this url to load version ${live}, then publish again.`);
         }
         if (seen.get(id) !== live && !force) {
           seen.set(id, live);
-          fail('conflict', `${urlOf(id)} changed since you read it: version ${live} is newer. Read it again, merge your changes onto it and publish again (force discards version ${live}, only if the lawyer said so).`, { url: urlOf(id), version: live });
+          fail('conflict', `${urlOf(id)} changed since you read it: version ${live} is newer. Read it again, merge your changes onto it and publish again. With force=true, your version becomes the live version. Version ${live} stays in the version history. Use force only when the lawyer said so.`);
         }
       } else {
         const resolvedTitle = titleOf(page) || title || (sourcePath ? path.basename(sourcePath, path.extname(sourcePath)) : '') || 'Artifact';

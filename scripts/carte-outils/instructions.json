@@ -1592,6 +1592,156 @@
       "ancre": "Artifacts of the case: HTML pages and Word documents"
     },
     {
+      "id": "mcp-artifacts--publish",
+      "titre": "Description (Artifact.publish)",
+      "quand": "À la consultation de artifacts.Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Publish an HTML page or a Word document of the"
+    },
+    {
+      "id": "mcp-artifacts--publish-file-path",
+      "titre": "Paramètre file_path (Artifact.publish)",
+      "quand": "À la consultation de artifacts.Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "An .html page or a .docx document in the case"
+    },
+    {
+      "id": "mcp-artifacts--publish-files",
+      "titre": "Paramètre files (Artifact.publish)",
+      "quand": "À la consultation de artifacts.Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Other files of the artifact, such as scripts, styles or data"
+    },
+    {
+      "id": "mcp-artifacts--publish-force",
+      "titre": "Paramètre force (Artifact.publish)",
+      "quand": "À la consultation de artifacts.Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "On a \"changed since you read it\" conflict, publish anyway."
+    },
+    {
+      "id": "mcp-artifacts--publish-capabilities",
+      "titre": "Paramètre capabilities (Artifact.publish)",
+      "quand": "À la consultation de artifacts.Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The services the page uses"
+    },
+    {
+      "id": "mcp-artifacts--publish-absent",
+      "titre": "Fichier source introuvable",
+      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "file_path is relative to the case folder."
+    },
+    {
+      "id": "mcp-artifacts--publish-hors-dossier",
+      "titre": "Chemin hors du dossier",
+      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Give a path inside the case folder."
+    },
+    {
+      "id": "mcp-artifacts--publish-texte-absent",
+      "titre": "Texte à remplacer introuvable",
+      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Read file_path and copy old_str exactly."
+    },
+    {
+      "id": "mcp-artifacts--publish-texte-repete",
+      "titre": "Texte à remplacer présent plusieurs fois",
+      "quand": "Lors du refus de la publication par Artifact.publish.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Add more context to old_str so it is unique."
+    },
+    {
+      "id": "mcp-artifacts--publish-source",
+      "titre": "Source de la première publication",
+      "quand": "Quand la première publication ne précise ni file_path ni type_url.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. A first publish needs file_path or type_url."
+    },
+    {
+      "id": "mcp-artifacts--publish-icon",
+      "titre": "Icône réservée à la première publication",
+      "quand": "Quand Artifact.publish reçoit icon avec url.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. icon: set only on the first publish."
+    },
+    {
+      "id": "mcp-artifacts--publish-url",
+      "titre": "Lien inconnu",
+      "quand": "Quand la publication vise un artefact inconnu.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Call artifacts.Artifact.list to see the artifact links."
+    },
+    {
+      "id": "mcp-artifacts--publish-type",
+      "titre": "Modèle inconnu",
+      "quand": "Quand la publication utilise un modèle inconnu.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Call artifacts.Artifact.list with scope types to see the templates."
+    },
+    {
+      "id": "mcp-artifacts--docx-existant",
+      "titre": "Document Word déjà publié",
+      "quand": "Quand le document est déjà publié.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "This .docx file is already published."
+    },
+    {
+      "id": "mcp-artifacts--invalid-argument",
+      "titre": "Préfixe des arguments invalides",
+      "quand": "Quand un argument est invalide.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. ${error.message.startsWith"
+    },
+    {
       "id": "mcp-artifacts--parametre-file-path-artifact",
       "titre": "Paramètre file_path (Artifact)",
       "quand": "Dans le schéma de l'outil Artifact, lu par le modèle à chaque appel.",
@@ -1948,18 +2098,18 @@
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
-      "guillemet": "'",
-      "ancre": "A Word artifact links to a DOCX in the project"
+      "guillemet": "`",
+      "ancre": "A .docx file_path takes only"
     },
     {
       "id": "mcp-artifacts--erreur-file-path-n-est-pas-un-html",
-      "titre": "Erreur : file_path n'est pas un HTML",
-      "quand": "Renvoyé quand file_path d'une publication n'est pas un .html.",
+      "titre": "Erreur : format de file_path non pris en charge",
+      "quand": "Renvoyé quand file_path ne désigne ni un .html ni un .docx.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "'",
-      "ancre": "file_path is the page: an .html file."
+      "ancre": "file_path: must be an .html page or a .docx document."
     },
     {
       "id": "mcp-artifacts--erreur-edits-sans-file-path",
@@ -2521,7 +2671,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/artifacts.mjs",
       "guillemet": "`",
-      "ancre": "was neither read nor published in this session. Its live version"
+      "ancre": "was not read or published in this session. Call artifacts.Artifact.read"
     },
     {
       "id": "mcp-artifacts--conflit-artefact-modifie-depuis-la-lecture",
@@ -2932,6 +3082,16 @@
       "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
       "guillemet": "'",
       "ancre": "must not be empty"
+    },
+    {
+      "id": "mcp-features--chaine-longue",
+      "titre": "Chaîne trop longue",
+      "quand": "Quand une chaîne dépasse la longueur maximale.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "must be at most ${issue.maximum} characters"
     },
     {
       "id": "mcp-features--chaine-courte",
@@ -3833,7 +3993,8 @@
       "vers": "agent",
       "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
       "guillemet": "`",
-      "ancre": "must be at most ${issue.maximum}"
+      "ancre": "must be at most ${issue.maximum}",
+      "rang": 0
     },
     {
       "id": "mcp-features--parametres-imbriques",

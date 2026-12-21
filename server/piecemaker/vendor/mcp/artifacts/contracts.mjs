@@ -10,6 +10,24 @@ const versionSchema = z.number().int().min(1);
 
 export const artifactToolContracts = {
   Artifact: {
+    get actions() {
+      const { file_path, file_paths, url, title, description, icon, label, edits, files, type_url, capabilities, pin, force, asset } = this.inputSchema;
+      return {
+        publish: {
+          description: 'Publish an HTML page or a Word document of the case folder as an artifact. The lawyer sees it in the Artifacts tab. For a new artifact, call artifacts.Artifact.quickstart first. New HTML artifact: file_path (.html), with optional title, description, icon, label, files, capabilities and pin. New Word artifact: file_path (.docx), with optional title, description, icon and pin. A Word artifact shows the .docx file as it is: to change it, edit the file; do not publish it again. New version: use url with file_path. The url alone republishes the live page. Add files to change its other files. Files of the previous version that files does not name stay in the new version; set a file to null in files to remove it. Before a new version, call artifacts.Artifact.read with the url in the same session. edits: exact old_str/new_str replacements in file_path, all or none, saved to the file, then published. type_url: create from a template (from artifacts.Artifact.list with scope types), without file_path. asset=true with url: upload file_path or file_paths as files that the page can load (images, data), and return their urls. Return the artifact link, its version and the published files. Give the link to the lawyer. With asset=true, return the uploaded assets (file, id, url, type). Each url is relative to the artifact page: use it as is in the page.',
+          inputSchema: {
+            file_path: file_path.unwrap().min(1).optional().describe('An .html page or a .docx document in the case folder. With asset=true, give the file to upload.'),
+            file_paths, url, title, description, icon, label, edits,
+            files: files.describe('Other files of the artifact, such as scripts, styles or data: {name in the artifact: path in the case folder | {from: path, contentType} | null to remove it}.'),
+            type_url,
+            capabilities: capabilities.describe('The services the page uses, e.g. {"db": {}} to store data. Omit this parameter to keep them in a new version.'),
+            pin,
+            force: force.describe('On a "changed since you read it" conflict, publish anyway. Your version becomes the live version. The previous live version stays in the version history. Use force only when the lawyer said so.'),
+            asset,
+          },
+        },
+      };
+    },
     description: [
       'Artifacts of the case: HTML pages and Word documents you publish for the lawyer (a report, a dashboard, a tracker, an explainer, slides), shown in the Artifacts tab with their versions. Same contract as the Artifact tool of Claude; a link is piecemaker://artifact/<id>.',
       `For a new artifact, call quickstart first with its intent: it names the template to start from and the skill ${SKILL} to follow.`,

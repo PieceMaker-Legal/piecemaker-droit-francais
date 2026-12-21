@@ -305,7 +305,7 @@ describe('parcours de bout en bout sur un dossier fictif', () => {
 
       const stranger = await sessionB.call('pm_act', { operation: 'artifacts.Artifact.publish', args: { url, file_path: page } });
       expect(stranger.isError).toBe(true);
-      expect(stranger.text).toContain('neither read nor published in this session');
+      expect(stranger.text).toContain('was not read or published in this session');
 
       const readB = await sessionB.call('pm_read', { operation: 'artifacts.Artifact.read', args: { url } });
       expect(readB.isError).toBe(false);

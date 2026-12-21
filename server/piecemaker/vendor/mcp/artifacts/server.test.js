@@ -144,11 +144,85 @@ test('edits are all or nothing and saved to disk only when published', async () 
   write('page.html', PAGE);
   const failed = await call('Artifact', { file_path: 'page.html', edits: [{ old_str: '<h1>v1</h1>', new_str: 'x' }, { old_str: 'absent', new_str: 'y' }] });
   assert.equal(failed.error, true);
-  assert.match(failed.text, /edit 2: old_str is absent/);
+  assert.equal(failed.text, 'Invalid arguments. Edit 2: old_str is absent from the file. Nothing was changed or published. Read file_path and copy old_str exactly.');
   assert.equal(fs.readFileSync(path.join(root, 'page.html'), 'utf8'), PAGE);
   const ok = await call('Artifact', { file_path: 'page.html', edits: [{ old_str: '<h1>v1</h1>', new_str: '<h1>ok</h1>' }] });
   assert.equal(ok.error, false, ok.text);
   assert.match(fs.readFileSync(path.join(root, 'page.html'), 'utf8'), /<h1>ok<\/h1>/);
+});
+
+test('publish explains how to make a repeated edit unique', async () => {
+  const { call, write } = await connect();
+  write('page.html', '<p>Example</p><b>Example</b>');
+  const input = { file_path: 'page.html', edits: [{ old_str: 'Example', new_str: 'Sample' }] };
+  const message = 'Invalid arguments. Edit 1: old_str occurs 2 times; it must occur exactly once. Nothing was changed or published.';
+  assert.equal((await call('Artifact', input)).text, message + ' Add more context to old_str so it is unique.');
+  assert.equal((await call('Artifact', { ...input, action: 'save_view' })).text, message);
+});
+
+test('only publish explains where to find a missing file', async () => {
+  const { call } = await connect();
+  const file_path = 'missing.html';
+  const message = 'not_found: "missing.html" does not exist or is not a file.';
+  assert.equal((await call('Artifact', { file_path })).text, message + ' file_path is relative to the case folder.');
+  assert.equal((await call('Artifact', { action: 'save_view', file_path })).text, message);
+});
+
+test('publish accepts icon only on the first publish', async () => {
+  const { call, write } = await connect();
+  write('page.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'page.html', icon: 'chart' })).text);
+  for (const icon of ['calendar', '']) {
+    assert.deepEqual(await call('Artifact', { url, icon }), {
+      error: true, text: 'Invalid arguments. icon: set only on the first publish. Remove it.',
+    });
+  }
+  assert.match((await call('Artifact', { url })).text, /version 2 of 2/);
+});
+
+test('only publish suggests listing missing artifacts', async () => {
+  const { call } = await connect();
+  const url = 'piecemaker://artifact/example';
+  assert.deepEqual(await call('Artifact', { url }), {
+    error: true, text: `not_found: no artifact ${url}. Call artifacts.Artifact.list to see the artifact links.`,
+  });
+  assert.equal((await call('Artifact', { action: 'read', url })).text, `not_found: no artifact ${url}.`);
+});
+
+test('publish suggests listing types for a missing template', async () => {
+  const { call } = await connect();
+  const type_url = 'piecemaker://template/example-missing';
+  assert.deepEqual(await call('Artifact', { type_url }), {
+    error: true, text: `not_found: no template ${type_url}. Call artifacts.Artifact.list with scope types to see the templates.`,
+  });
+  assert.equal((await call('ArtifactTemplates', { action: 'read', type_url })).text, `not_found: no template ${type_url}. List them with ArtifactTemplates list.`);
+});
+
+test('Word publish names each rejected parameter', async () => {
+  const { call } = await connect();
+  const result = await call('Artifact', {
+    file_path: 'example.docx', label: '', url: 'example', edits: [{ old_str: 'a', new_str: 'b' }],
+    files: {}, type_url: 'example', capabilities: {}, force: false,
+  });
+  assert.deepEqual(result, { error: true, text: 'Invalid arguments. A .docx file_path takes only title, description, icon and pin. Remove: label, url, edits, files, type_url, capabilities, force.' });
+});
+
+test('Word publish reuses the linked document across sessions', async () => {
+  const { call, write, root } = await connect();
+  write('example.docx', 'Example');
+  const first = await call('Artifact', { file_path: 'example.docx' });
+  const other = await connect({ root });
+  const repeat = await other.call('Artifact', { file_path: './example.docx' });
+  assert.equal(repeat.text, first.text + '\nThis .docx file is already published. A Word artifact shows the file as it is: edit the file to change it.');
+  assert.equal(JSON.parse((await call('Artifact', { action: 'list' })).text).length, 1);
+});
+
+test('publish names both supported file formats', async () => {
+  const { call, write } = await connect();
+  write('example.txt', 'Example');
+  assert.deepEqual(await call('Artifact', { file_path: 'example.txt' }), {
+    error: true, text: 'Invalid arguments. file_path: must be an .html page or a .docx document.',
+  });
 });
 
 test('a publish to an artifact this session has not read is refused once, then accepted', async () => {
@@ -164,18 +238,21 @@ test('a publish to an artifact this session has not read is refused once, then a
   await other.connect(clientSide);
   const refused = await other.callTool({ name: 'Artifact', arguments: { url, file_path: 'page.html' } });
   assert.equal(refused.isError, true);
-  assert.match(refused.content[0].text, /neither read nor published in this session/);
+  assert.equal(refused.content[0].text, `conflict: ${url} was not read or published in this session. Call artifacts.Artifact.read with this url to load version 1, then publish again.`);
   const accepted = await other.callTool({ name: 'Artifact', arguments: { url, file_path: 'page.html' } });
   assert.equal(accepted.isError, false, accepted.content[0].text);
   const stale = await call('Artifact', { url, file_path: 'page.html' });
   assert.equal(stale.error, true);
-  assert.match(stale.text, /changed since you read it/);
+  assert.match(stale.text, /^conflict: .*changed since you read it.*$/);
 });
 
 test('files outside the case folder and reserved paths are refused', async () => {
   const { call, write } = await connect();
   write('page.html', PAGE);
-  assert.match((await call('Artifact', { file_path: '/etc/hosts' })).text, /outside the case folder|\.html/);
+  const file_path = path.resolve(os.tmpdir(), '..', 'example.html');
+  const message = `permission_denied: "${file_path}" is outside the case folder.`;
+  assert.equal((await call('Artifact', { file_path })).text, message + ' Give a path inside the case folder.');
+  assert.equal((await call('Artifact', { action: 'save_view', file_path })).text, message);
   assert.match((await call('Artifact', { file_path: 'page.html', files: { '../x.js': 'page.html' } })).text, /not a valid published path/);
   assert.match((await call('Artifact', { file_path: 'page.html', files: { 'preflight.js': 'page.html' } })).text, /reserved/);
 });

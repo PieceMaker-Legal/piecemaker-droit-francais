@@ -20,7 +20,12 @@ const OWNER = ID_PATTERN;
 const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false };
 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
-const failure = (error) => text([`${error.code ? `${error.code}: ` : ''}${error.message}`, ...(error.details ? [JSON.stringify(error.details)] : [])].join('\n'), true);
+function failure(error) {
+  const message = error.code === 'invalid_argument'
+    ? `Invalid arguments. ${error.message.startsWith('file_path:') ? error.message : error.message.charAt(0).toUpperCase() + error.message.slice(1)}`
+    : `${error.code ? `${error.code}: ` : ''}${error.message}`;
+  return text([message, ...(error.details ? [JSON.stringify(error.details)] : [])].join('\n'), true);
+}
 
 function header(meta, extra = []) {
   return [
@@ -108,17 +113,23 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         throw Object.assign(new Error('save_view takes an HTML page for this project and uses its fixed URL. Use files to attach supporting files.'), { code: 'invalid_argument' });
       }
       // publish
+      if (action === 'publish' && input.url !== undefined && input.icon !== undefined) {
+        return text('Invalid arguments. icon: set only on the first publish. Remove it.', true);
+      }
       if (input.asset) {
         const url = required(input.url, 'url', 'publish with asset');
         const sources = input.file_paths ?? [required(input.file_path, 'file_path', 'publish with asset')];
         return text(sources.map((source) => { try { return { file: source, ...artifacts.uploadAsset(url, source) }; } catch (error) { return { file: source, error: error.message }; } }));
       }
       if (input.file_path && /\.docx$/i.test(input.file_path)) {
-        if (input.url || input.edits || input.files || input.type_url || input.capabilities || input.label || input.force) {
-          throw Object.assign(new Error('A Word artifact links to a DOCX in the project. Use the Word editor to change it.'), { code: 'invalid_argument' });
+        const rejected = ['label', 'url', 'edits', 'files', 'type_url', 'capabilities', 'force'].filter((key) => input[key] !== undefined);
+        if (rejected.length) {
+          throw Object.assign(new Error(`A .docx file_path takes only title, description, icon and pin. Remove: ${rejected.join(', ')}.`), { code: 'invalid_argument' });
         }
         const result = artifacts.publishDocument({ filePath: input.file_path, title: input.title, description: input.description, icon: input.icon, pin: input.pin });
-        return text(header(result, [`Word document: ${result.published_files[0]}`]));
+        const lines = [`Word document: ${result.published_files[0]}`];
+        if (!result.created) lines.push('This .docx file is already published. A Word artifact shows the file as it is: edit the file to change it.');
+        return text(header(result, lines));
       }
       if (input.type_url && !input.url) return text(await createFromTemplate(input));
       if (!customView && input.url && idOf(input.url) === CUSTOM_VIEW_ID) {
@@ -128,16 +139,34 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       let source;
       if (input.file_path) {
         source = sourceFile(root, input.file_path);
-        if (!/\.html?$/i.test(source)) throw Object.assign(new Error('file_path is the page: an .html file.'), { code: 'invalid_argument' });
+        if (!/\.html?$/i.test(source)) throw Object.assign(new Error('file_path: must be an .html page or a .docx document.'), { code: 'invalid_argument' });
         page = applyEdits(fs.readFileSync(source, 'utf8'), input.edits);
       } else if (input.edits) {
         throw Object.assign(new Error('edits need file_path.'), { code: 'invalid_argument' });
+      } else if (!input.url) {
+        return text('Invalid arguments. A first publish needs file_path or type_url.', true);
       }
       const result = artifacts.publish({ url: input.url, customView, page, files: input.files, title: input.title, description: input.description, icon: input.icon, label: input.label, capabilities: input.capabilities, pin: input.pin, force: input.force, sourcePath: input.file_path });
       if (source && input.edits?.length) fs.writeFileSync(source, page);
       if (customView) return text(header(result, ['Preview: Agent › Vue personnalisée']));
       return text([header(result, [`published: ${result.published_files.join(', ')}`]), result.created ? `\nShown in the Artifacts tab. Give the lawyer the link ${result.url}.` : '\nThe Artifacts tab shows the new version.'].join('\n'));
     } catch (error) {
+      if (action === 'publish') {
+        if (error.code === 'not_found') {
+          if (error.message.startsWith('no artifact ')) error.message += ' Call artifacts.Artifact.list to see the artifact links.';
+          if (error.message.startsWith('no template ')) {
+            error.message = error.message.replace(/List them with ArtifactTemplates list\.$/, 'Call artifacts.Artifact.list with scope types to see the templates.');
+          }
+          if (error.message.endsWith('does not exist or is not a file.')) error.message += ' file_path is relative to the case folder.';
+        }
+        if (error.code === 'permission_denied' && error.message.endsWith('is outside the case folder.')) {
+          error.message += ' Give a path inside the case folder.';
+        }
+        if (error.code === 'invalid_argument') {
+          if (error.message.includes('old_str is absent from the file.')) error.message += ' Read file_path and copy old_str exactly.';
+          if (error.message.includes('it must occur exactly once.')) error.message += ' Add more context to old_str so it is unique.';
+        }
+      }
       return failure(error);
     }
   });

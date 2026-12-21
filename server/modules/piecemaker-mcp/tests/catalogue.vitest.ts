@@ -960,6 +960,34 @@ it.each([
   }
 });
 
+it.each([
+  [{ file_path: '' }, 'file_path: must not be empty.'],
+  [{ description: 'a'.repeat(1001) }, 'description: must be at most 1000 characters.'],
+])('rejects invalid publish arguments %#', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.Artifact.publish', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
+it('exposes only the publish contract for artifacts.Artifact.publish', () => {
+  const operation = 'artifacts.Artifact.publish';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toMatch(/^Publish an HTML page.*artifacts.Artifact.quickstart.*New Word artifact.*artifacts.Artifact.read.*Return the artifact link, its version and the published files\. Give the link to the lawyer\. With asset=true,/);
+  expect(description).toContain('New version: use url with file_path. The url alone republishes the live page. Add files to change its other files. Files of the previous version that files does not name stay in the new version; set a file to null in files to remove it.');
+  expect(description).toContain('With asset=true, return the uploaded assets (file, id, url, type). Each url is relative to the artifact page: use it as is in the page.');
+  expect(JSON.stringify({ description, inputSchema })).not.toMatch(/save_view|ArtifactData/);
+  expect(Object.keys(inputSchema.properties ?? {}).sort()).toEqual([
+    'asset', 'capabilities', 'description', 'edits', 'file_path', 'file_paths', 'files', 'force', 'icon', 'label', 'pin', 'title', 'type_url', 'url',
+  ]);
+  expect(inputSchema.properties).toMatchObject({ file_paths: { maxItems: 25 }, edits: { minItems: 1, maxItems: 64 }, label: { maxLength: 60 } });
+});
+
 it('requires a nonempty thread id for FeatureComments.resolve', () => {
   const operation = 'features.FeatureComments.resolve';
   const result = describeOperations('dossier', { operations: [operation] });
