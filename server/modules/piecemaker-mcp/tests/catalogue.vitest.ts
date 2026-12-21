@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
+import { openArtifacts } from '../../../piecemaker/vendor/mcp/artifacts/artifacts.mjs';
 import { artifactToolContracts } from '../../../piecemaker/vendor/mcp/artifacts/contracts.mjs';
 import { featureToolContracts } from '../../../piecemaker/vendor/mcp/features/contracts.mjs';
 import { openComments } from '../../../piecemaker/vendor/mcp/features/store.mjs';
@@ -1523,6 +1524,48 @@ it('limits ArtifactData.set to document replacement parameters', async ({ onTest
     expect(await session.call('act', operation, { ...args, [key]: true }))
       .toMatchObject({ refused: true, message: expect.stringContaining(`Unknown parameter: ${key}.`) });
   }
+});
+
+it('describes only the four required parameters and effects of ArtifactData.delete', () => {
+  const operation = 'artifacts.ArtifactData.delete';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  expect(inputSchema.required).toEqual(['url', 'collection', 'doc_id', 'if_version']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(inputSchema.required);
+  expect(description).toBe('Delete one document permanently. Documents in nested collections under it stay. Delete each one separately. The page of the artifact reads and writes the same database. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. A new document with the same id starts again at version 1. Return path and deleted: true.');
+});
+
+it('refuses foreign parameters and stale versions before deleting only the selected document', async ({ onTestFinished }) => {
+  const caseRoot = await mkdtemp(path.join(tmpdir(), 'artifact-delete-'));
+  const session = createDispatchSession({ profile: 'dossier', caseRoot });
+  onTestFinished(async () => {
+    await session.close();
+    await rm(caseRoot, { recursive: true, force: true });
+  });
+  const { url } = openArtifacts(caseRoot).publish({ page: '<!doctype html><html><head><title>Example</title></head><body>Example</body></html>' });
+  const target = { url, collection: 'items', doc_id: 'a' };
+  const child = { ...target, collection: 'items/a/notes' };
+  const operation = 'artifacts.ArtifactData.delete';
+  const args = { ...target, if_version: 2 };
+  await session.call('act', 'artifacts.ArtifactData.set', { ...target, data: {} });
+  await session.call('act', 'artifacts.ArtifactData.set', { ...target, if_version: 1, data: { x: 2 } });
+  await session.call('act', 'artifacts.ArtifactData.set', { ...child, data: { x: 3 } });
+  for (const [key, value] of Object.entries({ data: {}, file_path: 'example.json', query: {}, old_str: 'a', new_str: 'b', writes: [] })) {
+    expect(await session.call('act', operation, { ...args, [key]: value }))
+      .toMatchObject({ refused: true, message: expect.stringContaining(`Unknown parameter: ${key}.`) });
+  }
+  const text = (response: Awaited<ReturnType<typeof session.call>>) => {
+    if (response.refused) return response.message;
+    const content = response.result.content[0];
+    if (content.type !== 'text') throw new Error(operation);
+    return content.text;
+  };
+  expect(text(await session.call('act', operation, { ...target, if_version: 1 }))).toContain('at version 2');
+  expect(JSON.parse(text(await session.call('read', 'artifacts.ArtifactData.get', target)))).toMatchObject({ data: { x: 2 }, version: 2 });
+  expect(JSON.parse(text(await session.call('act', operation, args)))).toEqual({ path: 'items/a', deleted: true });
+  expect(JSON.parse(text(await session.call('read', 'artifacts.ArtifactData.get', child)))).toMatchObject({ data: { x: 3 } });
+  expect(text(await session.call('act', operation, args))).toContain('artifacts.ArtifactData.list');
 });
 
 it('limits ArtifactData.update to versioned field changes', async ({ onTestFinished }) => {

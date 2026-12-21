@@ -2053,8 +2053,8 @@
     },
     {
       "id": "mcp-artifacts--artifactdata-update-if_version",
-      "titre": "ArtifactData.update · if_version",
-      "quand": "Quand l’agent consulte le contrat de ArtifactData.update.",
+      "titre": "ArtifactData.update et delete · if_version",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.update ou ArtifactData.delete.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
@@ -2063,8 +2063,8 @@
     },
     {
       "id": "mcp-artifacts--artifactdata-update-doc_id",
-      "titre": "ArtifactData.update · doc_id",
-      "quand": "Quand l’agent consulte le contrat de ArtifactData.update.",
+      "titre": "ArtifactData.update et delete · doc_id",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.update ou ArtifactData.delete.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
@@ -2080,6 +2080,16 @@
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "Merge fields into an existing document. The page of the artifact reads and writes the same database. Pass data or file_path, not both. Nested objects merge field by field. Arrays and other values replace the old value. To remove a field, set it to {\"__delete__\": true}. Use artifacts.ArtifactData.set to create a document or replace it. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Limit the merged document to 256 KiB. Return path and version."
+    },
+    {
+      "id": "mcp-artifacts--artifactdata-delete-description",
+      "titre": "ArtifactData.delete · description",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.delete.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Delete one document permanently. Documents in nested collections under it stay. Delete each one separately. The page of the artifact reads and writes the same database. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. A new document with the same id starts again at version 1. Return path and deleted: true."
     },
     {
       "id": "mcp-artifacts--artifactdata-set-description",
@@ -2213,8 +2223,8 @@
     },
     {
       "id": "mcp-artifacts--artifactdata-get-url",
-      "titre": "ArtifactData.get, list, query, set et update · Lien",
-      "quand": "Quand l’agent consulte le contrat de ArtifactData.get, ArtifactData.list, ArtifactData.query, ArtifactData.set ou ArtifactData.update.",
+      "titre": "ArtifactData.get, list, query, set, update et delete · Lien",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.get, ArtifactData.list, ArtifactData.query, ArtifactData.set, ArtifactData.update ou ArtifactData.delete.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",

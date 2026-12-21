@@ -13,6 +13,8 @@ const artifactDataFields = {
   file_path: z.string().min(1).optional().describe('A JSON file in the case folder that contains the fields instead of data.'),
 };
 const versionSchema = z.number().int().min(1);
+const artifactDataDocId = getDocId('Get the document id from artifacts.ArtifactData.list.');
+const artifactDataVersion = versionSchema.describe('Get the version from artifacts.ArtifactData.get or artifacts.ArtifactData.list.');
 
 export const artifactToolContracts = {
   Artifact: {
@@ -166,9 +168,18 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
         inputSchema: {
           url: artifactDataUrl,
           collection: getCollection,
-          doc_id: getDocId('Get the document id from artifacts.ArtifactData.list.'),
+          doc_id: artifactDataDocId,
           ...artifactDataFields,
-          if_version: versionSchema.describe('Get the version from artifacts.ArtifactData.get or artifacts.ArtifactData.list.'),
+          if_version: artifactDataVersion,
+        },
+      },
+      delete: {
+        description: 'Delete one document permanently. Documents in nested collections under it stay. Delete each one separately. The page of the artifact reads and writes the same database. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. A new document with the same id starts again at version 1. Return path and deleted: true.',
+        inputSchema: {
+          url: artifactDataUrl,
+          collection: getCollection,
+          doc_id: artifactDataDocId,
+          if_version: artifactDataVersion,
         },
       },
       list: {
