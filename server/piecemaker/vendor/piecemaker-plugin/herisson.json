@@ -428,7 +428,9 @@
             "tabular_review",
             "colonnes"
           ],
-          "role": "Add question columns to a review."
+          "role": "Add, edit or remove columns. Get the lawyer's approval first. Set file to a review file from list_reviews. Send 1 to 40 questions. For a new column, set consigne. You can set nom and format. For tags, set etiquettes. To edit, set colonne to the number from read_review and include the fields to change. Existing answers stay unchanged. To remove a column and its answers, send only colonne and supprimer set to true. Returns the file and each changed column's number, name and format. Call rerun_review to fill new columns.",
+          "parametres": { "file": "--fichier", "questions": "--questions" },
+          "required": ["file", "questions"]
         },
         {
           "nom": "rerun_review",

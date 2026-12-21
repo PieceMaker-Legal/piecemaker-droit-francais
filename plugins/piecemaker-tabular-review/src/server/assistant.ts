@@ -7,7 +7,7 @@ import type { ClassificationFolder, Draft, Provider, Review, ReviewDetail, Revie
 import { classificationColumn, classifyColumn, DEFAULT_CLASSIFICATION, DEFAULT_MODEL, DEFAULT_PROVIDER, documentTitle, emptyColumns, hasActions, INDEX_MODEL, INDEX_TEMPLATE_NAME, isCaseIndex, isCellFilled, LEGACY_INDEX_NAMES, reviewCategory } from '../shared.js';
 import { addClassification, proposeClassification, readClassification, readClassificationProposal } from './classification.js';
 import { assertHostOrigin } from './classify.js';
-import { columnQuestions } from './column-questions.js';
+import { columnQuestions, reviewQuestionKeys, reviewQuestions } from './column-questions.js';
 import { listMarkdownDocuments } from './documents.js';
 import { deleteDraft, listDrafts, readDrafts, upsertDraft } from './drafts.js';
 import { assertProject, assertReviewFile, isInside, isRealPathInside, UserError } from './paths.js';
@@ -275,19 +275,29 @@ async function readOut(project: string, file: string, launchers: AssistantLaunch
 }
 
 async function editColumns(project: string, input: Input, launchers: AssistantLaunchers) {
-  const file = reviewName(project, input.fichier);
   const english = input.language === 'en';
+  const reviewCommand = english && input.command === 'add_columns';
+  const file = reviewCommand ? text(input.fichier) : path.basename(text(input.fichier));
+  if (reviewCommand && !file) throw new UserError('Set file to a review file from list_reviews.');
+  try {
+    assertReviewFile(project, file);
+  } catch (error) {
+    if (reviewCommand && error instanceof UserError) throw new UserError(`Unknown review: ${file}. Call list_reviews to get review files.`);
+    throw error;
+  }
   let questions = input.questions;
   const running = launchers.isRunning(project, file);
   if (english) {
-    const parsed = columnQuestions.safeParse(questions);
+    const parsed = (reviewCommand ? reviewQuestions : columnQuestions).safeParse(questions);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const field = issue.code === 'unrecognized_keys' ? '.' + issue.keys[0] : '';
       const path = issue.path.map(part => typeof part === 'number' ? `[${part}]` : '.' + String(part)).join('');
+      if (reviewCommand && field) throw new UserError(`Unknown parameter: questions${path}${field}. Expected keys: ${reviewQuestionKeys}.`);
+      if (reviewCommand && issue.code === 'too_small' && !path) throw new UserError('Add at least one question.');
       throw new UserError(`questions${path}${field}: ${issue.message}`);
     }
-    if (running) throw new UserError('Wait for the analysis to finish. Then call add_index_columns again.');
+    if (running) throw new UserError(`Wait for the analysis to finish. Then call ${reviewCommand ? 'add_columns' : 'add_index_columns'} again.`);
     questions = parsed.data;
   } else {
     if (running) throw new UserError('Attendez la fin de l’analyse pour modifier ses colonnes.');
@@ -305,13 +315,14 @@ async function editColumns(project: string, input: Input, launchers: AssistantLa
       const checkName = (name: string, index: number) => {
         const duplicate = review.columns.find(column => column.index !== index && key(column.name) === key(name));
         if (duplicate) {
+          if (reviewCommand) throw new UserError(`${source}.nom: Column Q${duplicate.index} already has the name "${duplicate.name}". Use a different name.`);
           const other = nameSources.get(duplicate.index) ?? `Column ${duplicate.index}`;
           throw new UserError(`${source}.nom: ${other} already has this name. Use a different name.`);
         }
         nameSources.set(index, source);
       };
       if (entry.colonne === undefined) {
-        if (review.columns.length >= MAX_COLUMNS) throw new UserError(english ? `${source}.consigne: The index can have up to ${MAX_COLUMNS} columns.` : `Une analyse tabulaire contient au plus ${MAX_COLUMNS} questions.`);
+        if (review.columns.length >= MAX_COLUMNS) throw new UserError(english ? `${source}.consigne: The ${reviewCommand ? 'review' : 'index'} can have up to ${MAX_COLUMNS} columns.` : `Une analyse tabulaire contient au plus ${MAX_COLUMNS} questions.`);
         const index = Math.max(-1, ...review.columns.map((column) => column.index)) + 1;
         const column = { index, ...columns([entry])[0] };
         if (english) {
@@ -322,7 +333,7 @@ async function editColumns(project: string, input: Input, launchers: AssistantLa
         continue;
       }
       const position = review.columns.findIndex((column) => column.index === Number(entry.colonne));
-      if (position < 0) throw new UserError(english ? `${source}.colonne: Column ${entry.colonne} was not found. Use a number from read_index.` : `Colonne introuvable : ${String(entry.colonne)}`);
+      if (position < 0) throw new UserError(english ? `${source}.colonne: Column ${entry.colonne} was not found. Use a number from ${reviewCommand ? 'read_review' : 'read_index'}.` : `Colonne introuvable : ${String(entry.colonne)}`);
       const target = review.columns[position];
       if (entry.supprimer === true) {
         if (english) result.removed.push(summary(target));
@@ -347,6 +358,7 @@ async function editColumns(project: string, input: Input, launchers: AssistantLa
     }
   });
   if (english) {
+    if (reviewCommand) return { fichier: file, ...result };
     const questionEdited = (questions as Input[]).some(entry => entry.colonne !== undefined &&
       (entry.consigne !== undefined || entry.format !== undefined || entry.etiquettes !== undefined));
     const message = [

@@ -1,3 +1,4 @@
+import { reviewQuestionKeys } from '../../../plugins/piecemaker-tabular-review/src/server/column-questions.js';
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
@@ -78,6 +79,9 @@ function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutc
     const path = parts.map((part, index) => typeof part === 'number' ? `[${part}]` : `${index ? '.' : ''}${String(part)}`).join('');
     if (issue.code === 'unrecognized_keys') {
       const keys = issue.keys.map(key => path ? `${path}.${key}` : key);
+      if (operation.id === 'features.tabular_review.add_columns' && parts[0] === 'questions') {
+        return `Unknown parameter: ${keys.join(', ')}. Expected keys: ${reviewQuestionKeys}.`;
+      }
       const parameters = Object.keys(operationInputSchema(operation).properties ?? {});
       return `Unknown parameter: ${keys.join(', ')}.` + (path ? '' : ` Parameters: ${parameters.join(', ') || 'none'}.`);
     }

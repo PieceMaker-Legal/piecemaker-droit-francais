@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { columnQuestions } from '../../../plugins/piecemaker-tabular-review/src/server/column-questions.js';
+import { columnQuestions, reviewQuestions } from '../../../plugins/piecemaker-tabular-review/src/server/column-questions.js';
 import { APPEL_SIEGES, BULLETIN_PUBLICATIONS, CAA_VILLES, CASSATION_MATIERES, COLUMN_FORMATS, LEBON_PUBLICATIONS, PREMIERE_INSTANCE_TYPES, RESEARCH_SOURCES, REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
 import { threadToolContracts } from '../../piecemaker/vendor/mcp/fil/contracts.mjs';
 import { orchestratorToolContracts } from '../../piecemaker/vendor/mcp/orchestrateur/contracts.mjs';
@@ -214,6 +214,13 @@ function commandArguments(id: string): Record<string, z.ZodType> | undefined {
       })).min(1, 'add at least one question').max(40, 'use at most 40 questions').describe('Full list of 1 to 40 questions.'),
       template: z.string().trim().min(1).optional().describe('ID of the template to replace.'),
     };
+    case 'add_columns': {
+      const message = 'Set file to a review file from list_reviews';
+      return {
+        file: z.string({ error: message }).trim().min(1, message).describe('Review file from list_reviews.'),
+        questions: reviewQuestions,
+      };
+    }
     case 'add_index_columns': return { questions: columnQuestions };
     case 'read_index': return {
       document: z.string().trim().min(1, 'Enter text').optional().describe('Text in the document title or source path. The search ignores case and uses NFC.'),

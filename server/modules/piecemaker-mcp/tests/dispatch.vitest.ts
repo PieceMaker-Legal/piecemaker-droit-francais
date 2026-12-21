@@ -128,6 +128,12 @@ describe('dispatch des opérations Node', () => {
       expect(await session.call('act', 'features.case.convert_documents', { documents: 'a.pdf' })).toMatchObject({
         message: 'Invalid arguments. documents: must be an array of strings.',
       });
+      const addColumns = (args: Record<string, unknown>) => session.call('act', 'features.tabular_review.add_columns', args);
+      expect(await addColumns({})).toMatchObject({ message: expect.stringContaining('Set file to a review file from list_reviews.') });
+      expect(await addColumns({ file: 'example.json', questions: [] })).toMatchObject({ message: expect.stringContaining('Add at least one question.') });
+      expect(await addColumns({ file: 'example.json', questions: [{ titre: 'Test', consigne: 'Date' }] })).toMatchObject({
+        message: expect.stringContaining('questions[0].titre. Expected keys: nom, consigne, format, etiquettes, colonne, supprimer.'),
+      });
       for (const questions of ['a', {}, []]) {
         expect(await session.call('act', 'features.case.add_index_columns', { questions })).toMatchObject({
           message: 'Invalid arguments. questions: Use an array of 1 to 40 objects.',

@@ -28,3 +28,8 @@ const question = z.strictObject({
 const arrayError = 'Use an array of 1 to 40 objects';
 export const columnQuestions = z.array(question, { error: arrayError })
   .min(1, arrayError).max(40, arrayError).describe('Add, edit or remove 1 to 40 columns.');
+
+export const reviewQuestionKeys = Object.keys(question.shape).join(', ');
+export const reviewQuestions = z.array(question.safeExtend({
+  colonne: question.shape.colonne.describe('Column number from read_review. To edit, include at least one field.'),
+}), { error: arrayError }).min(1, 'Add at least one question').max(40, arrayError).describe('Add, edit or remove 1 to 40 columns.');

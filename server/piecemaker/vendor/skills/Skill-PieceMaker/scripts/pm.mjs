@@ -895,6 +895,17 @@ function preparedReview(result) {
   ].join('\n');
 }
 
+function changedColumns({ fichier, added, edited, removed }) {
+  const lines = [`File: ${fichier}`];
+  for (const [label, columns] of [['Added', added], ['Edited', edited], ['Removed', removed]]) {
+    if (columns.length) lines.push(label + ':');
+    for (const { number, name, format } of columns) lines.push(`Q${number}: ${name} | Format: ${format}`);
+  }
+  if (added.length) lines.push(`Call rerun_review with file ${fichier} to fill the new columns.`);
+  else lines.push(`Call read_review with file ${fichier} to check the changes.`);
+  return lines.join('\n');
+}
+
 async function tabularReview(api, positional, flags, resolved) {
   const action = positional[1];
   if (!REVIEW_ACTIONS.includes(action)) usage('tabular_review attend une action connue.');
@@ -902,17 +913,19 @@ async function tabularReview(api, positional, flags, resolved) {
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
   if (action === 'lire') return readReview(api, project, flags);
   if (action === 'lancer' && !value(flags.projet)?.trim()) throw new Error('Set draft to the draft ID from prepare_review.');
-  const language = action === 'preparer' || action === 'lancer' ? 'en' : undefined;
+  if (action === 'colonnes' && !value(flags.fichier)?.trim()) throw new Error('Set file to a review file from list_reviews.');
+  const language = ['preparer', 'lancer', 'colonnes'].includes(action) ? 'en' : undefined;
   await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet, language });
   if (action === 'create_template') return createTemplate(api.tabularFn, project, flags);
   if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));
   const input = reviewInput(flags);
   if (language) input.language = language;
+  if (action === 'colonnes') input.command = 'add_columns';
   if (action === 'preparer') {
     if (String(flags.documents).trimStart().startsWith('[')) input.documents = parseJson(flags.documents, 'documents');
   }
   const result = await api.tabularFn({ ...input, action, project });
-  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : action === 'lancer' ? startedReview(result) : JSON.stringify(result);
+  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : action === 'lancer' ? startedReview(result) : action === 'colonnes' ? changedColumns(result) : JSON.stringify(result);
   if (result?.index) {
     const target = { ...voletTarget(project, 'index'), view: 'index-analysis' };
     return withNotice(text, await followPanel(api, panelRequest(project, target), target));
