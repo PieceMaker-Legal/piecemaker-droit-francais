@@ -1049,6 +1049,30 @@ it.each<[Record<string, unknown>, string]>([
   }
 });
 
+it('describes only the artifact unpin operation', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.unpin'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.unpin');
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toBe('Unpin the artifact only when the lawyer asks. artifacts.Artifact.list with scope pinned then omits it, and its button in the Artifacts tab shows "Épingler". This action does not delete the artifact or change its content. If the artifact is not pinned, nothing changes. To pin it again, call artifacts.Artifact.pin.');
+  expect(inputSchema.required).toEqual(['url']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url']);
+  expect(inputSchema.properties).toMatchObject({ url: { type: 'string', minLength: 1, description: 'The artifact link or ID to unpin.' } });
+});
+
+it.each<[Record<string, unknown>, string]>([
+  [{}, 'url: required string.'],
+  [{ url: '' }, 'url: must not be empty.'],
+  [{ url: 'example', x: true }, 'Unknown parameter: x. Parameters: url.'],
+])('rejects invalid artifact unpin arguments %#', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.Artifact.unpin', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
 it('describes only the artifact delete operation', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.delete'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.delete');

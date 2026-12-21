@@ -443,6 +443,17 @@ for (const action of ['open', 'pin']) {
   });
 }
 
+test('unpin suggests list only for a missing regular artifact', async () => {
+  const { call } = await connect();
+  const request = (url) => call('Artifact', { action: 'unpin', url });
+  assert.deepEqual(await request('piecemaker://artifact/example'), {
+    error: true, text: 'not_found: No artifact found at piecemaker://artifact/example. Call artifacts.Artifact.list to see the artifact links.',
+  });
+  assert.deepEqual(await request('piecemaker://artifact/vue-personnalisee'), {
+    error: true, text: 'not_found: The custom view does not exist yet.',
+  });
+});
+
 test('open reports an unconfirmed display without CLI output', async () => {
   const { call, write } = await connect({ pmResult: { code: 1, stderr: 'Affichage non confirmé.' } });
   write('page.html', PAGE);

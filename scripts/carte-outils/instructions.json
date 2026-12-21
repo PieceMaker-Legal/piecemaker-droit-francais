@@ -1612,6 +1612,26 @@
       "ancre": "The artifact link or ID to pin."
     },
     {
+      "id": "mcp-artifacts--unpin",
+      "titre": "Description (Artifact.unpin)",
+      "quand": "À la consultation de artifacts.Artifact.unpin.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Unpin the artifact only when the lawyer asks. artifacts.Artifact.list with scope pinned then omits it, and its button in the Artifacts tab shows \"Épingler\". This action does not delete the artifact or change its content. If the artifact is not pinned, nothing changes. To pin it again, call artifacts.Artifact.pin."
+    },
+    {
+      "id": "mcp-artifacts--unpin-url",
+      "titre": "Paramètre url (Artifact.unpin)",
+      "quand": "À la consultation de artifacts.Artifact.unpin.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The artifact link or ID to unpin."
+    },
+    {
       "id": "mcp-artifacts--open",
       "titre": "Description (Artifact.open)",
       "quand": "À la consultation de artifacts.Artifact.open.",
@@ -1654,7 +1674,7 @@
     {
       "id": "mcp-artifacts--open-missing-view",
       "titre": "Vue personnalisée absente",
-      "quand": "Si Artifact.open ou Artifact.pin ne trouve pas la vue personnalisée.",
+      "quand": "Si Artifact.open, Artifact.pin ou Artifact.unpin ne trouve pas la vue personnalisée.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",

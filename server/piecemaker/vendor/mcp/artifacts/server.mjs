@@ -163,9 +163,10 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       if (customView) return text(header(result, ['Preview: Agent › Vue personnalisée']));
       return text([header(result, [`published: ${result.published_files.join(', ')}`]), result.created ? `\nShown in the Artifacts tab. Give the lawyer the link ${result.url}.` : '\nThe Artifacts tab shows the new version.'].join('\n'));
     } catch (error) {
-      if (['read', 'list', 'publish', 'save_view', 'delete', 'open', 'pin'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
-        if (['open', 'pin'].includes(action) && idOf(input.url) === CUSTOM_VIEW_ID) {
-          error.message = 'The custom view does not exist yet. If the lawyer asks for one, create it with artifacts.Artifact.save_view.';
+      if (['read', 'list', 'publish', 'save_view', 'delete', 'open', 'pin', 'unpin'].includes(action) && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) {
+        if (['open', 'pin', 'unpin'].includes(action) && idOf(input.url) === CUSTOM_VIEW_ID) {
+          error.message = 'The custom view does not exist yet.';
+          if (action !== 'unpin') error.message += ' If the lawyer asks for one, create it with artifacts.Artifact.save_view.';
         } else if (action === 'read' && input.url === urlOf(CUSTOM_VIEW_ID)) {
           error.message = 'the custom view is empty. Call artifacts.Artifact.save_view to create it.';
         } else {
