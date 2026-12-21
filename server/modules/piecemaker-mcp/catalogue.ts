@@ -160,6 +160,13 @@ const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'write_board': {
+      const pathError = 'Set path to a board path, for example projects/cabinet/notes or projects/cabinet/matters/<id>. Do not use a file path';
+      return {
+        path: z.string({ error: pathError }).min(1, pathError).describe('Board document path, for example projects/cabinet/notes or projects/cabinet/matters/<id>.'),
+        data: z.record(z.string(), z.unknown(), { error: 'Set data to a JSON object with the document fields' }).describe('JSON object with the document fields. Supplied fields replace existing values. All other fields stay unchanged.'),
+      };
+    }
     case 'prepare_review': {
       const option = (options: { value: string }[]) => z.enum(options.map(entry => entry.value));
       return {
@@ -299,7 +306,6 @@ const featureFields: Record<string, z.ZodType> = {
   }).describe('Complete folder tree for the lawyer to review.'),
   search: z.record(z.string(), z.unknown()).describe('Search settings.'),
   exhibits: z.array(z.string(), { error: exhibitPathsMessage }).min(1, exhibitPathsMessage).describe('File paths relative to the case root in exhibit order.'),
-  data: z.record(z.string(), z.unknown()).describe('Matter board document contents.'),
   path: z.string().min(1, 'Set path to a board path, for example projects/cabinet/matters').describe('Board path, for example projects/cabinet/matters or projects/cabinet/matters/<id>.'),
   file: z.string().describe('Path to the review or Catala file.'),
   project: z.string().describe('Project ID.'),

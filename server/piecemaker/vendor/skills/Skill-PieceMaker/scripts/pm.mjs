@@ -102,8 +102,8 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       or <goal>-suivi.json for another goal. Omit --suivi to check all files.
   suivi_dossiers lire PATH
       Read a board document or its direct children. Use projects/cabinet/matters to list matters.
-  suivi_dossiers ecrire <chemin> --json '{...}'
-      écrit un document du Matter board
+  suivi_dossiers ecrire PATH --json '{...}'
+      Write a board document. Supply a JSON object with the fields to change.
 
   docx note <document.docx> <N> (--piece PATH | --juridique ID) --extrait "TEXT" [--contexte "TEXT"] [--type footnote|endnote] [--feuille SHEET --cellule CELL] [--date YYYY-MM-DD]
       Link an exact excerpt to the displayed note number, starting at 1.
@@ -1042,11 +1042,12 @@ async function suiviDossiers(api, positional, flags, resolved) {
     if (!chemin) throw new Error('Set path to a board path, for example projects/cabinet/matters.');
     return api.suiviFn({ commande, chemin, cwd, language: 'en' });
   }
-  if (!chemin) usage(`suivi_dossiers ${commande} attend un chemin.`);
-  if (!value(flags.json)) usage('suivi_dossiers ecrire attend --json.');
+  if (!chemin) throw new Error('Set path to a board path, for example projects/cabinet/notes or projects/cabinet/matters/<id>. Do not use a file path.');
+  const dataError = 'Set data to a JSON object with the document fields.';
   let donnees;
-  try { donnees = JSON.parse(String(flags.json)); } catch { usage('--json : JSON illisible.'); }
-  return api.suiviFn({ commande, chemin, donnees, cwd });
+  try { donnees = JSON.parse(String(flags.json)); } catch { throw new Error(dataError); }
+  if (!donnees || typeof donnees !== 'object' || Array.isArray(donnees)) throw new Error(dataError);
+  return api.suiviFn({ commande, chemin, donnees, cwd, language: 'en' });
 }
 
 async function docx(api, positional, flags, resolved) {

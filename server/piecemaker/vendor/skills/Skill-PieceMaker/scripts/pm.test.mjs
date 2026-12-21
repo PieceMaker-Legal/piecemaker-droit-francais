@@ -979,3 +979,13 @@ test('read_board requests English and explains the board path', async () => {
   assert.match(await run([...args, '--help'], { deps }), /suivi_dossiers lire PATH\s+Read .*projects\/cabinet\/matters/);
   await assert.rejects(run(args, { deps }), /^Error: Set path to a board path/);
 });
+
+test('write_board requests English and explains missing or invalid data', async () => {
+  const deps = { suiviFn: async (body) => body };
+  const chemin = 'projects/cabinet/notes';
+  const args = ['suivi_dossiers', 'ecrire', chemin];
+  assert.deepEqual(await run([...args, '--json', '{}'], { deps }), { commande: 'ecrire', chemin, donnees: {}, cwd: process.cwd(), language: 'en' });
+  for (const flags of [[], ['--json', 'x'], ['--json', '"x"']]) {
+    await assert.rejects(run([...args, ...flags], { deps }), { message: 'Set data to a JSON object with the document fields.' });
+  }
+});

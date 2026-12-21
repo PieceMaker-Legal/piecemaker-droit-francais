@@ -470,3 +470,24 @@ it('gives a board path example when read_board receives an empty path', async ()
     await session.close();
   }
 });
+
+it('explains write_board paths, merge rules, file effects and checks', () => {
+  const result = describeOperations('dossier', { operations: ['features.deadlines.write_board'] });
+  const operation = result.ok && result.operations[0]?.disponible && result.operations[0];
+  const role = operation && operation.description;
+  expect(role).toMatch(/Suivi des dossiers.*key dates.*projects\/cabinet\/notes.*projects\/cabinet\/matters\/<id>.*JSON object.*replace.*other fields.*deadline file.*read_board.*verify_deadlines/);
+  expect(role && role.length).toBeLessThanOrEqual(800);
+  expect(operation).toMatchObject({ inputSchema: { properties: { data: { description: expect.stringMatching(/JSON object.*replace.*other fields/) } } } });
+});
+
+it('requests a JSON object for missing or invalid write_board data', async () => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    for (const data of [undefined, 'x']) {
+      expect(await session.call('act', 'features.deadlines.write_board', { path: 'projects/cabinet/notes', data }))
+        .toMatchObject({ refused: true, message: 'Invalid arguments. data: Set data to a JSON object with the document fields.' });
+    }
+  } finally {
+    await session.close();
+  }
+});

@@ -532,7 +532,7 @@
             "suivi_dossiers",
             "ecrire"
           ],
-          "role": "Write a document of the Matter board.",
+          "role": "The Suivi des dossiers board shows the firm's matters and their key dates. Use a board document path such as projects/cabinet/notes or projects/cabinet/matters/<id>. Use an existing matter ID. Do not use a file path. Set data to a JSON object. The tool creates a new document or merges data into an existing document. Supplied fields replace their values. All other fields stay unchanged. A matter write updates the matter field in its deadline file. Changes to keyDates can mark deadlines as done. Other documents stay in the board database. Call read_board to check the document. Call verify_deadlines to check the dates again.",
           "parametres": {
             "path": "#",
             "data": "--json"

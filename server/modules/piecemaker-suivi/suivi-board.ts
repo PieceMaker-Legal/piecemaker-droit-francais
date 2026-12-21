@@ -14,6 +14,7 @@ import type { createSuiviService } from './suivi-service.js';
 type Json = Record<string, unknown>;
 type Suivi = ReturnType<typeof createSuiviService>;
 
+const WRITE_PATH_ERROR = 'Set path to a board path, for example projects/cabinet/notes or projects/cabinet/matters/<id>. Do not use a file path.';
 const BOARD = 'cabinet';
 const BOARD_NAME = 'Dossiers';
 const MATTERS = `projects/${BOARD}/matters/`;
@@ -94,10 +95,14 @@ export function createBoardService(getDatabase: () => Database.Database, suivi: 
 
   const central = () => Object.fromEntries((database.prepare('SELECT path, data_json FROM pm_board_docs').all() as Array<{ path: string; data_json: string }>).map((row) => [row.path, JSON.parse(row.data_json) as Json]));
   const save = database.prepare('INSERT INTO pm_board_docs VALUES(?,?) ON CONFLICT(path) DO UPDATE SET data_json=excluded.data_json');
-  const targetOf = async (docPath: string) => {
+  const targetOf = async (docPath: string, english = false) => {
     if (!isMatterDoc(docPath)) return null;
     for (const { project_path: root } of suivi.projects()) {
-      for (const fichier of [SUIVI_NAME, ...await suivi.files(root, true)]) if (`${MATTERS}${dossierMatterId(root, fichier)}` === docPath) return { root, fichier };
+      const files = await suivi.files(root, true).catch((error: unknown) => {
+        if (english && (error instanceof SyntaxError || error instanceof TypeError)) throw new TypeError('Check that Roadmap.json and each Timeline.json contain a valid JSON object. Then try again.');
+        throw error;
+      });
+      for (const fichier of [SUIVI_NAME, ...files]) if (`${MATTERS}${dossierMatterId(root, fichier)}` === docPath) return { root, fichier };
     }
     return null;
   };
@@ -128,9 +133,10 @@ export function createBoardService(getDatabase: () => Database.Database, suivi: 
     await writeFile(`${file}.tmp`, `${JSON.stringify(raw, null, 2)}\n`);
     await rename(`${file}.tmp`, file);
   };
-  const writeMatter = async ({ root, fichier }: { root: string; fichier: string }, op: string, data: Json | undefined, base: unknown[] | undefined) => {
+  const writeMatter = async ({ root, fichier }: { root: string; fichier: string }, op: string, data: Json | undefined, base: unknown[] | undefined, english: boolean) => {
     if (roadmapOf(root)) {
       const snapshot = op === 'delete' ? null : await suivi.read(root, fichier).catch(() => null);
+      if (english && op === 'update' && snapshot?.absent) throw new TypeError('Restore Timeline.json for this matter. Then call verify_deadlines.');
       const marks: Array<{ echeance: string } & Json> = [];
       brainSuiviWrite(root, fichier, op === 'delete' ? 'delete' : op === 'set' ? 'set' : 'update', (current) => {
         const raw: Json = current ?? {};
@@ -146,14 +152,14 @@ export function createBoardService(getDatabase: () => Database.Database, suivi: 
         return { matter, evenements: raw.evenements, echeances: raw.echeances };
       });
       for (const { echeance, ...mark } of marks) await suivi.mark(root, echeance, mark, fichier).catch(() => undefined);
-      return;
+      return 'Timeline.json';
     }
     const file = path.join(root, suiviPath(fichier));
     if (op === 'delete') { await rename(file, `${file}${DELETED_SUFFIX}`); return; }
     if (op === 'set') await rename(`${file}${DELETED_SUFFIX}`, file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
-    const code = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT' && op === 'set') return '{}'; if (error.code === 'ENOENT') throw new TypeError(`Aucun ${suiviPath(fichier)} pour ce dossier.`); throw error; });
+    const code = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT' && op === 'set') return '{}'; if (error.code === 'ENOENT') throw new TypeError(english ? `Restore ${fichier} before you update this matter.` : `Aucun ${suiviPath(fichier)} pour ce dossier.`); throw error; });
     const raw = parseRaw(code);
-    if (!raw) throw new TypeError(`${suiviPath(fichier)} illisible : corrige le fichier avant de modifier ce dossier.`);
+    if (!raw) throw new TypeError(english ? `Fix the JSON object in ${fichier} before you update this matter.` : `${suiviPath(fichier)} illisible : corrige le fichier avant de modifier ce dossier.`);
     raw.evenements ??= {};
     raw.echeances ??= {};
     const snapshot = await suivi.read(root, fichier).catch(() => null);
@@ -169,21 +175,22 @@ export function createBoardService(getDatabase: () => Database.Database, suivi: 
     const ordered = { matter: raw.matter, evenements: raw.evenements, echeances: raw.echeances };
     await writeFileAtomic(file, ordered);
     for (const { echeance, ...mark } of marks) await suivi.mark(root, echeance, mark, fichier).catch(() => undefined);
+    return fichier;
   };
 
   let queue: Promise<unknown> = Promise.resolve();
   const enqueue = <T>(task: () => Promise<T>) => { const run = queue.then(task, task); queue = run.catch(() => undefined); return run; };
 
-  const write = (op: unknown, docPath: unknown, data: unknown, base?: unknown) => enqueue(async () => {
+  const write = (op: unknown, docPath: unknown, data: unknown, base?: unknown, english = false) => enqueue(async () => {
     if (typeof docPath !== 'string' || !/^[A-Za-z0-9][^\0]*$/.test(docPath) || docPath.includes('..')) throw new TypeError('Chemin invalide.');
     if (!['set', 'update', 'delete'].includes(op as string)) throw new TypeError('Opération : set, update ou delete.');
     if (op !== 'delete' && !isObject(data)) throw new TypeError('Données : objet attendu.');
-    const matter = await targetOf(docPath);
-    if (matter) return writeMatter(matter, op as string, data as Json | undefined, Array.isArray(base) ? base : undefined);
-    if (isMatterDoc(docPath) && op !== 'delete') throw new TypeError("Un dossier vient de son fichier de suivi : il ne s'ajoute pas au tableau.");
+    const matter = await targetOf(docPath, english);
+    if (matter) return writeMatter(matter, op as string, data as Json | undefined, Array.isArray(base) ? base : undefined, english);
+    if (isMatterDoc(docPath) && op !== 'delete') throw new TypeError(english ? 'Use an existing matter ID. Call read_board with projects/cabinet/matters to get the IDs.' : "Un dossier vient de son fichier de suivi : il ne s'ajoute pas au tableau.");
     if (op === 'delete') { database.prepare('DELETE FROM pm_board_docs WHERE path=?').run(docPath); return; }
     const existing = central()[docPath];
-    if (op === 'update' && !existing) throw new TypeError(`Document absent : ${docPath}`);
+    if (op === 'update' && !existing) throw new TypeError(english ? 'Document not found. Check the path with read_board and try again.' : `Document absent : ${docPath}`);
     save.run(docPath, JSON.stringify(op === 'set' ? data : merge(existing, data as Json)));
   });
 
@@ -207,12 +214,15 @@ export function createBoardService(getDatabase: () => Database.Database, suivi: 
     write,
     read,
     async command(input: Json) {
+      const english = input.language === 'en';
+      if (english && input.commande === 'ecrire' && (typeof input.chemin !== 'string' || !/^[A-Za-z0-9][^\0\\]*$/.test(input.chemin) || input.chemin.includes('..'))) throw new TypeError(WRITE_PATH_ERROR);
       if (typeof input.chemin !== 'string' || !input.chemin) throw new TypeError(input.commande === 'lire' && input.language === 'en' ? 'Set path to a board path, for example projects/cabinet/matters.' : 'chemin requis (ex. projects/cabinet/requests/<id>).');
       if (input.commande === 'lire') return JSON.stringify(await read(input.chemin), null, 2);
       const data = parseRaw(typeof input.donnees === 'string' ? input.donnees : JSON.stringify(input.donnees ?? null));
-      if (!data) throw new TypeError('donnees : objet JSON attendu.');
-      const exists = await targetOf(input.chemin) !== null || central()[input.chemin] !== undefined;
-      await write(exists ? 'update' : 'set', input.chemin, data);
+      if (!data) throw new TypeError(english ? 'Set data to a JSON object with the document fields.' : 'donnees : objet JSON attendu.');
+      const exists = await targetOf(input.chemin, english) !== null || central()[input.chemin] !== undefined;
+      const file = await write(exists ? 'update' : 'set', input.chemin, data, undefined, english);
+      if (english) return `Written: ${input.chemin}.` + (file ? ` Updated the matter in its deadline file ${file}.` : '');
       return `Écrit : ${input.chemin}`;
     },
   };

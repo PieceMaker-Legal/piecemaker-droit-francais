@@ -507,10 +507,13 @@ test('avec un brain, le suivi vit dans le Timeline.json de son goal et le tablea
   const matter = (await board.current()).docs[matterPath] as { client?: string; parties?: Array<Record<string, string>> };
   assert.equal(matter.client, 'Société Exemple SAS');
   assert.deepEqual(matter.parties, [{ name: 'Jean Dupont', role: 'adverse', entityType: 'person' }, { name: 'Société Exemple SAS', role: 'client', entityType: 'organisation' }]);
-  await board.write('update', matterPath, { client: 'Autre', summary: 'Appel du jugement.' });
+  const result = await board.command({ commande: 'ecrire', language: 'en', chemin: matterPath, donnees: { client: 'Autre', summary: 'Appel du jugement.' } });
+  assert.equal(result, `Written: ${matterPath}. Updated the matter in its deadline file Timeline.json.`);
   const written = JSON.parse(fs.readFileSync(timeline, 'utf8')).matter;
   assert.equal(written.summary, 'Appel du jugement.');
   assert.equal(written.client, undefined);
+  fs.writeFileSync(timeline, '[]');
+  await assert.rejects(board.command({ commande: 'ecrire', language: 'en', chemin: matterPath, donnees: {} }), /Timeline.json.*valid JSON object/);
 });
 
 test('verify_deadlines rejects paths with one correction', async () => {
@@ -558,4 +561,38 @@ test('read_board rejects file paths before reading and lists matter IDs for unkn
   for (const key of ['/etc/hosts', '../x', 'a..b', 'a\\b']) {
     await assert.rejects(read(key), { message: 'Set path to a board path, for example projects/cabinet/matters. Do not use a file path.' });
   }
+});
+
+test('write_board reports only the file name for a matter and merges board documents', async () => {
+  const { board, matterPath, file, raw } = boardFixture();
+  const write = (chemin: string, donnees: object) => board.command({ commande: 'ecrire', language: 'en', chemin, donnees });
+  fs.writeFileSync(file, '{}');
+  assert.equal(await write(matterPath, { name: 'Exemple' }), `Written: ${matterPath}. Updated the matter in its deadline file suivi.json.`);
+  assert.equal(raw().matter.name, 'Exemple');
+  const notes = 'projects/cabinet/notes';
+  assert.equal(await write(notes, { a: 1, b: 2 }), `Written: ${notes}.`);
+  await write(notes, { b: 3 });
+  assert.deepEqual(await board.read(notes), { a: 1, b: 3 });
+});
+
+test('write_board rejects file paths before it reads the board', async () => {
+  const { board, db } = boardFixture();
+  db.close();
+  for (const chemin of ['', '/etc/hosts', '../x', 'a\\b']) {
+    await assert.rejects(board.command({ commande: 'ecrire', language: 'en', chemin, donnees: {} }), {
+      message: 'Set path to a board path, for example projects/cabinet/notes or projects/cabinet/matters/<id>. Do not use a file path.',
+    });
+  }
+});
+
+test('write_board explains how to fix matter errors and keeps UI errors in French', async () => {
+  const { board, matterPath, file } = boardFixture();
+  const write = (chemin: string) => board.command({ commande: 'ecrire', language: 'en', chemin, donnees: {} });
+  await assert.rejects(write('projects/cabinet/matters/unknown'), /existing matter ID.*read_board/);
+  await assert.rejects(write(matterPath), /Restore suivi.json/);
+  fs.writeFileSync(file, '{');
+  await assert.rejects(write(matterPath), /Fix.*suivi.json/);
+  await assert.rejects(board.write('update', matterPath, {}), /illisible/);
+  await assert.rejects(board.write('update', 'projects/cabinet/notes', {}), /Document absent/);
+  await assert.rejects(board.write('update', 'projects/cabinet/notes', {}, undefined, true), /Document not found.*read_board/);
 });
