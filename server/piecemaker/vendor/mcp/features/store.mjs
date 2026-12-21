@@ -43,6 +43,7 @@ function checkData(data, featureOp) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('invalid_argument', 'data must be an object.');
   if (depthOf(data) > LIMITS.depth) fail('invalid_argument', `data is nested deeper than ${LIMITS.depth} levels.`);
   if (Buffer.byteLength(JSON.stringify(data)) > LIMITS.bytes) {
+    if (featureOp === 'str_replace') fail('invalid_argument', `new_str: the document would be larger than ${LIMITS.bytes / 1024} KiB. Use a shorter new_str.`);
     if (featureOp === 'update') fail('invalid_argument', `data: the merged document would be larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
     if (featureOp === 'set') fail('invalid_argument', `data: larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
     fail('invalid_argument', `data is larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
@@ -229,10 +230,19 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
       if (!current) fail('not_found', `"${docPath}" does not exist.`);
       const { field, old_str: oldText, new_str: newText, replace_all: replaceAll } = operation;
       const text = Object.hasOwn(current.data, String(field)) ? current.data[field] : undefined;
-      if (typeof text !== 'string') fail('invalid_argument', `"${field}" is not a top-level string field.`);
+      if (featureVersionMessages && oldText === newText) fail('invalid_argument', 'new_str: must differ from old_str.');
+      if (featureVersionMessages && text === undefined && field.includes('.')) fail('invalid_argument', `field: "${field}" is not a top-level field. str_replace changes only top-level string fields. Use features.FeatureData.update for nested fields.`);
+      if (featureVersionMessages && text === undefined) fail('invalid_argument', `field: "${field}" not found in the document. Read the document with features.FeatureData.get to see its fields.`);
+      if (typeof text !== 'string') fail('invalid_argument', featureVersionMessages
+        ? `field: "${field}" is not a string. Use features.FeatureData.update to change it.`
+        : `"${field}" is not a top-level string field.`);
       const count = oldText ? text.split(oldText).length - 1 : 0;
-      if (!count) fail('invalid_argument', `old_str is absent from "${field}".`);
-      if (count > 1 && !replaceAll) fail('invalid_argument', `old_str is not unique in "${field}" (${count} times): give more context or replace_all.`);
+      if (!count) fail('invalid_argument', featureVersionMessages
+        ? `old_str: not found in "${field}". The match is case-sensitive. Read the document with features.FeatureData.get.`
+        : `old_str is absent from "${field}".`);
+      if (count > 1 && !replaceAll) fail('invalid_argument', featureVersionMessages
+        ? `old_str: found ${count} times in "${field}". Add more text around it, or set replace_all to true.`
+        : `old_str is not unique in "${field}" (${count} times): give more context or replace_all.`);
       return write({ ...current.data, [field]: replaceAll ? text.split(oldText).join(String(newText ?? '')) : text.replace(oldText, () => String(newText ?? '')) });
     }
     if (op === 'delete') {

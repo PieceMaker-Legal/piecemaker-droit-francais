@@ -163,6 +163,66 @@ test('FeatureData update rejects empty data without changing the version', async
   assert.equal(JSON.parse((await call('FeatureData', { ...note, action: 'get' })).text).version, 1);
 });
 
+test('FeatureData str_replace describes literal matching and versioning', async () => {
+  const { featureToolContracts } = await import('./contracts.mjs');
+  assert.equal(featureToolContracts.FeatureData.actions.str_replace.description, 'Replace exact text in one top-level string field of an existing document. The match is case-sensitive and literal (no pattern). old_str must occur once, unless replace_all is true. No match is an error. Use update to change other fields or nested fields. Pass version from features.FeatureData.get or features.FeatureData.list as if_version. Return path and version only; call features.FeatureData.get to see the new text.');
+});
+
+test('FeatureData str_replace describes its parameters', async () => {
+  const { featureToolContracts } = await import('./contracts.mjs');
+  const { inputSchema } = featureToolContracts.FeatureData.actions.str_replace;
+  assert.equal(inputSchema.field.description, 'Name of a top-level string field.');
+  assert.equal(inputSchema.old_str.description, 'Exact text to find. It must occur once, unless replace_all is true.');
+  assert.equal(inputSchema.new_str.description, 'Replacement text. Use "" to remove old_str.');
+  assert.equal(inputSchema.replace_all.description, 'Replace every occurrence of old_str. Default false.');
+  assert.equal(inputSchema.if_version.description, 'Version from features.FeatureData.get or features.FeatureData.list.');
+});
+
+const replacement = { ...note, action: 'str_replace', field: 'text', old_str: 'a', new_str: 'b', if_version: 1 };
+
+test('FeatureData str_replace rejects unchanged text', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { text: 'a', count: 2 } });
+  const same = await call('FeatureData', { ...replacement, new_str: 'a' });
+  assert.deepEqual(same, { error: true, text: 'Invalid arguments. new_str: must differ from old_str.' });
+  assert.equal(JSON.parse((await call('FeatureData', { ...note, action: 'get' })).text).version, 1);
+});
+
+test('FeatureData str_replace distinguishes missing and non-string fields', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { text: 'a', count: 2 } });
+  const missing = await call('FeatureData', { ...replacement, field: 'x' });
+  assert.deepEqual(missing, { error: true, text: 'Invalid arguments. field: "x" not found in the document. Read the document with features.FeatureData.get to see its fields.' });
+  const type = await call('FeatureData', { ...replacement, field: 'count' });
+  assert.deepEqual(type, { error: true, text: 'Invalid arguments. field: "count" is not a string. Use features.FeatureData.update to change it.' });
+});
+
+test('FeatureData str_replace accepts dotted names only for exact top-level fields', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { meta: { auteur: 'a' }, 'meta.titre': 'a' } });
+  const nested = await call('FeatureData', { ...replacement, field: 'meta.auteur' });
+  assert.deepEqual(nested, { error: true, text: 'Invalid arguments. field: "meta.auteur" is not a top-level field. str_replace changes only top-level string fields. Use features.FeatureData.update for nested fields.' });
+  await call('FeatureData', { ...replacement, field: 'meta.titre' });
+  const document = JSON.parse((await call('FeatureData', { ...note, action: 'get' })).text);
+  assert.deepEqual(document.data, { meta: { auteur: 'a' }, 'meta.titre': 'b' });
+});
+
+test('FeatureData str_replace reports missing and repeated matches', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { text: 'aa' } });
+  const absent = await call('FeatureData', { ...replacement, old_str: 'A' });
+  assert.deepEqual(absent, { error: true, text: 'Invalid arguments. old_str: not found in "text". The match is case-sensitive. Read the document with features.FeatureData.get.' });
+  const multiple = await call('FeatureData', replacement);
+  assert.deepEqual(multiple, { error: true, text: 'Invalid arguments. old_str: found 2 times in "text". Add more text around it, or set replace_all to true.' });
+});
+
+test('FeatureData str_replace identifies oversized replacements', async () => {
+  const { call } = await connect();
+  await call('FeatureData', { ...note, action: 'set', data: { text: 'a', count: 2 } });
+  const size = await call('FeatureData', { ...replacement, new_str: 'b'.repeat(256 * 1024) });
+  assert.deepEqual(size, { error: true, text: 'Invalid arguments. new_str: the document would be larger than 256 KiB. Use a shorter new_str.' });
+});
+
 test('FeatureData update reports the size of the merged document', async () => {
   const { call } = await connect();
   await call('FeatureData', { ...note, action: 'set', data: { text: 'a'.repeat(256 * 1024 - 12) } });

@@ -167,12 +167,16 @@ export const featureToolContracts = {
         },
       },
       str_replace: {
-        description: 'Replace text in one top-level string field.',
+        description: 'Replace exact text in one top-level string field of an existing document. The match is case-sensitive and literal (no pattern). old_str must occur once, unless replace_all is true. No match is an error. Use update to change other fields or nested fields. Pass version from features.FeatureData.get or features.FeatureData.list as if_version. Return path and version only; call features.FeatureData.get to see the new text.',
         inputSchema: {
           feature,
           collection: collectionSchema,
           doc_id,
-          field, old_str, new_str, replace_all, if_version,
+          field: field.describe('Name of a top-level string field.'),
+          old_str: old_str.describe('Exact text to find. It must occur once, unless replace_all is true.'),
+          new_str: new_str.describe('Replacement text. Use "" to remove old_str.'),
+          replace_all: replace_all.describe('Replace every occurrence of old_str. Default false.'),
+          if_version: requiredVersion,
         },
       },
       delete: {

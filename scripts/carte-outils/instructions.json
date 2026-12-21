@@ -3161,7 +3161,117 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Replace text in one top-level string field."
+      "ancre": "Replace exact text in one top-level string field of an existing document"
+    },
+    {
+      "id": "mcp-features--str-replace-field",
+      "titre": "FeatureData · str_replace · Paramètre field",
+      "quand": "Description du paramètre field dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Name of a top-level string field."
+    },
+    {
+      "id": "mcp-features--str-replace-old_str",
+      "titre": "FeatureData · str_replace · Paramètre old_str",
+      "quand": "Description du paramètre old_str dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Exact text to find"
+    },
+    {
+      "id": "mcp-features--str-replace-new_str",
+      "titre": "FeatureData · str_replace · Paramètre new_str",
+      "quand": "Description du paramètre new_str dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Replacement text"
+    },
+    {
+      "id": "mcp-features--str-replace-replace_all",
+      "titre": "FeatureData · str_replace · Paramètre replace_all",
+      "quand": "Description du paramètre replace_all dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Replace every occurrence of old_str"
+    },
+    {
+      "id": "mcp-features--str-replace-same",
+      "titre": "FeatureData · str_replace · Texte inchangé",
+      "quand": "Refus pour texte inchangé dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "'",
+      "ancre": "new_str: must differ from old_str."
+    },
+    {
+      "id": "mcp-features--str-replace-nested",
+      "titre": "FeatureData · str_replace · Champ imbriqué",
+      "quand": "Quand le nom contient un point et ne correspond à aucun champ de premier niveau.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "field: \"${field}\" is not a top-level field"
+    },
+    {
+      "id": "mcp-features--str-replace-missing",
+      "titre": "FeatureData · str_replace · Champ absent",
+      "quand": "Refus pour champ absent dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "field: \"${field}\" not found in the document"
+    },
+    {
+      "id": "mcp-features--str-replace-type",
+      "titre": "FeatureData · str_replace · Champ non textuel",
+      "quand": "Refus pour champ non textuel dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "field: \"${field}\" is not a string"
+    },
+    {
+      "id": "mcp-features--str-replace-absent",
+      "titre": "FeatureData · str_replace · Texte absent",
+      "quand": "Refus pour texte absent dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "old_str: not found in \"${field}\""
+    },
+    {
+      "id": "mcp-features--str-replace-multiple",
+      "titre": "FeatureData · str_replace · Plusieurs occurrences",
+      "quand": "Refus pour plusieurs occurrences dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "old_str: found ${count} times in \"${field}\""
+    },
+    {
+      "id": "mcp-features--str-replace-size",
+      "titre": "FeatureData · str_replace · Document trop volumineux",
+      "quand": "Refus pour document trop volumineux dans features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/store.mjs",
+      "guillemet": "`",
+      "ancre": "new_str: the document would be larger than ${LIMITS.bytes / 1024} KiB"
     },
     {
       "id": "mcp-features--featuredata-delete",
