@@ -916,3 +916,114 @@ it('describes add_section as a write without idempotence', () => {
     description: 'Add a section to a Catala file: the official text of a Légifrance or Judilibre source, with a verified word-for-word excerpt. Write the catala block under it next.',
   });
 });
+
+it('limits FeatureData parameters and read access to each action', async () => {
+  const fields = {
+    get: 'feature collection doc_id',
+    list: 'feature collection query',
+    query: 'feature collection query',
+    set: 'feature collection doc_id data if_version',
+    update: 'feature collection doc_id data if_version',
+    str_replace: 'feature collection doc_id field old_str new_str replace_all if_version',
+    delete: 'feature collection doc_id if_version',
+    batch: 'feature writes',
+  };
+  for (const [action, keys] of Object.entries(fields)) {
+    const result = describeOperations('dossier', { operations: [`features.FeatureData.${action}`] });
+    if (!result.ok || !result.operations[0].disponible) throw new Error(action);
+    const operation = result.operations[0];
+    expect(Object.keys(operation.inputSchema.properties ?? {}).sort()).toEqual(keys.split(' ').sort());
+    const guidance = ['set', 'batch'].includes(action)
+      ? 'For an existing document, get the id from features.FeatureData.list.'
+      : 'Get it from features.FeatureData.list.';
+    const parameter = { description: 'Document id. Use one name without "/". ' + guidance };
+    const collection = { description: 'Collection path: an odd number of names (1, 3, 5 ... 15), separated by "/". Each name uses letters, digits or _ - . ~ : @ +.' };
+    const target = ['list', 'query'].includes(action) ? { collection } : { collection, doc_id: parameter };
+    expect(operation.inputSchema.properties).toMatchObject(action === 'batch' ? { writes: { items: { properties: target } } } : target);
+    expect(operation.annotations.readOnlyHint === true).toBe(['get', 'list', 'query'].includes(action));
+  }
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'features.FeatureData.get', { feature: 'case', collection: 'notes', doc_id: 'x', data: {} }))
+      .toMatchObject({ refused: true, message: expect.stringContaining('Unknown parameter: data.') });
+  } finally {
+    await session.close();
+  }
+});
+
+it('explains FeatureData.get results, version and case collections', () => {
+  const result = describeOperations('dossier', { operations: ['features.FeatureData.get'] });
+  const description = result.ok && result.operations[0].disponible && result.operations[0].description;
+  expect(description).toMatch(/^Read one document\. Return id, path, data, version and updatedAt\. Pass version as if_version on the next write\./);
+  expect(description).toContain('To find doc_id, call features.FeatureData.list with the same feature and collection.');
+  expect(description).toMatch(/Feature "case" also has 3 read-only collections: okf .*case index.*deadlines .*events.*memories .*notes/);
+});
+
+it.each([
+  ['unknown', 'notes', /^Unknown feature "unknown"\. Features: .*case.*\.$/],
+  ['case', 'notes/x/items', /^Document "x" not found in collection "notes\/x\/items"\. Call features\.FeatureData\.list with feature and collection to see the document ids\.$/],
+])('validates FeatureData.get for %s and %s', async (feature, collection, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    const response = await session.call('read', 'features.FeatureData.get', { feature, collection, doc_id: 'x' });
+    if (response.refused) expect(response.message).toMatch(message);
+    else expect(response.result).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(message) }] });
+  } finally {
+    await session.close();
+  }
+});
+
+it.each(['get', 'list'])('explains empty collections once in FeatureData.%s', action => {
+  const result = describeOperations('dossier', { operations: [`features.FeatureData.${action}`] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(action);
+  expect(result.operations[0].description.split('A collection exists after its first write. An unknown collection reads as empty.')).toHaveLength(2);
+});
+
+const countError = 'must have an odd number of names (1, 3, 5 ... 15) separated by "/". It has';
+const parentError = 'must not contain "..". Remove the ".." names';
+const emptyNameError = 'must not contain an empty name between "/". Remove the extra "/"';
+const characterError = 'contains a character that is not allowed: "?". Use letters, digits or _ - . ~ : @ +';
+
+it.each([
+  ['collection', '', 'must not be empty'],
+  ['collection', '../x', `${parentError}. Also: ${countError} 2`],
+  ['collection', 'okf/../x/y', `${parentError}. Also: ${countError} 4`],
+  ['collection', '?/../', `${parentError}. Also: ${characterError}. Also: ${emptyNameError}`],
+  ['collection', 'notes/./x', 'must not contain "." segments'],
+  ['collection', 'a?%//b', `${characterError}. Also: ${emptyNameError}`],
+  ['collection', 'a b', 'contains a character that is not allowed: "space". Use letters, digits or _ - . ~ : @ +'],
+  ['collection', 'notes//x', emptyNameError],
+  ['collection', '/notes', `${emptyNameError}. Also: ${countError} 2`],
+  ['collection', 'notes/', `${emptyNameError}. Also: ${countError} 2`],
+  ['collection', 'a/b', countError + ' 2'],
+  ['collection', Array(17).fill('a').join('/'), countError + ' 17'],
+  ['collection', 'a'.repeat(201), 'each name must have at most 200 characters'],
+  ['doc_id', '', 'must not be empty'],
+  ['doc_id', '..', parentError],
+  ['doc_id', '.', 'must not contain "." segments'],
+  ['doc_id', '../x', `${parentError}. Also: must be one name without "/"`],
+  ['doc_id', 'x/y', 'must be one name without "/"'],
+  ['doc_id', 'x//y', `${emptyNameError}. Also: must be one name without "/"`],
+  ['doc_id', 'x?/y', `${characterError}. Also: must be one name without "/"`],
+])('rejects FeatureData.get %s path %s before the store call', async (field, value, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    const args = { feature: 'case', collection: 'notes', doc_id: 'x', [field]: value };
+    expect(await session.call('read', 'features.FeatureData.get', args)).toMatchObject({
+      refused: true, message: `Invalid arguments. ${field}: ${message}.`,
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+it('groups all path errors by FeatureData.batch field', () => {
+  const result = featureToolContracts.FeatureData.actions.batch.inputSchema.writes.safeParse([
+    { op: 'set', collection: '/a?', doc_id: 'a//b', data: {} },
+  ]);
+  expect(result.success).toBe(false);
+  if (!result.success) expect(result.error.issues).toMatchObject([
+    { path: [0, 'collection'], message: `${characterError}. Also: ${emptyNameError}. Also: ${countError} 2` },
+    { path: [0, 'doc_id'], message: `${emptyNameError}. Also: must be one name without "/"` },
+  ]);
+});

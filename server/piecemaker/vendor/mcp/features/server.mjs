@@ -164,6 +164,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
     const { action, feature, collection } = input;
     const options = input.if_version === undefined ? {} : { if_version: input.if_version };
     try {
+      featureNamed(feature);
       if (action === 'batch') return text(await store.batch(feature, required(input.writes, 'writes', action).map(({ collection: folder, doc_id: docId, ...write }) => ({ ...write, path: docPath(folder, docId) }))));
       required(collection, 'collection', action);
       if (action === 'list') return text(store.list(feature, collection, input.query));
@@ -177,6 +178,9 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
         default: return text(await store.delete(feature, target, options));
       }
     } catch (error) {
+      if (action === 'get' && error.code === 'not_found') {
+        return text(`Document "${input.doc_id}" not found in collection "${collection}". Call features.FeatureData.list with feature and collection to see the document ids.`, true);
+      }
       return failure(error);
     }
   });

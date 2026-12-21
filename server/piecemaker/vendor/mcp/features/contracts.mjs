@@ -3,9 +3,32 @@ import { z } from 'zod';
 export const INTENTS = { case: 'case', index: 'index', review: 'tabular_review', stamp: 'exhibits', deadlines: 'deadlines', catala: 'catala', draft: 'projects', other: null };
 export const intentByFeature = new Map(Object.entries(INTENTS).map(([intent, name]) => [name, intent]));
 
-const SEGMENT_PATTERN = '[A-Za-z0-9_\\-.~:@+]{1,200}';
-const collectionSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}(/${SEGMENT_PATTERN}){0,14}$`));
-const docIdSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}$`));
+function pathError(value, field) {
+  if (!value) return 'must not be empty';
+  const errors = [];
+  const names = value.split('/');
+  if (names.includes('..')) errors.push('must not contain "..". Remove the ".." names');
+  const invalid = value.match(/[^A-Za-z0-9_.~:@+\/-]/u)?.[0];
+  if (invalid) errors.push(`contains a character that is not allowed: "${invalid === ' ' ? 'space' : invalid}". Use letters, digits or _ - . ~ : @ +`);
+  if (names.includes('')) errors.push('must not contain an empty name between "/". Remove the extra "/"');
+  if (names.includes('.')) errors.push('must not contain "." segments');
+  if (names.some(name => name.length > 200)) errors.push('each name must have at most 200 characters');
+  if (field === 'doc_id' && names.length !== 1) errors.push('must be one name without "/"');
+  if (field === 'collection' && (names.length % 2 === 0 || names.length > 15)) {
+    errors.push(`must have an odd number of names (1, 3, 5 ... 15) separated by "/". It has ${names.length}`);
+  }
+  return errors.join('. Also: ');
+}
+
+const pathSchema = (field) => z.string().superRefine((value, context) => {
+  const message = pathError(value, field);
+  if (message) context.addIssue({ code: 'custom', message });
+});
+const collectionSchema = pathSchema('collection')
+  .describe('Collection path: an odd number of names (1, 3, 5 ... 15), separated by "/". Each name uses letters, digits or _ - . ~ : @ +.');
+const docIdSchema = (purpose) => pathSchema('doc_id')
+  .describe('Document id. Use one name without "/". ' + purpose);
+const writeDocId = docIdSchema('For an existing document, get the id from features.FeatureData.list.');
 const versionSchema = z.number().int().min(1);
 
 const intentValues = Object.keys(INTENTS);
@@ -22,6 +45,33 @@ other = list all features`);
 const name = z.string().describe('Feature name from features.Feature.list.');
 const path = z.string().min(1).optional().describe('Call features.Feature.read with name only to get the feature guide and its reference paths under "Read first". Set path to one of these paths.');
 const file = z.string().min(1).optional().describe('A file path relative to the case folder, not a folder. Get a path from features.Feature.read with name="projects".');
+
+const dataFields = z.object({
+  collection: collectionSchema,
+  doc_id: docIdSchema('Get it from features.FeatureData.list.'),
+  data: z.record(z.string(), z.any()).describe('Document fields.'),
+  if_version: versionSchema.describe('Last version you read. Required for an existing document.'),
+  field: z.string().min(1).max(200).describe('str_replace: the top-level string field.'),
+  old_str: z.string().min(1).describe('str_replace: the exact text to replace, once in the field unless replace_all.'),
+  new_str: z.string().describe('str_replace: the replacement text.'),
+  replace_all: z.boolean().optional().describe('str_replace: replace every occurrence.'),
+  query: z.object({
+    limit: z.number().int().min(1).max(1000).optional(),
+    cursor: z.string().optional().describe('next_cursor of a previous result.'),
+    where: z.array(z.array(z.any()).length(3)).max(10).optional().describe('[field, operator, value] triples; operator: eq, ne, in, not-in, lt, lte, gt, gte, array-contains, ==, !=, <, <=, >, >=.'),
+    order_by: z.strictObject({ field: z.string(), direction: z.enum(['asc', 'desc']).optional() }).optional().describe('query only: a single page, no next_cursor.'),
+  }),
+  writes: z.array(z.strictObject({
+    op: z.enum(['set', 'update', 'delete']),
+    collection: collectionSchema,
+    doc_id: writeDocId,
+    data: z.record(z.string(), z.any()).optional(),
+    if_version: versionSchema.optional(),
+  })).min(1).max(50).describe('Include each document only once.'),
+});
+const { collection, doc_id, data, if_version, field, old_str, new_str, replace_all, query, writes } = dataFields.shape;
+const feature = name;
+const documentKey = { feature, collection, doc_id };
 
 export const featureToolContracts = {
   Feature: {
@@ -49,31 +99,73 @@ export const featureToolContracts = {
     },
   },
   FeatureData: {
+    actions: {
+      get: {
+        description: 'Read one document. Return id, path, data, version and updatedAt. Pass version as if_version on the next write. To find doc_id, call features.FeatureData.list with the same feature and collection. Feature "case" also has 3 read-only collections: okf (case index data), deadlines (case events and deadlines), memories (case notes). A collection exists after its first write. An unknown collection reads as empty.',
+        inputSchema: documentKey,
+      },
+      list: {
+        description: 'List documents in a collection. Use next_cursor as query.cursor for the next page. A collection exists after its first write. An unknown collection reads as empty.',
+        inputSchema: {
+          feature,
+          collection: collectionSchema,
+          query: query.pick({ limit: true, cursor: true }).strict().optional(),
+        },
+      },
+      query: {
+        description: 'Filter and sort documents in a collection. With order_by, you get one page only.',
+        inputSchema: {
+          feature,
+          collection: collectionSchema,
+          query: query.strict().optional(),
+        },
+      },
+      set: {
+        description: 'Create or replace a document. Omit if_version only for a new document.',
+        inputSchema: {
+          feature,
+          collection: collectionSchema,
+          doc_id: writeDocId,
+          data, if_version: if_version.optional(),
+        },
+      },
+      update: {
+        description: 'Merge fields into a document. Set a field to {"__delete__": true} to remove it.',
+        inputSchema: {
+          feature,
+          collection: collectionSchema,
+          doc_id,
+          data, if_version,
+        },
+      },
+      str_replace: {
+        description: 'Replace text in one top-level string field.',
+        inputSchema: {
+          feature,
+          collection: collectionSchema,
+          doc_id,
+          field, old_str, new_str, replace_all, if_version,
+        },
+      },
+      delete: {
+        description: 'Delete one document.',
+        inputSchema: {
+          feature,
+          collection: collectionSchema,
+          doc_id,
+          if_version,
+        },
+      },
+      batch: {
+        description: 'Apply up to 50 set, update or delete operations. If one fails, none take effect.',
+        inputSchema: { feature, writes },
+      },
+    },
     description: 'Database of a feature. Reads: get (collection + doc_id), list (collection, query.limit/query.cursor), query (collection + query). Writes: set replaces, update merges fields ({"__delete__": true} removes one), str_replace changes text inside one top-level string field, delete removes, batch applies up to 50 set, update or delete writes all or nothing. Pass the version you last read as if_version on every write to an existing document; omit it only when creating one. Feature case also reads the okf, deadlines and memories collections of the case (read-only).',
     inputSchema: {
       action: z.enum(['get', 'list', 'query', 'set', 'update', 'delete', 'str_replace', 'batch']),
-      feature: z.string().describe('Feature name, from Feature list.'),
-      collection: collectionSchema.optional().describe('Collection path: an odd number (1-15) of "/"-separated segments. Required for every action except batch.'),
-      doc_id: docIdSchema.optional().describe('Document id (one segment): get, set, update, str_replace, delete.'),
-      data: z.record(z.string(), z.any()).optional().describe('set and update: the document fields.'),
-      if_version: versionSchema.optional().describe('set, update, str_replace, delete: the version you last read. Required on a write to an existing document.'),
-      field: z.string().min(1).max(200).optional().describe('str_replace: the top-level string field.'),
-      old_str: z.string().min(1).optional().describe('str_replace: the exact text to replace, once in the field unless replace_all.'),
-      new_str: z.string().optional().describe('str_replace: the replacement text.'),
-      replace_all: z.boolean().optional().describe('str_replace: replace every occurrence.'),
-      query: z.object({
-        limit: z.number().int().min(1).max(1000).optional(),
-        cursor: z.string().optional().describe('next_cursor of a previous result.'),
-        where: z.array(z.array(z.any()).length(3)).max(10).optional().describe('[field, operator, value] triples; operator: eq, ne, in, not-in, lt, lte, gt, gte, array-contains, ==, !=, <, <=, >, >=.'),
-        order_by: z.object({ field: z.string(), direction: z.enum(['asc', 'desc']).optional() }).optional().describe('query only: a single page, no next_cursor.'),
-      }).optional(),
-      writes: z.array(z.object({
-        op: z.enum(['set', 'update', 'delete']),
-        collection: collectionSchema,
-        doc_id: docIdSchema,
-        data: z.record(z.string(), z.any()).optional(),
-        if_version: versionSchema.optional(),
-      })).min(1).max(50).optional().describe('batch: the writes, each document at most once.'),
+      feature,
+      ...dataFields.partial().shape,
     },
   },
   FeatureComments: {

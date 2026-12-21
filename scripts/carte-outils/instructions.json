@@ -3044,6 +3044,166 @@
       "ancre": "more line(s). Call features.case.check_case {}."
     },
     {
+      "id": "mcp-features--featuredata-get",
+      "titre": "FeatureData · get",
+      "quand": "Description de features.FeatureData.get.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Read one document. Return id, path, data, version and update"
+    },
+    {
+      "id": "mcp-features--featuredata-list",
+      "titre": "FeatureData · list",
+      "quand": "Description de features.FeatureData.list.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "List documents in a collection. Use next_cursor as quer"
+    },
+    {
+      "id": "mcp-features--featuredata-query",
+      "titre": "FeatureData · query",
+      "quand": "Description de features.FeatureData.query.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Filter and sort documents in a collection. With order_b"
+    },
+    {
+      "id": "mcp-features--featuredata-set",
+      "titre": "FeatureData · set",
+      "quand": "Description de features.FeatureData.set.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Create or replace a document. Omit if_version only for "
+    },
+    {
+      "id": "mcp-features--featuredata-update",
+      "titre": "FeatureData · update",
+      "quand": "Description de features.FeatureData.update.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Merge fields into a document. Set a field to {\"__delete"
+    },
+    {
+      "id": "mcp-features--featuredata-str_replace",
+      "titre": "FeatureData · str_replace",
+      "quand": "Description de features.FeatureData.str_replace.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Replace text in one top-level string field."
+    },
+    {
+      "id": "mcp-features--featuredata-delete",
+      "titre": "FeatureData · delete",
+      "quand": "Description de features.FeatureData.delete.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Delete one document."
+    },
+    {
+      "id": "mcp-features--featuredata-batch",
+      "titre": "FeatureData · batch",
+      "quand": "Description de features.FeatureData.batch.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Apply up to 50 set, update or delete operations. If one"
+    },
+    {
+      "id": "mcp-features--featuredata-parent",
+      "titre": "FeatureData · Segment parent",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "must not contain \"..\". Remove the \"..\" names"
+    },
+    {
+      "id": "mcp-features--featuredata-current",
+      "titre": "FeatureData · Segment courant",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "must not contain \".\" segments"
+    },
+    {
+      "id": "mcp-features--featuredata-empty",
+      "titre": "FeatureData · Chemin vide",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "must not be empty"
+    },
+    {
+      "id": "mcp-features--featuredata-character",
+      "titre": "FeatureData · Caractère interdit",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "`",
+      "ancre": "contains a character that is not allowed:"
+    },
+    {
+      "id": "mcp-features--featuredata-empty-name",
+      "titre": "FeatureData · Nom vide",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "must not contain an empty name between"
+    },
+    {
+      "id": "mcp-features--featuredata-length",
+      "titre": "FeatureData · Nom trop long",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "each name must have at most 200 characters"
+    },
+    {
+      "id": "mcp-features--featuredata-path",
+      "titre": "FeatureData · Chemin de collection",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "`",
+      "ancre": "must have an odd number of names (1, 3, 5 ... 15)"
+    },
+    {
+      "id": "mcp-features--featuredata-doc-id",
+      "titre": "FeatureData · Identifiant du document",
+      "quand": "Validation du chemin de collection ou du document.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "must be one name without \"/\""
+    },
+    {
       "id": "mcp-features--description-de-l-outil-featuredata",
       "titre": "Description de l'outil FeatureData",
       "quand": "Dès que la liste des outils MCP est exposée au modèle (description de l'outil FeatureData).",
@@ -3061,7 +3221,17 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Collection path: an odd number (1-15) of"
+      "ancre": "Collection path: an odd number of names (1, 3, 5 ... 15), separated by \"/\". Each name uses letters, digits or _ - . ~ : @ +."
+    },
+    {
+      "id": "mcp-features--featuredata-doc-id-rule",
+      "titre": "Format de doc_id de FeatureData",
+      "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Document id. Use one name without \"/\"."
     },
     {
       "id": "mcp-features--parametre-doc-id-de-featuredata",
@@ -3071,7 +3241,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Document id (one segment): get, set, update, str_replace, delete."
+      "ancre": "Get it from features.FeatureData.list."
     },
     {
       "id": "mcp-features--parametre-data-de-featuredata",
@@ -3081,7 +3251,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "set and update: the document fields."
+      "ancre": "Document fields."
     },
     {
       "id": "mcp-features--parametre-if-version-de-featuredata",
@@ -3091,7 +3261,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "set, update, str_replace, delete: the version you last read. Requ"
+      "ancre": "Last version you read. Required for an existing document."
     },
     {
       "id": "mcp-features--parametre-field-de-featuredata",
@@ -3171,7 +3341,37 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "batch: the writes, each document at most once."
+      "ancre": "Include each document only once."
+    },
+    {
+      "id": "mcp-features--featuredata-set-doc-id",
+      "titre": "FeatureData.set et batch · doc_id",
+      "quand": "Identifiant pour set et batch.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "For an existing document, get the id from features.FeatureData.list."
+    },
+    {
+      "id": "mcp-features--featuredata-path-separator",
+      "titre": "FeatureData · Séparateur des erreurs",
+      "quand": "Plusieurs règles échouent pour un même champ.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": ". Also: "
+    },
+    {
+      "id": "mcp-features--featuredata-get-not-found",
+      "titre": "FeatureData.get · document absent",
+      "quand": "Document introuvable dans la collection.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "not found in collection \"${collection}\". Call features.FeatureData.list"
     },
     {
       "id": "mcp-features--description-de-l-outil-featurecomments",
