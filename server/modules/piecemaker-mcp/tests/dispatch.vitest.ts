@@ -118,6 +118,29 @@ describe('dispatch des opérations Node', () => {
     }
   });
 
+  it('suggests listing documents when ArtifactData.get cannot find one', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    const page = `${root}/page.html`;
+    (await import('node:fs')).writeFileSync(page, '<html><title>Example</title></html>');
+    const published = await session.call('act', 'artifacts.Artifact.publish', { file_path: page });
+    const url = /piecemaker:\/\/artifact\/[a-z0-9-]+/.exec(firstText(resultOf(published)))?.[0];
+    const get = await session.call('read', 'artifacts.ArtifactData.get', { url, collection: 'items', doc_id: 'zz' });
+    expect(firstText(resultOf(get))).toBe(`not_found: "items/zz" does not exist. To see the documents, call artifacts.ArtifactData.list with {"url": "${url}", "collection": "items"}.`);
+  });
+
+  it('uses Artifact.read errors for unknown and invalid ArtifactData.get links', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    for (const url of ['piecemaker://artifact/example', 'zzz', 'bad link']) {
+      const read = await session.call('read', 'artifacts.Artifact.read', { url });
+      const get = await session.call('read', 'artifacts.ArtifactData.get', { url, collection: 'items', doc_id: 'zz' });
+      expect(firstText(resultOf(get))).toBe(firstText(resultOf(read)));
+    }
+  });
+
   it.each(['files', 'versions', 'assets'])('checks the artifact link for list scope %s', async (scope) => {
     const root = await newCaseRoot();
     const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });

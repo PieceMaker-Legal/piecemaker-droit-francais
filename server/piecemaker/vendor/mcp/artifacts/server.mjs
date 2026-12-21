@@ -17,6 +17,7 @@ import { runPython } from './python.mjs';
 export { SKILL };
 const INLINE_TEXT_BYTES = 64 * 1024;
 const OWNER = ID_PATTERN;
+const artifactListHint = ' Call artifacts.Artifact.list to see the artifact links.';
 const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false };
 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
@@ -183,7 +184,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         } else if (action === 'read' && input.url === urlOf(CUSTOM_VIEW_ID)) {
           error.message = 'the custom view is empty. Call artifacts.Artifact.save_view to create it.';
         } else {
-          error.message += ' Call artifacts.Artifact.list to see the artifact links.';
+          error.message += artifactListHint;
         }
       }
       if (action === 'publish' || action === 'save_view') {
@@ -226,6 +227,9 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         default: return text(await store.delete(owner, target, options));
       }
     } catch (error) {
+      if (action === 'get' && error.code === 'not_found') {
+        error.message += error.message.startsWith('No artifact found at ') ? artifactListHint : ` To see the documents, call artifacts.ArtifactData.list with {"url": "${input.url}", "collection": "${collection}"}.`;
+      }
       return failure(error);
     }
   });

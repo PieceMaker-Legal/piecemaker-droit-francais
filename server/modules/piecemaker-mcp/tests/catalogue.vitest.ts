@@ -1472,6 +1472,26 @@ const dotNameError = 'must not be "." or "..". Use letters, digits or _ - . ~ : 
 const emptyNameError = 'must not contain an empty name between "/". Remove the extra "/"';
 const characterError = 'contains a character that is not allowed: "?". Use letters, digits or _ - . ~ : @ +';
 
+it('limits ArtifactData.get to its three required parameters', async ({ onTestFinished }) => {
+  const operation = 'artifacts.ArtifactData.get';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toMatch(/^Read one document of the database of an artifact/);
+  expect(description).toContain('To find the collection names, read the code of the page with artifacts.Artifact.read. To find doc_id, call artifacts.ArtifactData.list with the same url and collection.');
+  expect(inputSchema.required).toEqual(['url', 'collection', 'doc_id']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(inputSchema.required);
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  const args = { url: 'example', collection: 'items', doc_id: 'first' };
+  for (const key of ['data', 'if_version', 'extra']) {
+    expect(await session.call('read', operation, { ...args, [key]: key === 'data' ? {} : 1 }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. Unknown parameter: ${key}. Parameters: url, collection, doc_id.` });
+  }
+  expect(await session.call('read', operation, { ...args, url: '' }))
+    .toMatchObject({ refused: true, message: 'Invalid arguments. url: must not be empty.' });
+});
+
 it.each([
   ['collection', '', 'must not be empty'],
   ['collection', '../x', `${dotNameError}. Also: ${countError(2)}`],
@@ -1493,11 +1513,14 @@ it.each([
   ['doc_id', 'x/y', docIdPathError],
   ['doc_id', 'x//y', `${emptyNameError}. Also: ${docIdPathError}`],
   ['doc_id', 'x?/y', `${characterError}. Also: ${docIdPathError}`],
-])('rejects FeatureData.get %s path %s before the store call', async (field, value, message) => {
+])('rejects FeatureData.get and ArtifactData.get %s path %s before the store call', async (field, value, message) => {
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
-    const args = { feature: 'case', collection: 'notes', doc_id: 'x', [field]: value };
-    expect(await session.call('read', 'features.FeatureData.get', args)).toMatchObject({
+    const args = { collection: 'notes', doc_id: 'x', [field]: value };
+    expect(await session.call('read', 'artifacts.ArtifactData.get', { url: 'example', ...args })).toMatchObject({
+      refused: true, message: `Invalid arguments. ${field}: ${message}.`,
+    });
+    expect(await session.call('read', 'features.FeatureData.get', { feature: 'case', ...args })).toMatchObject({
       refused: true, message: `Invalid arguments. ${field}: ${message}.`,
     });
   } finally {

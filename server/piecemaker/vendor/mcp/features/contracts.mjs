@@ -26,9 +26,9 @@ const pathSchema = (field) => z.string().superRefine((value, context) => {
   const message = pathError(value, field);
   if (message) context.addIssue({ code: 'custom', message });
 });
-const collectionSchema = pathSchema('collection')
+export const collectionSchema = pathSchema('collection')
   .describe('Collection path: an odd number of names (1, 3, 5 ... 15), separated by "/". Each name has 1 to 200 characters: letters, digits or _ - . ~ : @ +. Do not use "." or ".." as a name.');
-const docIdSchema = (purpose) => pathSchema('doc_id')
+export const docIdSchema = (purpose) => pathSchema('doc_id')
   .describe('Document id. Use one name without "/". ' + purpose);
 const writeDocId = docIdSchema('For an existing document, get the id from features.FeatureData.list.');
 const versionSchema = z.number().int().min(1);
