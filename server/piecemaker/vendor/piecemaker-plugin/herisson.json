@@ -477,7 +477,7 @@
           "pm": [
             "bordereau"
           ],
-          "role": "Stamp the exhibits in this order: Pièces tamponnées/Pièce n°N.pdf.",
+          "role": "Get the lawyer's approval of the exhibit order first. Set exhibits to file paths relative to the case root in that order. Use PDF, PNG, JPG, JPEG, TXT, MD, MARKDOWN or LOG. With LibreOffice, you can also use XLSX, XLSM, XLS, ODS, CSV, DOCX, DOC, ODT, RTF, PPTX, PPT, ODP, HTML or HTM. The tool writes Pièces tamponnées/Pièce n°N.pdf for each exhibit and replaces files with the same number. If you submit fewer exhibits, the tool keeps and reports older Pièce n°N.pdf files above the new count.",
           "parametres": {
             "exhibits": "#"
           }

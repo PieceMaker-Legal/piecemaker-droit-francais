@@ -283,6 +283,8 @@ const proposalFolders = z.array(z.strictObject({
   return new Set(names).size === names.length;
 }, 'Use each folder path only once, regardless of case').describe('Complete list of proposed folders.');
 
+const exhibitPathsMessage = 'Set exhibits to case file paths in exhibit order';
+
 const featureFields: Record<string, z.ZodType> = {
   query: z.string().regex(/\S/).describe('SQL statement to run in the case database.'),
   documents: z.array(z.string()).describe('Document paths relative to the case folder.'),
@@ -296,7 +298,7 @@ const featureFields: Record<string, z.ZodType> = {
     error: issue => issue.code === 'invalid_type' ? 'required object. Use {"arborescence":[{"nom":"Example"}]}' : undefined,
   }).describe('Complete folder tree for the lawyer to review.'),
   search: z.record(z.string(), z.unknown()).describe('Search settings.'),
-  exhibits: z.array(z.string()).min(1).describe('Exhibit paths in stamping order.'),
+  exhibits: z.array(z.string(), { error: exhibitPathsMessage }).min(1, exhibitPathsMessage).describe('File paths relative to the case root in exhibit order.'),
   data: z.record(z.string(), z.unknown()).describe('Matter board document contents.'),
   path: z.string().min(1).describe('Matter board document path.'),
   file: z.string().describe('Path to the review or Catala file.'),

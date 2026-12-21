@@ -94,8 +94,8 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       [--nom TEXT] [--modele ID] [--description TEXT] [--questions JSON]
       [--documents a,b] [--recherche JSON] [--ia claude|codex|mistral] [--modele-ia TEXT]
 
-  bordereau <pièce…>
-      tamponne les pièces dans cet ordre : Pièces tamponnées/Pièce n°N.pdf
+  bordereau <path…>
+      Stamp case files in exhibit order. Use paths relative to the case root.
 
   suivi_dossiers verifier [--suivi FICHIER]
       vérifie .piecemaker/<nom>-suivi.json et recalcule les échéances ;
@@ -462,6 +462,10 @@ async function followPanel(api, request, target) {
   const label = panelNoticeLabel(target);
   const { opened, alreadyOpen, absent } = await confirmPanel(api, request, target);
   if (absent) return '';
+  if (target.tab === 'plugin:piecemaker-tampon') {
+    if (!opened) return 'PieceMaker did not confirm that the Bordereau pane opened.';
+    return alreadyOpen ? 'The Bordereau pane is already visible.' : 'The Bordereau pane is visible.';
+  }
   if (!opened) return 'Le volet n’a pas suivi (PieceMaker n’a pas confirmé l’ouverture).';
   return alreadyOpen ? `Déjà visible : ${label}.` : `Visible : ${label}.`;
 }
@@ -1198,14 +1202,17 @@ export async function run(argv, { cwd = process.cwd(), deps } = {}) {
 
   if (tool === 'bordereau') {
     const pieces = positional.slice(1);
-    if (!pieces.length) usage('Indiquez les pièces dans l’ordre du bordereau.');
+    if (!pieces.length) throw new Error('Set exhibits to case file paths in exhibit order.');
     const project = path.resolve(resolved);
-    const { results, message } = await api.stampFn({ folder: project, pieces });
-    const lines = results.map((entry) => `Pièce n°${entry.pieceNumber} : ${entry.success ? entry.filename : `ÉCHEC, ${entry.error}`}`);
+    const { results, message } = await api.stampFn({ folder: project, pieces, language: 'en' });
+    const lines = results.map(entry => `Exhibit ${entry.pieceNumber}: ${entry.filename} -> ${entry.success ? `Pièces tamponnées/${entry.outputFileName}` : `Failed. ${entry.error}`}`);
+    const next = results.some(entry => !entry.success)
+      ? 'Correct the failed files. Call stamp_exhibits again with the full list in the same order.'
+      : 'Check the stamped PDFs against the approved exhibit order.';
     const target = voletTarget(project, 'bordereau');
     const request = { project, tab: target.tab };
     if (await api.waitPanel(target, 0)) await api.openPanel(request);
-    return withNotice([...lines, message].join('\n'), await followPanel(api, request, target));
+    return withNotice([message, ...lines, next].join('\n'), await followPanel(api, request, target));
   }
 
   usage();

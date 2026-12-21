@@ -128,6 +128,11 @@ describe('dispatch des opérations Node', () => {
       expect(await session.call('act', 'features.case.convert_documents', { documents: 'a.pdf' })).toMatchObject({
         message: 'Invalid arguments. documents: must be an array of strings.',
       });
+      for (const args of [{}, { exhibits: [] }]) {
+        expect(await session.call('act', 'features.exhibits.stamp_exhibits', args)).toMatchObject({
+          message: 'Invalid arguments. exhibits: Set exhibits to case file paths in exhibit order.',
+        });
+      }
       const addColumns = (args: Record<string, unknown>) => session.call('act', 'features.tabular_review.add_columns', args);
       expect(await addColumns({})).toMatchObject({ message: expect.stringContaining('Set file to a review file from list_reviews.') });
       expect(await addColumns({ file: 'example.json', questions: [] })).toMatchObject({ message: expect.stringContaining('Add at least one question.') });

@@ -132,10 +132,10 @@ test('bordereau tamponne dans l’ordre, liste les échecs et recharge le volet 
     stampFn: async (body) => {
       calls.push(body);
       return {
-        message: 'Tamponnage terminé : 1 pièce(s) traitée(s), 1 erreur(s).',
+        message: 'Stamped exhibits: 1 in Pièces tamponnées/',
         results: [
-          { pieceNumber: 1, filename: 'contrat.pdf', success: true },
-          { pieceNumber: 2, filename: 'absent.pdf', success: false, error: 'Fichier introuvable : absent.pdf' },
+          { pieceNumber: 1, filename: 'contrat.pdf', outputFileName: 'Pièce n°1.pdf', success: true },
+          { pieceNumber: 2, filename: 'absent.pdf', success: false, error: 'Check the file format.' },
         ],
       };
     },
@@ -146,11 +146,16 @@ test('bordereau tamponne dans l’ordre, liste les échecs et recharge le volet 
     },
   };
   const output = await run(['bordereau', 'contrat.pdf', 'absent.pdf'], { deps });
-  assert.deepEqual(calls[0], { folder: process.cwd(), pieces: ['contrat.pdf', 'absent.pdf'] });
-  assert.match(output, /^Pièce n°1 : contrat\.pdf\nPièce n°2 : ÉCHEC, Fichier introuvable : absent\.pdf\n/);
-  assert.match(output, /Déjà visible : Bordereau\./);
+  assert.deepEqual(calls[0], { folder: process.cwd(), pieces: ['contrat.pdf', 'absent.pdf'], language: 'en' });
+  assert.equal(output, [
+    'Stamped exhibits: 1 in Pièces tamponnées/',
+    'Exhibit 1: contrat.pdf -> Pièces tamponnées/Pièce n°1.pdf',
+    'Exhibit 2: absent.pdf -> Failed. Check the file format.',
+    'Correct the failed files. Call stamp_exhibits again with the full list in the same order.',
+    'The Bordereau pane is already visible.',
+  ].join('\n'));
   assert.deepEqual(opened, [{ project: process.cwd(), tab: 'plugin:piecemaker-tampon' }]);
-  await assert.rejects(() => run(['bordereau'], { deps }), /Indiquez les pièces/);
+  await assert.rejects(() => run(['bordereau'], { deps }), /Set exhibits to case file paths in exhibit order/);
 });
 
 test('tabular_review transmet les actions et refuse les actions retirées', async () => {
