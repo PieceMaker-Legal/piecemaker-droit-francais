@@ -107,13 +107,13 @@ function page(docs, { limit, cursor } = {}, checkCursor = false) {
   return { documents, next_cursor: start + size < docs.length ? documents.at(-1)?.id : null };
 }
 
-function runQuery(docs, { where = [], order_by: orderBy, limit, cursor } = {}) {
+function runQuery(docs, { where = [], order_by: orderBy, limit, cursor } = {}, checkCursor = false) {
   if (where.length > LIMITS.where) fail('invalid_argument', `a query has at most ${LIMITS.where} where clauses.`);
   for (const clause of where) {
     if (!Array.isArray(clause) || clause.length !== 3 || !OPERATORS.includes(clause[1])) fail('invalid_argument', `a where clause is [field, operator, value] with operator in ${OPERATORS.join(', ')}.`);
   }
   const result = docs.filter((doc) => where.every(([field, operator, value]) => matches(doc, [field, ALIASES[operator] ?? operator, value])));
-  if (!orderBy) return page(result, { limit, cursor });
+  if (!orderBy) return page(result, { limit, cursor }, checkCursor);
   const sign = orderBy.direction === 'desc' ? -1 : 1;
   result.sort((a, b) => sign * compare(fieldValue(a.data, orderBy.field), fieldValue(b.data, orderBy.field)));
   return { documents: result.slice(0, Math.min(Number(limit) || LIMITS.listDefault, LIMITS.listMax)) };
@@ -265,7 +265,7 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
       return page(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);
     },
     query(feature, collection, query = {}) {
-      return runQuery(listDocs(feature, segmentsOf(feature, collection, 'collection')), query);
+      return runQuery(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);
     },
     async set(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'set', path: docPath, data, ...options }]))[0]; },
     async update(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'update', path: docPath, data, ...options }]))[0]; },

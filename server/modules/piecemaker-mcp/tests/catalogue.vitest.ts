@@ -1004,9 +1004,18 @@ it('accepts a FeatureData.list continuation and rejects unknown and final ids', 
     const list = (query: object) => session.call('read', 'features.FeatureData.list', { ...target, query });
     expect(await list({ limit: 1 })).toMatchObject({ result: { content: [{ text: expect.stringMatching(/"next_cursor":\s*"alpha"/) }] } });
     expect(await list({ cursor: 'alpha' })).toMatchObject({ result: { content: [{ text: expect.stringMatching(/"next_cursor":\s*null/) }] } });
+    const query = (cursor: string, titles = ['alpha', 'beta']) => session.call('read', 'features.FeatureData.query', {
+      ...target, query: { where: [['title', 'in', titles]], cursor },
+    });
+    expect(await query('alpha')).toMatchObject({ result: { content: [{ text: expect.stringContaining('beta') }] } });
+    for (const result of [await query('missing'), await query('alpha', ['beta'])]) {
+      expect(result).toMatchObject({ result: { isError: true, content: [{
+        text: 'Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.',
+      }] } });
+    }
     for (const cursor of ['bad', 'x', 'zzzzzzzz', 'beta']) {
       expect(await list({ cursor })).toMatchObject({ result: { isError: true, content: [{
-        text: 'Invalid arguments. query.cursor: unknown cursor. Use next_cursor from the previous result, or omit cursor for the first page.',
+        text: 'Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.',
       }] } });
     }
   } finally {
@@ -1090,4 +1099,72 @@ it('groups all path errors by FeatureData.batch field', () => {
     { path: [0, 'collection'], message: `${characterError}. Also: ${emptyNameError}. Also: ${countError} 2` },
     { path: [0, 'doc_id'], message: `${emptyNameError}. Also: must be one name without "/"` },
   ]);
+});
+
+it('describes FeatureData.query paths, filters, sorting and pagination', () => {
+  const result = describeOperations('dossier', { operations: ['features.FeatureData.query'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('query');
+  const operation = result.operations[0];
+  expect(operation.description).toContain('Field paths are keys of data, with "." for nested keys, for example "type" or "a.b".');
+  expect(operation.description).toContain('Return documents and next_cursor, like features.FeatureData.list. Without where and order_by, it is the same as list.');
+  expect(operation.inputSchema.properties?.query).toMatchObject({ properties: {
+    where: {
+      items: { type: 'array', minItems: 3, maxItems: 3, items: expect.any(Object) },
+      description: expect.stringContaining('Operators: eq (==), ne (!=), lt (<), lte (<=), gt (>), gte (>=), in, not-in (value is an array), array-contains. Up to 10 triples, all must match. ne and not-in exclude documents without the field. array-contains requires an array field.'),
+    },
+    order_by: { description: 'Sort by one field. direction: asc (default) or desc. Returns only the first limit documents (default 100, max 1000), with next_cursor null. Do not pass cursor. Documents without the field come first in asc, last in desc. Strings compare by UTF-16 code unit.' },
+  } });
+});
+
+it.each([
+  [{ order_by: { field: '' } }, 'query.order_by.field: must not be empty'],
+  [{ order_by: { field: 'type', direction: 'up' } }, 'query.order_by.direction: must be one of: asc, desc'],
+  [{ where: [[1, 'eq', 1]] }, 'query.where.0.0: must be a string field path'],
+  [{ where: [1] }, 'query.where.0: must be [field, operator, value]'],
+  [{ where: [['x', 'eq']] }, 'query.where.0: must be [field, operator, value]'],
+  [{ where: [['', 'eq', 1]] }, 'query.where.0.0: must not be empty'],
+  [{ where: ['x', 'eq', 1] }, 'query.where: must be a list of [field, operator, value] triples, for example [["type","eq","x"]]'],
+  [{ where: [['x', 'bad', 1]] }, 'query.where.0.1: unknown operator "bad". Operators: eq, ne, lt, lte, gt, gte, in, not-in, array-contains, ==, !=, <, <=, >, >='],
+  [{ where: [['x', 'in', 1]] }, 'query.where.0.2: must be an array for operator in'],
+  [{ where: [['x', 'not-in', 'y']] }, 'query.where.0.2: must be an array for operator not-in'],
+  [{ where: Array(11).fill(['x', 'eq', 1]) }, 'query.where: must have at most 10 triples'],
+  [{ cursor: 'alpha', order_by: { field: 'type' } }, 'query.cursor: not allowed with order_by. order_by returns one page'],
+])('rejects invalid FeatureData.query arguments %j', async (query, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'features.FeatureData.query', { feature: 'case', collection: 'notes', query }))
+      .toMatchObject({ refused: true, message: 'Invalid arguments. ' + message + '.' });
+  } finally {
+    await session.close();
+  }
+});
+
+it('returns a null cursor for empty and nonempty sorted FeatureData.query results', async () => {
+  const caseRoot = await mkdtemp(path.join(tmpdir(), 'feature-query-'));
+  const session = createDispatchSession({ profile: 'dossier', caseRoot });
+  const target = { feature: 'case', collection: 'notes' };
+  try {
+    const sorted = () => session.call('read', 'features.FeatureData.query', { ...target, query: { order_by: { field: 'type' } } });
+    const cursor = { result: { isError: false, content: [{ text: expect.stringMatching(/"next_cursor":\s*null/) }] } };
+    expect(await sorted()).toMatchObject(cursor);
+    await session.call('act', 'features.FeatureData.set', { ...target, doc_id: 'alpha', data: { type: 'example' } });
+    const result = await sorted();
+    expect(result).toMatchObject(cursor);
+    expect(result).toMatchObject({ result: { content: [{ text: expect.stringContaining('alpha') }] } });
+  } finally {
+    await session.close();
+    await rm(caseRoot, { recursive: true, force: true });
+  }
+});
+
+it('reports exact and minimum array sizes', async () => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'artifacts.ArtifactData.query', { url: 'piecemaker://artifact/example', collection: 'notes', query: { where: [['x']] } }))
+      .toMatchObject({ message: 'Invalid arguments. query.where[0]: must have exactly 3 items.' });
+    expect(await session.call('act', 'features.FeatureData.batch', { feature: 'case', writes: [] }))
+      .toMatchObject({ message: 'Invalid arguments. writes: must have at least 1 items.' });
+  } finally {
+    await session.close();
+  }
 });

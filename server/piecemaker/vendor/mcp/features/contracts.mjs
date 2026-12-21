@@ -3,8 +3,10 @@ import { z } from 'zod';
 export const INTENTS = { case: 'case', index: 'index', review: 'tabular_review', stamp: 'exhibits', deadlines: 'deadlines', catala: 'catala', draft: 'projects', other: null };
 export const intentByFeature = new Map(Object.entries(INTENTS).map(([intent, name]) => [name, intent]));
 
+const emptyPathError = 'must not be empty';
+
 function pathError(value, field) {
-  if (!value) return 'must not be empty';
+  if (!value) return emptyPathError;
   const errors = [];
   const names = value.split('/');
   if (names.includes('..')) errors.push('must not contain "..". Remove the ".." names');
@@ -46,6 +48,29 @@ const name = z.string().describe('Feature name from features.Feature.list.');
 const path = z.string().min(1).optional().describe('Call features.Feature.read with name only to get the feature guide and its reference paths under "Read first". Set path to one of these paths.');
 const file = z.string().min(1).optional().describe('A file path relative to the case folder, not a folder. Get a path from features.Feature.read with name="projects".');
 
+const operators = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in', 'not-in', 'array-contains', '==', '!=', '<', '<=', '>', '>='];
+const operatorSchema = z.enum(operators);
+const triple = z.array(z.any()).length(3);
+const whereSchema = z.preprocess((value, context) => {
+  if (!Array.isArray(value) || (value.length === 3 && !Array.isArray(value[0]) && typeof value[1] === 'string')) {
+    context.addIssue({ code: 'custom', message: 'must be a list of [field, operator, value] triples, for example [["type","eq","x"]]' });
+    return z.NEVER;
+  }
+  const index = value.findIndex(item => !Array.isArray(item) || item.length !== 3);
+  if (index !== -1) {
+    context.addIssue({ code: 'custom', path: [String(index)], message: 'must be [field, operator, value]' });
+    return z.NEVER;
+  }
+  value.forEach(([field, operator, expected], index) => {
+    const error = (position, message) => context.addIssue({ code: 'custom', path: [String(index), String(position)], message });
+    if (typeof field !== 'string') error(0, 'must be a string field path');
+    else if (!field) error(0, emptyPathError);
+    if (!operatorSchema.safeParse(operator).success) error(1, `unknown operator ${JSON.stringify(operator)}. Operators: ${operators.join(', ')}`);
+    else if ((operator === 'in' || operator === 'not-in') && !Array.isArray(expected)) error(2, `must be an array for operator ${operator}`);
+  });
+  return value;
+}, z.array(triple).max(10, 'must have at most 10 triples'));
+
 const dataFields = z.object({
   collection: collectionSchema,
   doc_id: docIdSchema('Get it from features.FeatureData.list.'),
@@ -58,8 +83,8 @@ const dataFields = z.object({
   query: z.object({
     limit: z.number().int().min(1).max(1000).optional().describe('Number of documents per page: 1 to 1000. Default: 100.'),
     cursor: z.string().min(1).optional().describe('next_cursor of the previous result. Omit for the first page.'),
-    where: z.array(z.array(z.any()).length(3)).max(10).optional().describe('[field, operator, value] triples; operator: eq, ne, in, not-in, lt, lte, gt, gte, array-contains, ==, !=, <, <=, >, >=.'),
-    order_by: z.strictObject({ field: z.string(), direction: z.enum(['asc', 'desc']).optional() }).optional().describe('query only: a single page, no next_cursor.'),
+    where: whereSchema.optional().describe('[field, operator, value] triples. Operators: eq (==), ne (!=), lt (<), lte (<=), gt (>), gte (>=), in, not-in (value is an array), array-contains. Up to 10 triples, all must match. ne and not-in exclude documents without the field. array-contains requires an array field.'),
+    order_by: z.strictObject({ field: z.string().min(1), direction: z.enum(['asc', 'desc']).optional() }).optional().describe('Sort by one field. direction: asc (default) or desc. Returns only the first limit documents (default 100, max 1000), with next_cursor null. Do not pass cursor. Documents without the field come first in asc, last in desc. Strings compare by UTF-16 code unit.'),
   }),
   writes: z.array(z.strictObject({
     op: z.enum(['set', 'update', 'delete']),
@@ -113,11 +138,13 @@ export const featureToolContracts = {
         },
       },
       query: {
-        description: 'Filter and sort documents in a collection. With order_by, you get one page only.',
+        description: 'Filter and sort documents in a collection. Field paths are keys of data, with "." for nested keys, for example "type" or "a.b". Return documents and next_cursor, like features.FeatureData.list. Without where and order_by, it is the same as list.',
         inputSchema: {
           feature,
           collection: collectionSchema,
-          query: query.strict().optional(),
+          query: query.strict().refine(value => !value.order_by || value.cursor === undefined, {
+            path: ['cursor'], message: 'not allowed with order_by. order_by returns one page',
+          }).optional(),
         },
       },
       set: {

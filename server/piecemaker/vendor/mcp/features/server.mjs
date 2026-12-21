@@ -168,7 +168,10 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       if (action === 'batch') return text(await store.batch(feature, required(input.writes, 'writes', action).map(({ collection: folder, doc_id: docId, ...write }) => ({ ...write, path: docPath(folder, docId) }))));
       required(collection, 'collection', action);
       if (action === 'list') return text(store.list(feature, collection, input.query));
-      if (action === 'query') return text(store.query(feature, collection, input.query));
+      if (action === 'query') {
+        const { documents, next_cursor = null } = store.query(feature, collection, input.query);
+        return text({ documents, next_cursor });
+      }
       const target = docPath(collection, required(input.doc_id, 'doc_id', action));
       switch (action) {
         case 'get': return text(store.get(feature, target));
@@ -179,7 +182,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       }
     } catch (error) {
       if (error.code === 'unknown_cursor') {
-        return text('Invalid arguments. query.cursor: unknown cursor. Use next_cursor from the previous result, or omit cursor for the first page.', true);
+        if (action === 'query') return text('Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.', true);
+        return text('Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.', true);
       }
       if (action === 'get' && error.code === 'not_found') {
         return text(`Document "${input.doc_id}" not found in collection "${collection}". Call features.FeatureData.list with feature and collection to see the document ids.`, true);

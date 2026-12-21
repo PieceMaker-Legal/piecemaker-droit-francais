@@ -3071,7 +3071,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Filter and sort documents in a collection. With order_b"
+      "ancre": "Filter and sort documents in a collection. Field paths"
     },
     {
       "id": "mcp-features--featuredata-set",
@@ -3146,7 +3146,7 @@
     {
       "id": "mcp-features--featuredata-empty",
       "titre": "FeatureData · Chemin vide",
-      "quand": "Validation du chemin de collection ou du document.",
+      "quand": "Validation du chemin de collection, du document ou du champ de filtre.",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
@@ -3352,7 +3352,27 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "'",
-      "ancre": "Invalid arguments. query.cursor: unknown cursor."
+      "ancre": "Invalid arguments. query.cursor: unknown cursor for this collection."
+    },
+    {
+      "id": "mcp-features--featuredata-query-cursor",
+      "titre": "FeatureData.query · curseur inconnu",
+      "quand": "Curseur sans page suivante pour ce filtre.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. query.cursor: unknown cursor for this collection and filter."
+    },
+    {
+      "id": "mcp-features--featuredata-query-where-max",
+      "titre": "FeatureData.query · limite de filtres",
+      "quand": "Plus de dix triplets dans where.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "must have at most 10 triples"
     },
     {
       "id": "mcp-features--intervalle",
@@ -3412,7 +3432,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "[field, operator, value] triples; operator: eq, ne, in, not-in, lt"
+      "ancre": "[field, operator, value] triples. Operators: eq (==), ne (!=), lt (<), lte (<=)"
     },
     {
       "id": "mcp-features--parametre-query-order-by-de-featuredata",
@@ -3422,7 +3442,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "query only: a single page, no next_cursor."
+      "ancre": "Sort by one field. direction: asc (default) or desc. Returns only the first limit documents"
     },
     {
       "id": "mcp-features--parametre-writes-de-featuredata",
