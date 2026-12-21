@@ -320,12 +320,23 @@ test('le statut du fournisseur suit les identifiants enregistrés, pas une valeu
     await fs.rm(tempDirectory, { recursive: true, force: true });
     await fs.rm(home, { recursive: true, force: true });
   });
-  const provider = { auth: {}, models: {}, sessions: { fetchHistory: async () => { throw new Error('Sans historique.'); } } } as unknown as Parameters<typeof installMistralSdk>[0];
+  const vibeRuns: string[] = [];
+  const provider = {
+    auth: { getStatus: async () => ({ installed: true, installedVersion: null, authenticated: false, provider: 'mistral', email: null, method: null, error: 'Not logged in' }) },
+    models: {},
+    runtime: { run: async (command: string) => { vibeRuns.push(command); }, abort: async () => false },
+    sessions: { fetchHistory: async () => { throw new Error('Sans historique.'); } },
+  } as unknown as Parameters<typeof installMistralSdk>[0];
   installMistralSdk(provider, home);
   assert.equal((await provider.auth.getStatus()).authenticated, false);
   const user = userDb.createUser('compte-fictif', 'empreinte-fictive');
   credentialsDb.createCredential(Number(user.id), 'Compte Mistral', 'mistral_sdk', 'cle-fictive');
-  assert.equal((await provider.auth.getStatus()).authenticated, true);
+  const status = await provider.auth.getStatus();
+  assert.equal(status.authenticated, true);
+  assert.equal(status.error, undefined);
+  const context = { resolveProviderSessionId: () => 'vibe-session' } as unknown as Parameters<typeof provider.runtime.run>[3];
+  await provider.runtime.run('Bonjour', { sessionId: 'app-session' }, { send() {}, userId: user.id } as unknown as Parameters<typeof provider.runtime.run>[2], context);
+  assert.deepEqual(vibeRuns, ['Bonjour'], 'une conversation Vibe ou nouvelle passe par le CLI Vibe');
 });
 
 test('les outils refusés par le tour ne sont pas proposés au modèle', async t => {

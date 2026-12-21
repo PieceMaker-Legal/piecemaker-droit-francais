@@ -70,7 +70,7 @@ test('without a uv install folder, vibe is looked up on the PATH', () => {
   assert.equal(resolveVibeExecutable(host), 'vibe');
 });
 
-test('the managed shared Python wins over external and legacy Vibe installations', () => {
+test('the managed shared Python wins when it has Vibe, otherwise another installation is used', () => {
   const python = 'C:\\Users\\jean\\.piecemaker\\runtime-python\\abc\\python\\python.exe';
   const executable = 'C:\\Users\\jean\\.piecemaker\\runtime-python\\abc\\python\\Scripts\\vibe.exe';
   const { host } = fakeHost({ platform: 'win32', env: { UV_TOOL_BIN_DIR: 'C:\\external' }, files: {
@@ -80,8 +80,10 @@ test('the managed shared Python wins over external and legacy Vibe installations
   assert.equal(resolveVibeExecutable(host), executable);
   const exists = host.existsSync;
   host.existsSync = file => file !== executable && exists(file);
-  assert.equal(resolveVibeExecutable(host), executable);
+  assert.equal(resolveVibeExecutable(host), 'C:\\Users\\jean\\.piecemaker\\vibe\\Scripts\\vibe.exe');
+  host.existsSync = file => file !== executable && file.endsWith('config.json') ? exists(file) : file === python;
   assert.equal(findVibeBinDirectory(host), null);
+  assert.equal(resolveVibeExecutable(host), 'vibe');
 });
 
 test('on macOS and Linux, the uv default folder ~/.local/bin is found', () => {

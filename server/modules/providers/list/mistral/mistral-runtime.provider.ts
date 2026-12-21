@@ -10,7 +10,7 @@ import { recordLegacyVibeSessionOrigin } from '@/modules/providers/list/mistral/
 import { recordVibeMessageTime } from '@/modules/providers/list/mistral/mistral-message-times.js';
 import { readPlanCommand } from '@/modules/providers/list/mistral/mistral-plan-command.js';
 import { recordVibePlanMessage } from '@/modules/providers/list/mistral/mistral-plan-messages.js';
-import { buildVibeModelsEnvironment } from '@/modules/providers/list/mistral/mistral-vibe-models.js';
+import { buildVibeModelsEnvironment, VIBE_MODEL_PRESETS } from '@/modules/providers/list/mistral/mistral-vibe-models.js';
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
 import type { IProviderRuntime } from '@/shared/interfaces.js';
 import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/types.js';
@@ -49,6 +49,31 @@ let vibeLaunchCommand: VibeLaunchCommand = (executable) => ({ executable, args: 
 
 export function setVibeLaunchCommand(build: VibeLaunchCommand): void {
   vibeLaunchCommand = build;
+}
+
+type VibeUserEnvironment = (userId: string | number | null | undefined) => Record<string, string>;
+
+let vibeUserEnvironment: VibeUserEnvironment = () => ({});
+
+/**
+ * Extra environment for one user's Vibe runs, such as the Mistral key that
+ * PieceMaker's own sign-in stored for that user.
+ */
+export function setVibeUserEnvironment(build: VibeUserEnvironment): void {
+  vibeUserEnvironment = build;
+}
+
+// Model ids of the former SDK runtime, still selected in older sessions.
+const VIBE_ALIAS_BY_MODEL_ID: Record<string, string> = {
+  'mistral-medium-latest': 'mistral-medium-3.5',
+  'mistral-small-latest': 'mistral-small',
+  'mistral-large-latest': 'mistral-large-4',
+};
+
+export function vibeModelAlias(model: string | null | undefined): string | undefined {
+  if (!model) return undefined;
+  const alias = VIBE_ALIAS_BY_MODEL_ID[model] ?? model;
+  return alias === 'local' || VIBE_MODEL_PRESETS.some((preset) => preset.alias === alias) ? alias : undefined;
 }
 
 export function resolveVibeHome(): string {
@@ -352,7 +377,8 @@ async function spawnVibe(
       }
     };
 
-    void context.resolveResumeModel(sessionId, model).then(async (resolvedModel) => {
+    void context.resolveResumeModel(sessionId, model).then(async (requestedModel) => {
+      const resolvedModel = vibeModelAlias(requestedModel);
       let effortModels = null;
       try {
         effortModels = await context.getProviderModels();
@@ -395,7 +421,7 @@ async function spawnVibe(
       // trailing positional, but the explicit flag form is unambiguous.
       args.push('-p', promptText);
 
-      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8' };
+      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', ...vibeUserEnvironment(ws?.userId) };
       if (resolvedModel) {
         env.VIBE_ACTIVE_MODEL = resolvedModel;
       }
