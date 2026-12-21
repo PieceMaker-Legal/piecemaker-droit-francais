@@ -3221,7 +3221,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Collection path: an odd number of names (1, 3, 5 ... 15), separated by \"/\". Each name uses letters, digits or _ - . ~ : @ +."
+      "ancre": "Collection path: an odd number of names (1, 3, 5 ... 15), separated by \"/\". Each name has 1 to 200 characters: letters, digits or _ - . ~ : @ +. Do not use \".\" or \"..\" as a name."
     },
     {
       "id": "mcp-features--featuredata-doc-id-rule",
@@ -3304,6 +3304,97 @@
       "ancre": "str_replace: replace every occurrence."
     },
     {
+      "id": "mcp-features--parametre-query-de-featuredata-list",
+      "titre": "Paramètre query de FeatureData.list",
+      "quand": "Schéma de pagination de FeatureData.list.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Paging options."
+    },
+    {
+      "id": "mcp-features--type-entier",
+      "titre": "Type incorrect pour un entier",
+      "quand": "La valeur reçue n’est pas un nombre.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "must be a whole number, not ${type}"
+    },
+    {
+      "id": "mcp-features--entier",
+      "titre": "Nombre entier",
+      "quand": "Le nombre contient une partie décimale.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "'",
+      "ancre": "must be a whole number",
+      "rang": 0
+    },
+    {
+      "id": "mcp-features--parametre-query-limit-de-featuredata",
+      "titre": "Paramètre query.limit de FeatureData",
+      "quand": "Schéma de pagination de FeatureData.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Number of documents per page: 1 to 1000."
+    },
+    {
+      "id": "mcp-features--featuredata-list-cursor",
+      "titre": "FeatureData.list · curseur inconnu",
+      "quand": "Curseur sans page suivante.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. query.cursor: unknown cursor."
+    },
+    {
+      "id": "mcp-features--intervalle",
+      "titre": "Intervalle numérique",
+      "quand": "Valeur hors intervalle.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "must be between ${minimum} and ${maximum}"
+    },
+    {
+      "id": "mcp-features--minimum",
+      "titre": "Minimum numérique",
+      "quand": "Valeur trop petite.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "must be at least ${issue.minimum}"
+    },
+    {
+      "id": "mcp-features--maximum",
+      "titre": "Maximum numérique",
+      "quand": "Valeur trop grande.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "must be at most ${issue.maximum}"
+    },
+    {
+      "id": "mcp-features--parametres-imbriques",
+      "titre": "Paramètres imbriqués",
+      "quand": "Paramètre inconnu dans un objet.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "${message} Parameters of ${path}:"
+    },
+    {
       "id": "mcp-features--parametre-query-cursor-de-featuredata",
       "titre": "Paramètre query.cursor de FeatureData",
       "quand": "Schéma de FeatureData à chaque tour où l'outil est exposé.",
@@ -3311,7 +3402,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "next_cursor of a previous result."
+      "ancre": "next_cursor of the previous result. Omit for the first page."
     },
     {
       "id": "mcp-features--parametre-query-where-de-featuredata",

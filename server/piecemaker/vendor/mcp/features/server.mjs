@@ -114,7 +114,7 @@ function openFileError(root, file) {
 
 export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
   const server = new McpServer({ name: 'features', version: '0.1.0' });
-  const store = openStore(root);
+  const store = openStore(root, { checkListCursor: true });
   const comments = openComments(root);
   const caseArgs = (args) => [...args, '--dossier', root];
 
@@ -178,6 +178,9 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
         default: return text(await store.delete(feature, target, options));
       }
     } catch (error) {
+      if (error.code === 'unknown_cursor') {
+        return text('Invalid arguments. query.cursor: unknown cursor. Use next_cursor from the previous result, or omit cursor for the first page.', true);
+      }
       if (action === 'get' && error.code === 'not_found') {
         return text(`Document "${input.doc_id}" not found in collection "${collection}". Call features.FeatureData.list with feature and collection to see the document ids.`, true);
       }

@@ -99,8 +99,9 @@ function matches(doc, [field, operator, expected]) {
   }
 }
 
-function page(docs, { limit, cursor } = {}) {
+function page(docs, { limit, cursor } = {}, checkCursor = false) {
   const start = cursor ? docs.findIndex((doc) => doc.id === cursor) + 1 : 0;
+  if (checkCursor && cursor !== undefined && (!start || start === docs.length)) fail('unknown_cursor', 'Unknown cursor.');
   const size = Math.min(Number(limit) || LIMITS.listDefault, LIMITS.listMax);
   const documents = docs.slice(start, start + size);
   return { documents, next_cursor: start + size < docs.length ? documents.at(-1)?.id : null };
@@ -153,7 +154,7 @@ function countDocuments(folder) {
  * `options` sert au MCP artifacts : `base` (dossier sous la racine), `namePattern` (nom du
  * propriétaire des données), `views` (collections de lecture du dossier, propres à features).
  */
-export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true } = {}) {
+export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true, checkListCursor = false } = {}) {
   const base = path.join(root, ...baseParts);
   const dataFolder = (feature) => path.join(base, 'data', feature);
   const isView = (feature, segments) => views && isCaseView(feature, segments);
@@ -261,7 +262,7 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
       return doc;
     },
     list(feature, collection, query = {}) {
-      return page(listDocs(feature, segmentsOf(feature, collection, 'collection')), query);
+      return page(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);
     },
     query(feature, collection, query = {}) {
       return runQuery(listDocs(feature, segmentsOf(feature, collection, 'collection')), query);

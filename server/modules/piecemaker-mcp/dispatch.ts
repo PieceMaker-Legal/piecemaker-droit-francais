@@ -62,12 +62,35 @@ function refusal(reason: DispatchRefusalReason, message: string): DispatchOutcom
   return { refused: true, reason, message };
 }
 
-const argumentError: z.core.$ZodErrorMap = issue => {
+type ParameterSchema = { properties?: Record<string, ParameterSchema>; items?: ParameterSchema; minimum?: number; maximum?: number };
+
+function parameterSchema(operation: Operation, parts: readonly PropertyKey[]) {
+  let schema = operationInputSchema(operation) as ParameterSchema;
+  for (const part of parts) {
+    schema = (typeof part === 'number' ? schema.items : schema.properties?.[String(part)]) ?? {};
+  }
+  return schema;
+}
+
+const argumentError = (operation: Operation): z.core.$ZodErrorMap => issue => {
+  if ((issue.code === 'too_small' || issue.code === 'too_big') && issue.origin === 'number' && issue.inclusive) {
+    const { minimum, maximum } = parameterSchema(operation, issue.path?.[0] === 'args' ? issue.path.slice(1) : issue.path ?? []);
+    if (minimum != null && maximum != null && minimum !== Number.MIN_SAFE_INTEGER && maximum !== Number.MAX_SAFE_INTEGER) {
+      return `must be between ${minimum} and ${maximum}`;
+    }
+    return issue.code === 'too_small' ? `must be at least ${issue.minimum}` : `must be at most ${issue.maximum}`;
+  }
   if (issue.code === 'too_small' && issue.origin === 'string') {
     return issue.minimum === 1 ? 'must not be empty' : `must contain at least ${issue.minimum} characters`;
   }
   if (issue.code !== 'invalid_type') return;
   if (issue.input === undefined) return `required ${issue.expected}`;
+  if (issue.inst instanceof z.ZodNumber && issue.inst.isInt) {
+    if (typeof issue.input === 'number') return 'must be a whole number';
+    const type = issue.input === null ? 'null' : Array.isArray(issue.input) ? 'an array'
+      : typeof issue.input === 'object' ? 'an object' : `a ${typeof issue.input}`;
+    return `must be a whole number, not ${type}`;
+  }
   if (issue.inst instanceof z.ZodArray) {
     const item = issue.inst.element._zod.def.type;
     const type = item === 'record' ? 'object' : item;
@@ -85,9 +108,9 @@ function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutc
       if (operation.id === 'features.tabular_review.add_columns' && parts[0] === 'questions') {
         return `Unknown parameter: ${keys.join(', ')}. Expected keys: ${reviewQuestionKeys}.`;
       }
-      const parameters = Object.keys(operationInputSchema(operation).properties ?? {});
+      const parameters = Object.keys(parameterSchema(operation, parts).properties ?? {});
       const message = `Unknown parameter: ${keys.join(', ')}.`;
-      if (path) return message;
+      if (path) return parameters.length ? `${message} Parameters of ${path}: ${parameters.join(', ')}.` : message;
       return parameters.length
         ? `${message} Parameters: ${parameters.join(', ')}.`
         : `${message} This tool takes no parameters. Call it with {}.`;
@@ -168,7 +191,7 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
           return refusal('fixed_parameter', `${operationId} sets action. Omit this parameter.`);
         }
         const contract = operation.contract as CompositeToolContract;
-        const parsed = z.strictObject(contract.inputSchema).safeParse(runInput(operation, args), { error: argumentError });
+        const parsed = z.strictObject(contract.inputSchema).safeParse(runInput(operation, args), { error: argumentError(operation) });
         if (!parsed.success) return invalidArguments(parsed.error, operation);
         const identity = identityOfOperation(operation, args, identityContextOf(options));
         try {
@@ -179,7 +202,7 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
         }
       }
       const contract = operation.contract as RelayToolContract;
-      const parsed = z.strictObject({ session_key: z.string().min(1), ...contract[1] }).safeParse(args, { error: argumentError });
+      const parsed = z.strictObject({ session_key: z.string().min(1), ...contract[1] }).safeParse(args, { error: argumentError(operation) });
       if (!parsed.success) return invalidArguments(parsed.error, operation);
       const identity = identityOfOperation(operation, args, identityContextOf(options));
       try {

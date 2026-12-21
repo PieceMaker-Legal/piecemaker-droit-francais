@@ -25,7 +25,7 @@ const pathSchema = (field) => z.string().superRefine((value, context) => {
   if (message) context.addIssue({ code: 'custom', message });
 });
 const collectionSchema = pathSchema('collection')
-  .describe('Collection path: an odd number of names (1, 3, 5 ... 15), separated by "/". Each name uses letters, digits or _ - . ~ : @ +.');
+  .describe('Collection path: an odd number of names (1, 3, 5 ... 15), separated by "/". Each name has 1 to 200 characters: letters, digits or _ - . ~ : @ +. Do not use "." or ".." as a name.');
 const docIdSchema = (purpose) => pathSchema('doc_id')
   .describe('Document id. Use one name without "/". ' + purpose);
 const writeDocId = docIdSchema('For an existing document, get the id from features.FeatureData.list.');
@@ -56,8 +56,8 @@ const dataFields = z.object({
   new_str: z.string().describe('str_replace: the replacement text.'),
   replace_all: z.boolean().optional().describe('str_replace: replace every occurrence.'),
   query: z.object({
-    limit: z.number().int().min(1).max(1000).optional(),
-    cursor: z.string().optional().describe('next_cursor of a previous result.'),
+    limit: z.number().int().min(1).max(1000).optional().describe('Number of documents per page: 1 to 1000. Default: 100.'),
+    cursor: z.string().min(1).optional().describe('next_cursor of the previous result. Omit for the first page.'),
     where: z.array(z.array(z.any()).length(3)).max(10).optional().describe('[field, operator, value] triples; operator: eq, ne, in, not-in, lt, lte, gt, gte, array-contains, ==, !=, <, <=, >, >=.'),
     order_by: z.strictObject({ field: z.string(), direction: z.enum(['asc', 'desc']).optional() }).optional().describe('query only: a single page, no next_cursor.'),
   }),
@@ -105,11 +105,11 @@ export const featureToolContracts = {
         inputSchema: documentKey,
       },
       list: {
-        description: 'List documents in a collection. Use next_cursor as query.cursor for the next page. A collection exists after its first write. An unknown collection reads as empty.',
+        description: 'List documents in a collection. Use next_cursor as query.cursor for the next page. Return documents (id, path, data, version, updatedAt) and next_cursor. next_cursor is null on the last page. To read one document, call features.FeatureData.get. A collection exists after its first write. An unknown collection reads as empty.',
         inputSchema: {
           feature,
           collection: collectionSchema,
-          query: query.pick({ limit: true, cursor: true }).strict().optional(),
+          query: query.pick({ limit: true, cursor: true }).strict().optional().describe('Paging options.'),
         },
       },
       query: {

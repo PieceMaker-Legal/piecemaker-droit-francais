@@ -937,7 +937,7 @@ it('limits FeatureData parameters and read access to each action', async () => {
       ? 'For an existing document, get the id from features.FeatureData.list.'
       : 'Get it from features.FeatureData.list.';
     const parameter = { description: 'Document id. Use one name without "/". ' + guidance };
-    const collection = { description: 'Collection path: an odd number of names (1, 3, 5 ... 15), separated by "/". Each name uses letters, digits or _ - . ~ : @ +.' };
+    const collection = { description: 'Collection path: an odd number of names (1, 3, 5 ... 15), separated by "/". Each name has 1 to 200 characters: letters, digits or _ - . ~ : @ +. Do not use "." or ".." as a name.' };
     const target = ['list', 'query'].includes(action) ? { collection } : { collection, doc_id: parameter };
     expect(operation.inputSchema.properties).toMatchObject(action === 'batch' ? { writes: { items: { properties: target } } } : target);
     expect(operation.annotations.readOnlyHint === true).toBe(['get', 'list', 'query'].includes(action));
@@ -948,6 +948,70 @@ it('limits FeatureData parameters and read access to each action', async () => {
       .toMatchObject({ refused: true, message: expect.stringContaining('Unknown parameter: data.') });
   } finally {
     await session.close();
+  }
+});
+
+it('describes the FeatureData.list paging options', () => {
+  const result = describeOperations('dossier', { operations: ['features.FeatureData.list'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('list');
+  expect(result.operations[0].inputSchema.properties).toMatchObject({
+    query: {
+      description: 'Paging options.',
+      properties: {
+        limit: { description: 'Number of documents per page: 1 to 1000. Default: 100.' },
+        cursor: { description: 'next_cursor of the previous result. Omit for the first page.' },
+      },
+    },
+  });
+});
+
+it('describes the FeatureData.list result and single document lookup', () => {
+  const result = describeOperations('dossier', { operations: ['features.FeatureData.list'] });
+  const description = result.ok && result.operations[0].disponible && result.operations[0].description;
+  expect(description).toContain('Return documents (id, path, data, version, updatedAt) and next_cursor. next_cursor is null on the last page.');
+  expect(description).toContain('To read one document, call features.FeatureData.get.');
+});
+
+it.each([
+  [{ cursor: '' }, 'query.cursor: must not be empty.'],
+  [{ limit: 1.5 }, 'query.limit: must be a whole number.'],
+  [{ limit: '2' }, 'query.limit: must be a whole number, not a string.'],
+  [{ limit: true }, 'query.limit: must be a whole number, not a boolean.'],
+  [{ limit: [] }, 'query.limit: must be a whole number, not an array.'],
+  [{ limit: {} }, 'query.limit: must be a whole number, not an object.'],
+  [{ limit: null }, 'query.limit: must be a whole number, not null.'],
+  [{ limit: 0 }, 'query.limit: must be between 1 and 1000.'],
+  [{ limit: 1001 }, 'query.limit: must be between 1 and 1000.'],
+  [{ where: [] }, 'Unknown parameter: query.where. Parameters of query: limit, cursor.'],
+])('explains invalid FeatureData.list query %j', async (query, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'features.FeatureData.list', { feature: 'case', collection: 'notes', query }))
+      .toMatchObject({ refused: true, message: 'Invalid arguments. ' + message });
+  } finally {
+    await session.close();
+  }
+});
+
+it('accepts a FeatureData.list continuation and rejects unknown and final ids', async () => {
+  const caseRoot = await mkdtemp(path.join(tmpdir(), 'feature-list-'));
+  const session = createDispatchSession({ profile: 'dossier', caseRoot });
+  const target = { feature: 'case', collection: 'notes' };
+  try {
+    for (const doc_id of ['alpha', 'beta']) {
+      await session.call('act', 'features.FeatureData.set', { ...target, doc_id, data: { title: doc_id } });
+    }
+    const list = (query: object) => session.call('read', 'features.FeatureData.list', { ...target, query });
+    expect(await list({ limit: 1 })).toMatchObject({ result: { content: [{ text: expect.stringMatching(/"next_cursor":\s*"alpha"/) }] } });
+    expect(await list({ cursor: 'alpha' })).toMatchObject({ result: { content: [{ text: expect.stringMatching(/"next_cursor":\s*null/) }] } });
+    for (const cursor of ['bad', 'x', 'zzzzzzzz', 'beta']) {
+      expect(await list({ cursor })).toMatchObject({ result: { isError: true, content: [{
+        text: 'Invalid arguments. query.cursor: unknown cursor. Use next_cursor from the previous result, or omit cursor for the first page.',
+      }] } });
+    }
+  } finally {
+    await session.close();
+    await rm(caseRoot, { recursive: true, force: true });
   }
 });
 
