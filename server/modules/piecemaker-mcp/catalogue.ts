@@ -314,7 +314,7 @@ const featureFields: Record<string, z.ZodType> = {
   template: z.string().describe('Review template ID.'),
   description: z.string().describe('Review description.'),
   deadlines: z.string().describe('Optional deadline file name, not a path. Use suivi.json for the main goal or <goal>-suivi.json for another goal. Omit deadlines to check all deadline files of the case.'),
-  memory: z.string().describe('Project memory name.'),
+  memory: z.string().describe('Optional goal name, for example appeal. Do not use a path or file extension. Omit memory to check all memories.'),
   program: z.string().describe('Catala program name.'),
   scope: z.string().describe('Catala scope name.'),
   variable: z.string().describe('Catala variable name.'),

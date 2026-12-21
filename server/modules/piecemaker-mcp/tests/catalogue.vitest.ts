@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { artifactToolContracts } from '../../../piecemaker/vendor/mcp/artifacts/contracts.mjs';
@@ -447,6 +450,32 @@ it('explains the effects and next steps of verify_deadlines', () => {
   const role = result.ok && result.operations[0]?.disponible ? result.operations[0].description : '';
   expect(role.length).toBeLessThanOrEqual(800);
   expect(role).toMatch(/events and deadlines.*checks.*recomputes.*Suivi des dossiers.*writes no case file.*file name.*Fix.*read_board/);
+});
+
+it('describes project memory checks, goal selection and the next step', () => {
+  const result = describeOperations('dossier', { operations: ['features.deadlines.verify_project_memory'] });
+  const operation = result.ok && result.operations[0]?.disponible && result.operations[0];
+  expect(operation).toMatchObject({
+    annotations: { readOnlyHint: true },
+    inputSchema: { properties: { memory: { description: expect.stringMatching(/Optional goal name.*Omit memory to check all memories/) } } },
+  });
+  expect(operation && operation.description).toMatch(/strategy, decisions.*completed work.*next steps.*writes nothing.*frontmatter.*200-line limit.*matches an act.*Set memory.*Fix.*verify_project_memory/);
+});
+
+it('returns valid goal names when memory is empty', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pm-goal-'));
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: root });
+  try {
+    const directory = path.join(root, '.piecemaker', 'memoires');
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, 'appeal.md'), '# Appeal');
+    expect(await session.call('read', 'features.deadlines.verify_project_memory', { memory: '' })).toMatchObject({
+      result: { isError: true, content: [{ text: 'Set memory to one goal name, without a path, slash or file extension. Goals: appeal.' }] },
+    });
+  } finally {
+    await session.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it('describes read_board paths, effects and next steps', () => {

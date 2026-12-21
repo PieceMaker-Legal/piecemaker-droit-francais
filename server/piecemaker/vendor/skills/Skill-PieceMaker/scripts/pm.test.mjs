@@ -569,14 +569,42 @@ test('memoire verifier refuse le frontmatter et exige un acte du même nom', asy
   write('.piecemaker/appel-suivi.json', '{}');
   write('.piecemaker/memoires/bail.md', '---\nechéances: []\n---\n# Bail Société Exemple SAS\n');
   write('.piecemaker/etapes.json', JSON.stringify({ raisonnements: { bail: { etape: 'redaction' } } }));
+  const { brainRoot, caseName } = await import('../../../piecemaker-plugin/scripts/lib/brain-case.mjs');
+  const before = fs.readdirSync(dossier, { recursive: true });
+  assert.equal(await verify('--memoire', 'appel'), '.piecemaker/memoires/appel.md: OK');
+  await assert.rejects(verify('--memoire', 'bail'), /bail.md:1: Remove the frontmatter.*bail-suivi.json/);
+  assert.equal(caseName(brainRoot(), dossier, false), null);
+  assert.deepEqual(fs.readdirSync(dossier, { recursive: true }), before);
   write('.piecemaker/memoires/divers.md', 'Notes.\n');
-  assert.equal(await verify('--memoire', 'appel'), '');
-  assert.match(await verify('--memoire', 'bail'), /^\.piecemaker\/memoires\/bail\.md:1: erreur : pas de frontmatter\. Les échéances vont dans \.piecemaker\/bail-suivi\.json/);
-  assert.equal((await verify()).split('\n').length, 2);
-  assert.match(await verify(), /divers\.md : manque : aucun programme Catala, suivi ni carte du tableau ne s’appelle divers/);
-  assert.equal(await verify('--memoire', 'absente'), '.piecemaker/memoires/absente.md : introuvable.');
-  await assert.rejects(() => verify('--memoire'), /--memoire/);
+  await assert.rejects(verify(), /bail.md:1: Remove the frontmatter.*\n.*divers.md: No matching act. Rename the memory/);
+  await assert.rejects(verify('--memoire'), /Set memory to one goal name/);
   fs.rmSync(dossier, { recursive: true, force: true });
+});
+
+test('memoire verifier reports each brain memory and rejects invalid goals', async (t) => {
+  const dossier = fs.mkdtempSync(path.join(TEST_HOME, 'case-'));
+  const { caseDirectory } = await import('../../../piecemaker-plugin/scripts/lib/brain-case.mjs');
+  const { goals } = caseDirectory(dossier, { create: true });
+  const verify = (...args) => run(['memoire', 'verifier', ...args], { cwd: dossier, deps: {} });
+  assert.match(await verify('--help'), /memoire verifier .*\n +Check one goal memory/);
+  assert.equal(await verify(), `No project memories. Create ${goals}/<goal>/Memory.md.`);
+  fs.mkdirSync(path.join(goals, 'principal'), { recursive: true });
+  await assert.rejects(verify('--memoire', 'principal'), { message: `Memory not found: ${goals}/principal/Memory.md. Create this file.` });
+  for (const name of ['appeal', 'lease']) {
+    fs.mkdirSync(path.join(goals, name), { recursive: true });
+    fs.writeFileSync(path.join(goals, name, 'Memory.md'), 'Note\n'.repeat(200));
+  }
+  assert.equal(await verify(), `${goals}/appeal/Memory.md: OK\n${goals}/lease/Memory.md: OK`);
+  for (const name of ['', ' ', '../x', 'a/b', 'a\\b', '..', 'a..b', 'appeal.md']) {
+    await t.test(`rejects ${JSON.stringify(name)} and lists goals`, async () => {
+      await assert.rejects(verify('--memoire', name), { message: 'Set memory to one goal name, without a path, slash or file extension. Goals: appeal, lease.' });
+    });
+  }
+  for (const name of ['principal', 'nope']) {
+    await assert.rejects(verify('--memoire', name), { message: `Memory not found: ${goals}/${name}/Memory.md. Create this file, or use one of these goals: appeal, lease.` });
+  }
+  fs.writeFileSync(path.join(goals, 'appeal', 'Memory.md'), '---\n' + 'Note\n'.repeat(200));
+  await assert.rejects(verify(), /Remove the frontmatter.*Timeline.json.*\n.*201 lines. Limit: 200. Move old entries to Archive.md/);
 });
 
 test('pm catala section transmet fichier, source, extrait et titre au wrapper Catala', async () => {

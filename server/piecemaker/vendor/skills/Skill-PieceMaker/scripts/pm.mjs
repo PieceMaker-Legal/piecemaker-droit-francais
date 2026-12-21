@@ -35,23 +35,23 @@ const brainLib = await import('../../../piecemaker-plugin/scripts/lib/brain-case
 const brainCase = (folder) => { try { return brainLib?.caseOf(folder) ?? null; } catch { return null; } };
 const roadmapOf = (folder) => { const target = brainCase(folder); if (!target) return null; try { return brainLib.readRoadmap(target.roadmap); } catch { return {}; } };
 
-function etapesOf(folder) {
-  const roadmap = roadmapOf(folder);
+function etapesOf(folder, roadmap = roadmapOf(folder)) {
   if (roadmap) return roadmap.etapes ?? {};
   try { return JSON.parse(fs.readFileSync(path.join(folder, '.piecemaker', 'etapes.json'), 'utf8')); } catch { return {}; }
 }
 
-function suivisOf(folder) {
-  const roadmap = roadmapOf(folder);
+function suivisOf(folder, roadmap = roadmapOf(folder)) {
   if (roadmap) return Object.keys(roadmap.suivis ?? {}).filter((entry) => SUIVI_FILES.test(entry)).sort();
   try { return fs.readdirSync(path.join(folder, '.piecemaker')).filter((entry) => SUIVI_FILES.test(entry)).sort(); } catch { return []; }
 }
 
 function memoiresOf(folder) {
-  const target = brainCase(folder);
-  if (target) {
-    const notes = brainLib.goalNames(target.directory).flatMap((goal) => { try { return [[goal, fs.readFileSync(brainLib.goalFile(target.directory, goal, 'Memory.md'), 'utf8')]]; } catch { return []; } });
-    return { lieu: target.directory, notes: Object.fromEntries(notes) };
+  const brain = brainLib?.brainRoot();
+  const name = brain && brainLib.caseName(brain, folder, false);
+  if (name) {
+    const lieu = path.join(brain, 'projects', name);
+    const notes = brainLib.goalNames(lieu).flatMap((goal) => { try { return [[goal, fs.readFileSync(brainLib.goalFile(lieu, goal, 'Memory.md'), 'utf8')]]; } catch { return []; } });
+    return { lieu, notes: Object.fromEntries(notes) };
   }
   const directory = path.join(folder, MEMOIRES_DIR);
   let noms = [];
@@ -120,9 +120,10 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       lance la commande pm du workflow sur le document et affiche son résultat
   workflows retirer <id>
 
-  memoire verifier [--memoire NOM]
-      mémoire d'un projet : .piecemaker/memoires/NOM.md, récit sans frontmatter,
-      nommée comme son acte ; sans --memoire : toutes ; rien si tout est conforme
+  memoire verifier [--memoire GOAL]
+      Check one goal memory or omit --memoire to check all memories. This command writes nothing.
+      Use goals/<goal>/Memory.md in the brain or .piecemaker/memoires/<goal>.md without a brain.
+      Remove frontmatter. Check the line limit in the brain or the act name without a brain.
 
   okf verify [--compact]
       Check metadata, links and case file paths. Regenerate persons/ and documents/ when available.
@@ -1134,28 +1135,43 @@ async function workflows(api, positional, flags, resolved) {
 }
 
 function memoire(positional, flags, resolved) {
-  if (positional[1] !== 'verifier') usage('memoire attend verifier.');
-  if (flags.memoire === true) usage('Indiquez une valeur pour --memoire.');
+  if (positional[1] !== 'verifier') throw new Error('Use pm memoire verifier.');
   const folder = path.resolve(resolved);
   const { lieu, notes } = memoiresOf(folder);
-  const noms = flags.memoire ? [String(flags.memoire)] : Object.keys(notes).sort();
-  const etapes = etapesOf(folder);
-  const suivis = new Set(suivisOf(folder));
-  const acte = (nom) => Boolean(etapes.raisonnements?.[nom]) || suivis.has(`${nom}-suivi.json`) || fs.existsSync(path.join(folder, '.piecemaker', 'catala', nom));
-  return noms.flatMap((nom) => {
-    const fichier = lieu ? brainLib.goalFile(lieu, nom, 'Memory.md') : `${MEMOIRES_DIR}/${nom}.md`;
+  const file = (name) => lieu ? brainLib.goalFile(lieu, name, 'Memory.md') : `${MEMOIRES_DIR}/${name}.md`;
+  const goals = Object.keys(notes).sort();
+  const hint = goals.length ? `Goals: ${goals.join(', ')}.` : `No project memories. Create ${file('<goal>')}.`;
+  const name = flags.memoire;
+  if (name !== undefined) {
+    if (name === true || !name.trim() || name === '.' || /[\\/]|\.\.|\.md$/i.test(name)) {
+      throw new Error(`Set memory to one goal name, without a path, slash or file extension. ${hint}`);
+    }
+    if (!Object.hasOwn(notes, name)) {
+      const fix = goals.length ? `Create this file, or use one of these goals: ${goals.join(', ')}.` : 'Create this file.';
+      throw new Error(`Memory not found: ${file(name)}. ${fix}`);
+    }
+  }
+  if (!goals.length) return hint;
+  const etapes = lieu ? null : etapesOf(folder, null);
+  const suivis = new Set(lieu ? [] : suivisOf(folder, null));
+  const results = [];
+  let failed = false;
+  for (const nom of name === undefined ? goals : [name]) {
+    const fichier = file(nom);
     const texte = notes[nom];
-    if (texte === undefined) return [`${fichier} : introuvable.`];
-    const lignes = texte.replace(/\n$/, '').split('\n').length;
-    if (lieu) return [
-      ...(/^---\r?\n/.test(texte) ? [`${fichier}:1: erreur : pas de frontmatter.`] : []),
-      ...(lignes > brainLib.GOAL_LIMIT ? [`${fichier} : erreur : ${lignes} lignes, limite ${brainLib.GOAL_LIMIT}. Déplacez ce qui ne sert plus dans Archive.md.`] : []),
-    ];
-    return [
-      ...(/^---\r?\n/.test(texte) ? [`${fichier}:1: erreur : pas de frontmatter. Les échéances vont dans .piecemaker/${nom}-suivi.json ; l’étape en cours et le document à produire sont sur le tableau de l’onglet Suivi des dossiers (pm check). Reportez-y ses données, puis retirez le frontmatter.`] : []),
-      ...(acte(nom) ? [] : [`${fichier} : manque : aucun programme Catala, suivi ni carte du tableau ne s’appelle ${nom}. Nommez la mémoire comme son acte.`]),
-    ];
-  }).join('\n');
+    const problems = [];
+    if (/^---\r?\n/.test(texte)) problems.push(`${fichier}:1: Remove the frontmatter. Move deadlines to ${lieu ? 'Timeline.json' : `.piecemaker/${nom}-suivi.json`}.`);
+    if (lieu) {
+      const lines = texte.replace(/\n$/, '').split('\n').length;
+      if (lines > brainLib.GOAL_LIMIT) problems.push(`${fichier}: ${lines} lines. Limit: ${brainLib.GOAL_LIMIT}. Move old entries to Archive.md.`);
+    } else if (!Object.hasOwn(etapes.raisonnements ?? {}, nom) && !suivis.has(`${nom}-suivi.json`) && !fs.existsSync(path.join(folder, '.piecemaker', 'catala', nom))) {
+      problems.push(`${fichier}: No matching act. Rename the memory to match a Catala program, deadline file or board entry.`);
+    }
+    if (problems.length) failed = true;
+    results.push(...(problems.length ? problems : [`${fichier}: OK`]));
+  }
+  if (failed) throw new Error(results.join('\n'));
+  return results.join('\n');
 }
 
 async function catala(api, positional, flags, resolved) {

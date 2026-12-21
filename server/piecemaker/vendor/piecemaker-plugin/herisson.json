@@ -60,6 +60,7 @@
       "ecriture": "agent",
       "skill": "piecemaker",
       "verifier": ["memoire", "verifier", "--memoire", "{nom}"],
+      "erreur": "^(?!.*[.]md: OK$)",
       "delai": 10,
       "format": "memoire"
     },
@@ -81,6 +82,7 @@
       "ecriture": "agent",
       "skill": "piecemaker",
       "verifier": ["memoire", "verifier", "--memoire", "{nom}"],
+      "erreur": "^(?!.*[.]md: OK$)",
       "delai": 10,
       "format": "goal"
     },
@@ -544,7 +546,8 @@
             "memoire",
             "verifier"
           ],
-          "role": "Verify the project memories.",
+          "readOnly": true,
+          "role": "A project memory records a goal’s strategy, decisions, completed work and next steps. Use goals/<goal>/Memory.md in the brain or .piecemaker/memoires/<goal>.md without a brain. This tool writes nothing. It checks for frontmatter. In the brain, it checks the 200-line limit. Without a brain, it checks that the name matches an act. Set memory to one goal name or omit it to check all memories. Fix each problem and run verify_project_memory again.",
           "parametres": {
             "memory": "--memoire"
           }
