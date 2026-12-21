@@ -679,9 +679,10 @@ it('marks a Catala proof as an idempotent write', () => {
 
 const explainId = 'features.catala.explain';
 
+const skeletonId = 'features.catala.test_skeleton';
 const scenarioId = 'features.catala.run_scenario';
 
-it.each([explainId, scenarioId])('accepts only optional program, scope and file for %s', async (id) => {
+it.each([explainId, scenarioId, skeletonId])('accepts only optional program, scope and file for %s', async (id) => {
   const result = describeOperations('dossier', { operations: [id] });
   const operation = result.ok && result.operations[0];
   if (!operation || !operation.disponible) throw new Error('Missing Catala explanation');
@@ -690,11 +691,20 @@ it.each([explainId, scenarioId])('accepts only optional program, scope and file 
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
     for (const key of ['date', 'source', 'excerpt', 'title', 'variable']) {
-      expect(await session.call('act', id, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+      expect(await session.call(id === skeletonId ? 'read' : 'act', id, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
     }
   } finally {
     await session.close();
   }
+});
+
+it('describes the test skeleton and its read-only access', () => {
+  const result = describeOperations('dossier', { operations: [skeletonId] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    annotations: { readOnlyHint: true },
+    description: 'Return a Catala test skeleton for a scope. Inputs get a default value; inputs that have a default definition are left out. It writes no case file. Omit scope to list the names.',
+    inputSchema: { properties: { scope: { description: 'Scope to test. Omit it to list the names.' } } },
+  });
 });
 
 it('describes scenario results and how to list scenarios', () => {
@@ -719,11 +729,11 @@ it('describes the scope requirement and writes for explain', () => {
 
 const exceptionsId = 'features.catala.show_exceptions';
 
-it.each([proveId, explainId, exceptionsId, scenarioId])('ends the blank program error with one period for %s', async (id) => {
+it.each([proveId, explainId, exceptionsId, scenarioId, skeletonId])('ends the blank program error with one period for %s', async (id) => {
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
     const args = { program: ' ', scope: 'Prime', ...(id === exceptionsId ? { variable: 'montant' } : {}) };
-    expect(await session.call('act', id, args)).toMatchObject({
+    expect(await session.call(id === skeletonId ? 'read' : 'act', id, args)).toMatchObject({
       refused: true,
       message: 'Invalid arguments. program: Set program to a valid name or omit it.',
     });

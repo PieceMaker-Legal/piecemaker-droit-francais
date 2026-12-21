@@ -938,23 +938,38 @@ async function executer(context, program, flags) {
 }
 
 async function squelette(context, program, flags) {
-  const scope = requireScope(flags);
-  const file = chosenFile(program, flags, () => defaultProofFile(program));
+  const agent = context.language === 'en' && context.commande === 'squelette';
+  const scope = agent ? flags.scope : requireScope(flags);
+  const file = agent ? await agentScopeFile(context, program, flags) : chosenFile(program, flags, () => defaultProofFile(program));
   const stdlib = context.pack.env?.CATALA_STDLIB;
-  if (!stdlib || !fs.existsSync(stdlib)) throw new Error('Bibliothèque standard Catala introuvable dans le pack.');
+  if (!stdlib || !fs.existsSync(stdlib)) throw new Error(agent ? 'The Catala pack has no standard library.' : 'Bibliothèque standard Catala introuvable dans le pack.');
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-catala-squelette-'));
   try {
-    for (const source of sourceFiles(program.directory).filter((name) => !isTestFile(program.directory, name))) {
+    for (const source of sourceFiles(program.directory).filter((name) => (agent && name === file) || !isTestFile(program.directory, name))) {
       fs.mkdirSync(path.dirname(path.join(work, source)), { recursive: true });
       fs.copyFileSync(path.join(program.directory, source), path.join(work, source));
     }
     fs.mkdirSync(path.join(work, '_build', 'libcatala'), { recursive: true });
     for (const name of fs.readdirSync(stdlib)) if (SOURCE.test(name)) fs.copyFileSync(path.join(stdlib, name), path.join(work, '_build', 'libcatala', name));
     const generated = await check(context, work, 'squelette', 'catala', ['testcase', 'generate', '--color=never', '--message-format=gnu', '--whole-program', '--default-values', '-I', '.', file, '-s', scope]);
-    if (!generated.entry.passed) throw new Error(`Squelette impossible :\n${compilerErrors(`${generated.result.stdout}${generated.result.stderr}`).join('\n')}`);
+    if (!generated.entry.passed) throw new Error(agent ? 'Catala could not generate the test skeleton. Run verify_program.' : `Squelette impossible :\n${compilerErrors(`${generated.result.stdout}${generated.result.stderr}`).join('\n')}`);
     const written = await check(context, work, 'squelette', 'catala', ['testcase', 'write', '--color=never', '-l', 'fr'], undefined, generated.result.stdout);
-    if (!written.entry.passed) throw new Error(`Squelette impossible :\n${written.result.stdout}${written.result.stderr}`);
+    if (!written.entry.passed) throw new Error(agent ? 'Catala could not write the test skeleton. Run verify_program.' : `Squelette impossible :\n${written.result.stdout}${written.result.stderr}`);
     const text = written.result.stdout.split('\n').filter((line) => !/^#\[testcase\./.test(line) && !/éditeur de tests métier/.test(line)).join('\n').replace(/^\n+/, '').replace(/[ \t]+$/gm, '');
+    if (agent) {
+      const inputs = Object.values(JSON.parse(generated.result.stdout)[0].test_inputs);
+      const omitted = inputs.filter((input) => input.value.value.value === 'NotOverridden').length;
+      return [
+        `Program: ${program.name} File: ${file} Scope: ${scope}`,
+        ...(!inputs.length ? ['No inputs: the test only calls the scope.'] : []),
+        ...(inputs.length > omitted ? [`Inputs: ${inputs.length - omitted}`] : []),
+        ...(omitted ? [`${omitted} inputs with a default value are not in the block. Add a definition in the test scope to override one.`] : []),
+        text.trim(),
+        inputs.length > omitted
+          ? 'Put this block in the test file, rename the scope, set each input, add one assertion per output, then call run_scenario.'
+          : 'Put this block in the test file, rename the scope, add one assertion per output, then call run_scenario.',
+      ].join('\n');
+    }
     return `Squelette de test pour ${file} › ${scope}, entrées à leur valeur par défaut. Copiez-le dans test_<module>.catala_fr, renommez le champ par scénario, fixez les entrées avec les faits du dossier et ajoutez une assertion par résultat :\n\n${text.trim()}\n`;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
@@ -1206,11 +1221,12 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return lines.join('\n');
   }
   if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
-  if (commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || (['exceptions', 'executer'].includes(commande) && language === 'en')) {
+  if (commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || (['exceptions', 'executer', 'squelette'].includes(commande) && language === 'en')) {
     const program = selectProgram(cwd, programme, language);
     if (!context.pack && language === 'en') throw new Error('Start the PieceMaker desktop app to install the Catala pack.');
     requirePack(context);
     if (commande === 'exceptions') return exceptions(context, program, flags);
+    if (commande === 'squelette') return squelette(context, program, flags);
     if (commande === 'executer') return executer(context, program, flags);
     if (commande === 'expliquer') return expliquer(context, program, flags);
     return commande === 'preuve' ? preuve(context, program, flags) : formater(context, program);

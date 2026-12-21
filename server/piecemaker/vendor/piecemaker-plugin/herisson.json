@@ -686,7 +686,13 @@
             "catala",
             "squelette"
           ],
-          "role": "Test skeleton, inputs at their default value."
+          "readOnly": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Return a Catala test skeleton for a scope. Inputs get a default value; inputs that have a default definition are left out. It writes no case file. Omit scope to list the names."
         },
         {
           "nom": "check_articles",

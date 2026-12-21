@@ -1511,3 +1511,75 @@ test('run_scenario gives a cause and fix before at most ten diagnostic lines', a
     await assert.rejects(scenario('--scope', 'Prime'), { message: [cause, ...lines.slice(0, 10)].join('\n') });
   }
 });
+
+function skeletonFixture(t) {
+  const { directory, dossier, deps } = verifyFixture(t);
+  fs.appendFileSync(path.join(directory, 'prime.catala_fr'), "```catala-metadata\ndéclaration champ d'application AutrePrime:\n  entrée base contenu entier\n  entrée taux contenu entier\n```\n");
+  const manifest = path.join(deps.homeDir, 'catala', 'pack.json');
+  const pack = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  pack.env.CATALA_STDLIB = deps.homeDir;
+  fs.writeFileSync(manifest, JSON.stringify(pack));
+  const skeleton = (...args) => run(['catala', 'squelette', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { directory, deps, skeleton };
+}
+
+test('test_skeleton lists scopes with and without inputs before generation', async (t) => {
+  const { deps, skeleton } = skeletonFixture(t);
+  const runner = deps.run;
+  deps.run = (command, args, options) => {
+    assert.equal(args[0], 'dependency-graph');
+    return runner(command, args, options);
+  };
+  const names = 'Set scope to one of these names: Prime, AutrePrime.';
+  for (const args of [[], ['--scope', ' ']]) await assert.rejects(skeleton(...args), { message: names });
+  await assert.rejects(skeleton('--scope', 'Absent'), { message: 'Unknown scope "Absent". ' + names });
+});
+
+test('test_skeleton lists valid programs in English', async (t) => {
+  const { skeleton } = skeletonFixture(t);
+  await assert.rejects(skeleton('--programme', 'absent'), { message: 'Unknown program "absent". Set program to one of these names: prime.' });
+});
+
+test('test_skeleton counts inputs and keeps logs outside the case', async (t) => {
+  const { directory, deps, skeleton } = skeletonFixture(t);
+  const runner = deps.run;
+  const block = "```catala\nchamp d'application Essai:\n```";
+  deps.run = (command, args, options) => {
+    if (args[0] !== 'testcase') return runner(command, args, options);
+    const zero = { value: { value: { value: ['Integer', 0] } } };
+    const inputs = args.at(-1) === 'Prime' ? {} : { base: zero, taux: zero };
+    const stdout = args[1] === 'generate' ? JSON.stringify([{ tested_scope: { inputs }, test_inputs: inputs }]) : block;
+    return { code: 0, stdout, stderr: '' };
+  };
+  for (const [scope, count] of [['Prime', 'No inputs: the test only calls the scope.'], ['AutrePrime', 'Inputs: 2']]) {
+    assert.equal(await skeleton('--scope', scope), [
+      `Program: prime File: prime.catala_fr Scope: ${scope}`,
+      count,
+      block,
+      scope === 'Prime'
+        ? 'Put this block in the test file, rename the scope, add one assertion per output, then call run_scenario.'
+        : 'Put this block in the test file, rename the scope, set each input, add one assertion per output, then call run_scenario.',
+    ].join('\n'));
+  }
+  assert.equal(fs.existsSync(path.join(directory, 'resultats')), false);
+});
+
+test('test_skeleton excludes context inputs that keep their default value', async (t) => {
+  const { deps, skeleton } = skeletonFixture(t);
+  const runner = deps.run;
+  const retained = { value: { value: { value: 'NotOverridden' } } };
+  const inputs = { taux: retained, seuil: retained };
+  deps.run = (command, args, options) => {
+    if (args[0] !== 'testcase') return runner(command, args, options);
+    const stdout = args[1] === 'generate'
+      ? JSON.stringify([{ tested_scope: { inputs: { taux: {}, seuil: {} } }, test_inputs: inputs }])
+      : "```catala\nchamp d'application Essai:\n```";
+    return { code: 0, stdout, stderr: '' };
+  };
+  const lines = (await skeleton('--scope', 'AutrePrime')).split('\n');
+  assert.equal(lines.at(-1), 'Put this block in the test file, rename the scope, add one assertion per output, then call run_scenario.');
+  assert.deepEqual(lines.slice(1, 3), [
+    '2 inputs with a default value are not in the block. Add a definition in the test scope to override one.',
+    '```catala',
+  ]);
+});
