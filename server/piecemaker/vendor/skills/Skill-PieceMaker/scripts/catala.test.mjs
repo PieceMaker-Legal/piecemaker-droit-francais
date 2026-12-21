@@ -1168,3 +1168,38 @@ test('show_environment gives the next step for missing components and installer 
   assert.match(await show('echec'), /Restart the PieceMaker desktop app/);
   assert.match(await show('indisponible'), /Use a PieceMaker desktop release/);
 });
+
+function formatFixture(t) {
+  const { dossier, deps } = verifyFixture(t);
+  const format = (...args) => run(['catala', 'formater', ...args], { cwd: dossier, deps: { catalaFn: (input) => runCatala({ ...input, deps }) } });
+  return { dossier, deps, format };
+}
+
+test('format_program rejects blank names and lists valid names for unknown or ambiguous programs', async (t) => {
+  const { dossier, format } = formatFixture(t);
+  for (const name of ['', '  ']) await assert.rejects(format('--programme', name), /Set program to a valid name or omit it/);
+  program(dossier, 'bonus');
+  await assert.rejects(format('--programme', 'nope'), { message: 'Unknown program "nope". Set program to one of these names: bonus, prime.' });
+  await assert.rejects(format(), /Several programs.*bonus, prime/);
+});
+
+test('format_program names changed files and reports a second pass without changes', async (t) => {
+  const { dossier, deps, format } = formatFixture(t);
+  deps.run = async (command, args, options) => {
+    assert.equal(path.basename(command), 'catala-format');
+    assert.equal(args[0], '--in-place');
+    fs.writeFileSync(path.join(options.cwd, args.at(-1)), MODULE);
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  assert.equal(await format(), 'prime: 1 file formatted: test_prime.catala_fr.');
+  assert.equal(await format('--programme', 'prime'), 'prime: no change, files already formatted.');
+  assert.equal(await runCatala({ commande: 'formater', cwd: dossier, deps }), 'Déjà formatés.');
+});
+
+test('format_program reports only failed files in the error log', async (t) => {
+  const { deps, format } = formatFixture(t);
+  deps.run = async (_, args) => args.at(-1) === 'prime.catala_fr'
+    ? { code: 1, stdout: '', stderr: 'Syntax error.' }
+    : { code: 0, stdout: '', stderr: '' };
+  await assert.rejects(format(), { message: 'prime: catala-format failed on prime.catala_fr.\nprime.catala_fr:\nSyntax error.' });
+});

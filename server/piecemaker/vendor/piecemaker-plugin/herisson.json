@@ -617,7 +617,11 @@
             "catala",
             "formater"
           ],
-          "role": "Format a program."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme"
+          },
+          "role": "Run the Catala formatter to rewrite the program files in place. Use this tool after an edit and before verify_program."
         },
         {
           "nom": "prove",

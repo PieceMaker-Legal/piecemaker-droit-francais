@@ -36,7 +36,7 @@ export type DescribedOperation =
       description: string;
       classification: OperationClassification;
       inputSchema: OperationInputSchema;
-      annotations: { readOnlyHint?: boolean };
+      annotations: ReturnType<typeof operationAnnotations>;
     }
   | { operation: string; disponible: false };
 
@@ -115,8 +115,9 @@ export function operationInputSchema(operation: Operation): OperationInputSchema
   return zodInputSchema(compositeShape(operation));
 }
 
-export function operationAnnotations(operation: Operation): { readOnlyHint?: boolean } {
-  return operation.classification === 'read' ? { readOnlyHint: true } : {};
+export function operationAnnotations(operation: Operation): NonNullable<Tool['annotations']> {
+  if (operation.classification === 'read') return { readOnlyHint: true };
+  return operation.idempotent ? { destructiveHint: false, idempotentHint: true } : {};
 }
 
 function encodeCursor(offset: number): string {

@@ -1177,10 +1177,11 @@ async function catala(api, positional, flags, resolved) {
   const [, commande, ...args] = positional;
   if (!CATALA_COMMANDS.includes(commande)) usage(`catala attend ${CATALA_COMMANDS.join(', ')}.`);
   const verify = commande === 'verifier';
-  if (verify && (flags.programme === true || flags.programme?.trim() === '')) fail('Set program to a valid name or omit it.');
+  const verifyOrFormat = verify || commande === 'formater';
+  if (verifyOrFormat && (flags.programme === true || flags.programme?.trim() === '')) fail('Set program to a valid name or omit it.');
   if (flags.programme === true) usage('Indiquez une valeur pour --programme.');
   const input = { commande, cwd: path.resolve(resolved), flags, args, ...(flags.programme ? { programme: String(flags.programme) } : {}) };
-  if (verify || commande === 'lister' || commande === 'env') input.language = 'en';
+  if (verifyOrFormat || commande === 'lister' || commande === 'env') input.language = 'en';
   if (verify && api.catalaCitations) input.deps = { citations: api.catalaCitations };
   const updatePanel = ['verifier', 'preuve', 'catleg', 'expliquer'].includes(commande) && api.catalaUpdated;
   try {
@@ -1191,7 +1192,7 @@ async function catala(api, positional, flags, resolved) {
     return result;
   } catch (error) {
     if (updatePanel) { try { await api.catalaUpdated({ cwd: input.cwd }); } catch {} }
-    if (verify && error instanceof TypeError) throw Object.assign(error, { exitCode: 2 });
+    if (verifyOrFormat && error instanceof TypeError) throw Object.assign(error, { exitCode: 2 });
     if (error instanceof TypeError) usage(error.message);
     fail(error.message);
   }

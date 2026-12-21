@@ -21,6 +21,7 @@ export type Operation = {
   origin: OperationOrigin;
   contract: unknown;
   classification: OperationClassification;
+  idempotent?: boolean;
   profiles: readonly ('dossier' | 'fil' | 'coordinateur')[];
 };
 
@@ -73,8 +74,9 @@ function makeOperation(
   contract: unknown,
   classification: OperationClassification,
   profiles: Operation['profiles'],
+  idempotent?: boolean,
 ): Operation {
-  return { id, origin: { server, tool, action, fixedParameters }, contract, classification, profiles };
+  return { id, origin: { server, tool, action, fixedParameters }, contract, classification, profiles, ...(idempotent && { idempotent }) };
 }
 
 type ActionEnumSchema = { options: readonly string[] };
@@ -160,6 +162,10 @@ const templateFormats = COLUMN_FORMATS.map(({ value }) => value);
 
 function commandArguments(id: string): Record<string, z.ZodType> | undefined {
   switch (id) {
+    case 'format_program':
+      return {
+        program: z.string().regex(/\S/, 'Set program to a valid name or omit it').optional().describe('Omit program to format the only program. If there are several programs, specify one name from list_programs.'),
+      };
     case 'verify_program':
       return {
         program: z.string().regex(/\S/, 'Set program to a valid name or omit it').optional().describe('Omit program to check the only program. If there are several programs, specify one name from list_programs.'),
@@ -344,7 +350,7 @@ function featureCommandContract(name: string, parameters: Record<string, string>
 const featureMetadata = herisson.catalogue as unknown as readonly {
   nom: string;
   parametres?: Record<string, string>;
-  commandes: readonly { nom: string; readOnly?: boolean; required?: readonly string[]; pm: readonly string[]; parametres?: Record<string, string> }[];
+  commandes: readonly { nom: string; readOnly?: boolean; idempotent?: boolean; required?: readonly string[]; pm: readonly string[]; parametres?: Record<string, string> }[];
 }[];
 const featureOperations = [
   ...compositeToolOperations('features', featureToolContracts, readFeatureToolActions, featureSplitActions),
@@ -357,6 +363,7 @@ const featureOperations = [
     featureCommandContract(command.nom, parametres, command.required),
     command.readOnly ? 'read' : 'action',
     ['dossier'],
+    command.idempotent,
   ))),
 ];
 

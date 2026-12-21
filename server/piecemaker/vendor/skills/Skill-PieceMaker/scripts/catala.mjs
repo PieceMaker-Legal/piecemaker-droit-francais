@@ -551,20 +551,27 @@ async function verifier(context, program, flags = {}) {
   return [`Programme ${program.name} : ${report.passed ? 'vérifié' : 'à corriger'}.`, ...checks.map((entry) => `- ${entry.name} : ${labels[entry.status]}${entry.message ? ` — ${entry.message}` : ''}${entry.files?.length ? ` (${entry.files.join(', ')})` : ''}${entry.errors?.length ? `\n  ${entry.errors.join('\n  ')}` : ''}${entry.warnings?.length ? `\n  ${entry.warnings.join('\n  ')}` : ''}`), `Détail : .piecemaker/catala/${program.name}/resultats/`].join('\n');
 }
 
-async function formatSources(context, program, files) {
+async function formatSources(context, program, files, errorsOnly = false) {
   const failed = [], rewritten = [], logs = [];
   for (const file of files) {
     const before = fs.readFileSync(path.join(program.directory, file), 'utf8');
     const { result } = await check(context, program.directory, 'format', 'catala-format', ['--in-place', file]);
     if (result.code !== 0) failed.push(file);
     else if (fs.readFileSync(path.join(program.directory, file), 'utf8') !== before) rewritten.push(file);
+    if (errorsOnly && result.code === 0) continue;
     logs.push(`${file}:\n${result.code !== 0 ? result.stdout + result.stderr : rewritten.includes(file) ? 'Reformaté.' : 'Conforme.'}`);
   }
   return { failed, rewritten, log: logs.join('\n') };
 }
 
 async function formater(context, program) {
-  const { failed, rewritten, log } = await formatSources(context, program, sourceFiles(program.directory));
+  const { failed, rewritten, log } = await formatSources(context, program, sourceFiles(program.directory), context.language === 'en');
+  if (context.language === 'en') {
+    if (failed.length) throw new Error(`${program.name}: catala-format failed on ${failed.join(', ')}.\n${log}`);
+    return rewritten.length
+      ? `${program.name}: ${rewritten.length} file${rewritten.length === 1 ? '' : 's'} formatted: ${rewritten.join(', ')}.`
+      : `${program.name}: no change, files already formatted.`;
+  }
   if (failed.length) throw new Error(`catala-format a échoué sur ${failed.join(', ')} :\n${log}`);
   return rewritten.length ? `Formatés : ${rewritten.join(', ')}.` : 'Déjà formatés.';
 }
@@ -1012,6 +1019,12 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return lines.join('\n');
   }
   if (commande === 'verifier') { const program = selectProgram(cwd, programme, language); return verifier(context, { ...program, root: cwd }, flags); }
+  if (commande === 'formater') {
+    const program = selectProgram(cwd, programme, language);
+    if (!context.pack && language === 'en') throw new Error('Start the PieceMaker desktop app to install the Catala pack.');
+    requirePack(context);
+    return formater(context, program);
+  }
   if (commande === 'section') return section(context, selectProgram(cwd, programme), flags);
   const pack = requirePack(context);
   if (commande === 'exec') {
@@ -1022,7 +1035,6 @@ export async function runCatala({ commande, cwd, programme, language, flags = {}
     return { exitCode: result.code };
   }
   const program = selectProgram(cwd, programme);
-  if (commande === 'formater') return formater(context, program);
   if (commande === 'preuve') return preuve(context, program, flags);
   if (commande === 'catleg') return catleg(context, program, flags);
   if (commande === 'expliquer') return expliquer(context, program, flags);

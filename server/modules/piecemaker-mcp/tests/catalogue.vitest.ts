@@ -13,6 +13,7 @@ import {
   findOperation,
   getProfileOperations,
   legalCatalogueMetadata,
+  operationAnnotations,
   resolveOperation,
   searchOperations,
 } from '../index.js';
@@ -597,4 +598,49 @@ it('limits Catala verification to program and date', async () => {
   } finally {
     await session.close();
   }
+});
+
+const formatId = 'features.catala.format_program';
+
+it('accepts only an optional nonblank program for Catala formatting', async () => {
+  const result = describeOperations('dossier', { operations: [formatId] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala formatter');
+  expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(['program']);
+  expect(operation.inputSchema.required ?? []).toEqual([]);
+  expect(operation.inputSchema.properties?.program).toMatchObject({ description: expect.stringMatching(/Omit program.*only program.*several programs.*list_programs/) });
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    for (const key of ['file', 'scope', 'variable', 'date', 'source', 'excerpt', 'title']) {
+      expect(await session.call('act', formatId, { [key]: 'invalid' })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+    }
+    for (const program of ['', '  ']) {
+      expect(await session.call('act', formatId, { program })).toMatchObject({ refused: true, message: expect.stringContaining('Set program to a valid name or omit it.') });
+    }
+  } finally {
+    await session.close();
+  }
+});
+
+it('explains when the Catala formatter rewrites files', () => {
+  const result = describeOperations('dossier', { operations: [formatId] });
+  expect(result.ok && result.operations[0]).toMatchObject({
+    description: expect.stringMatching(/Catala formatter.*rewrite the program files in place.*after an edit.*before verify_program/),
+  });
+});
+
+it('marks Catala formatting as an idempotent, non-destructive write', () => {
+  const result = describeOperations('dossier', { operations: [formatId] });
+  const operation = result.ok && result.operations[0];
+  if (!operation || !operation.disponible) throw new Error('Missing Catala formatter');
+  expect(operation.classification).toBe('action');
+  expect(operation.annotations).toEqual({ destructiveHint: false, idempotentHint: true });
+});
+
+it('uses the idempotent flag only for write operations, regardless of the ID', () => {
+  const operation = findOperation(formatId);
+  if (!operation) throw new Error('Missing Catala formatter');
+  expect(operationAnnotations({ ...operation, id: 'features.example.format' })).toEqual({ destructiveHint: false, idempotentHint: true });
+  expect(operationAnnotations({ ...operation, idempotent: false })).toEqual({});
+  expect(operationAnnotations({ ...operation, classification: 'read' })).toEqual({ readOnlyHint: true });
 });
