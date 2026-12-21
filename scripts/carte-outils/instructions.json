@@ -2864,6 +2864,56 @@
       "ancre": "Unknown feature "
     },
     {
+      "id": "mcp-features--description-open",
+      "titre": "Description de open",
+      "quand": "Quand le modèle utilise Feature.open.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Show the lawyer a tab or a file. To open a file"
+    },
+    {
+      "id": "mcp-features--open-required-file",
+      "titre": "Fichier obligatoire",
+      "quand": "Quand le modèle utilise Feature.open.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. file: required for "
+    },
+    {
+      "id": "mcp-features--open-file",
+      "titre": "Fichier introuvable",
+      "quand": "Quand le modèle utilise Feature.open.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "File not found in the case: "
+    },
+    {
+      "id": "mcp-features--open-folder",
+      "titre": "Dossier fourni",
+      "quand": "Quand le modèle utilise Feature.open.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": " is a folder. Feature.open cannot open a folder. Give a file path"
+    },
+    {
+      "id": "mcp-features--open-confirm",
+      "titre": "Ouverture non confirmée",
+      "quand": "Quand le modèle utilise Feature.open.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
+      "guillemet": "`",
+      "ancre": "PieceMaker did not confirm that it opened"
+    },
+    {
       "id": "mcp-features--description-read",
       "titre": "Description de read",
       "quand": "Quand le modèle consulte l’action read de Feature.",
@@ -2911,7 +2961,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Feature name from the list."
+      "ancre": "Feature name from features.Feature.list."
     },
     {
       "id": "mcp-features--parametre-path-de-feature",
@@ -2951,7 +3001,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "A file path relative to the case folder."
+      "ancre": "A file path relative to the case folder, not a folder."
     },
     {
       "id": "mcp-features--titre-de-section-commandes-d-une-feature",
@@ -2971,7 +3021,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/server.mjs",
       "guillemet": "'",
-      "ancre": "\\n## Files of the case (features.Feature.open"
+      "ancre": "\\n## File paths relative to the case folder (features.Feature.open"
     },
     {
       "id": "mcp-features--titre-de-section-etat-du-dossier-quickstart",

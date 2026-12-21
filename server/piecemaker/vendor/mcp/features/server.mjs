@@ -93,8 +93,23 @@ function featureText(name, root, includeFiles = true) {
     })] : []),
     '\n## Read first\n',
     ...referencePaths(feature).map((reference) => `- features.Feature.read ${JSON.stringify({ name, path: reference })}`),
-    ...(name === 'projects' && includeFiles ? ['\n## Files of the case (features.Feature.open {"name":"projects","file":"<path>"})\n', ...(files.length ? files.slice(0, FILE_LINES) : ['(none)']), ...(files.length > FILE_LINES ? [`… ${files.length - FILE_LINES} more file(s).`] : [])] : []),
+    ...(name === 'projects' && includeFiles ? ['\n## File paths relative to the case folder (features.Feature.open {"name":"projects","file":"<path>"})\n', ...(files.length ? files.slice(0, FILE_LINES) : ['(none)']), ...(files.length > FILE_LINES ? [`… ${files.length - FILE_LINES} more file(s).`] : [])] : []),
   ].join('\n');
+}
+
+function openFileError(root, file) {
+  const missing = `File not found in the case: ${file}. Give a file path relative to the case folder. Get a path from features.Feature.read with name="projects".`;
+  if (path.win32.isAbsolute(file) || file.split(/[\\/]/).includes('..')) return missing;
+  try {
+    const target = fs.realpathSync(path.resolve(root, file));
+    const relative = path.relative(fs.realpathSync(root), target);
+    if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..') return missing;
+    const stat = fs.statSync(target);
+    if (stat.isDirectory()) return `${file} is a folder. Feature.open cannot open a folder. Give a file path relative to the case folder. Get one from features.Feature.read with name="projects".`;
+    return stat.isFile() ? null : missing;
+  } catch {
+    return missing;
+  }
 }
 
 export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
@@ -127,8 +142,17 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
       if (action === 'read') return text(reference ? readReference(name, reference) : featureText(name, root));
       if (action === 'run') return pmResult(await pm(caseArgs(pmArgv(name, required(command, 'command', action), args ?? {})), root));
       const feature = featureNamed(name);
-      const target = file && feature.volet === 'tabular_review' ? ['tabular_review', file] : file || !feature.volet ? ['fichier', required(file, 'file', action)] : [feature.volet];
-      return pmResult(await pm(caseArgs(['tab', 'afficher', ...target]), root));
+      if (!feature.volet && file === undefined) return text(`Invalid arguments. file: required for ${name}. Get a path from features.Feature.read with name="projects".`, true);
+      if (file !== undefined) {
+        const error = openFileError(root, file);
+        if (error) return text(error, true);
+      }
+      const target = file && feature.volet === 'tabular_review' ? ['tabular_review', file] : file ? ['fichier', file] : [feature.volet];
+      const { code } = await pm(caseArgs(['tab', 'afficher', ...target]), root);
+      const tab = `the ${name} tab (${feature.titre})`;
+      const label = file ? `${file} in ${tab}` : tab;
+      if (code !== 0) return text(`PieceMaker did not confirm that it opened ${label}. The PieceMaker window may be closed or disconnected. Ask the lawyer to open PieceMaker. Then call again.`, true);
+      return text(`Opened ${label}.`);
     } catch (error) {
       return failure(error);
     }

@@ -19,9 +19,9 @@ deadlines = deadlines and board
 catala = Catala programs
 draft = write a Word document
 other = list all features`);
-const name = z.string().describe('Feature name from the list.');
+const name = z.string().describe('Feature name from features.Feature.list.');
 const path = z.string().min(1).optional().describe('Call features.Feature.read with name only to get the feature guide and its reference paths under "Read first". Set path to one of these paths.');
-const file = z.string().optional().describe('A file path relative to the case folder.');
+const file = z.string().min(1).optional().describe('A file path relative to the case folder, not a folder. Get a path from features.Feature.read with name="projects".');
 
 export const featureToolContracts = {
   Feature: {
@@ -35,7 +35,7 @@ export const featureToolContracts = {
         description: 'Call with name only to get the feature guide and its reference paths under "Read first". Set path to one of these paths. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".',
         inputSchema: { name: name.min(1).describe(name.description), path },
       },
-      open: { description: 'Show the lawyer a tab or a file in the case.', inputSchema: { name, file } },
+      open: { description: 'Show the lawyer a tab or a file. To open a file, give a file path relative to the case folder. Each feature has one tab in the PieceMaker window except "projects", which requires a file. Use this after work the lawyer must see. This changes no case data. Returns the name of the tab or file that opened.', inputSchema: { name: name.min(1).describe(name.description), file } },
     },
     description: 'PieceMaker features: the tabs of the case. For new work, call quickstart first: it returns the feature, its commands, the pages to read first, the case state and the first calls. Otherwise list, then read a feature before you work with it. run executes a command of the feature (instead of the pm shell command). open shows the lawyer a tab or a file of the case without changing it: use it right after a run, FeatureData write or file edit that changed what the lawyer should now see, or when the lawyer asks to see it. stamp_exhibits opens its tab itself.',
     inputSchema: {

@@ -85,9 +85,9 @@ test('Feature read with name only lists the case reference paths', async () => {
   assert.ok(guide.text.includes('## Read first\n\n- features.Feature.read {"name":"case","path":"piecemaker/references/check.md"}\n- features.Feature.read {"name":"case","path":"piecemaker/references/dossier.md"}'));
 });
 
-test('Feature read lists the feature names for an unknown feature', async () => {
+for (const action of ['read', 'open']) test(`Feature ${action} lists the feature names for an unknown feature`, async () => {
   const { call } = await connect();
-  const result = await call('Feature', { action: 'read', name: 'nope' });
+  const result = await call('Feature', { action, name: 'nope' });
   assert.equal(result.error, true);
   assert.match(result.text, /^Unknown feature "nope"\. Features: .*case\b/);
 });
@@ -101,10 +101,13 @@ test('Feature list, read and open', async () => {
   assert.doesNotMatch(read.text, /## Skill/);
   const reference = await call('Feature', { action: 'read', name: 'exhibits', path: 'piecemaker/references/bordereau.md' });
   assert.equal(reference.error, false);
-  assert.equal((await call('Feature', { action: 'open', name: 'exhibits' })).error, false);
+  assert.deepEqual(await call('Feature', { action: 'open', name: 'exhibits' }), { error: false, text: `Opened the exhibits tab (${list.find(feature => feature.name === 'exhibits').title}).` });
   assert.deepEqual(calls[0], ['tab', 'afficher', 'bordereau', '--dossier', root]);
-  assert.equal((await call('Feature', { action: 'open', name: 'projects' })).error, true);
-  await call('Feature', { action: 'open', name: 'projects', file: 'Contrat-exemple.docx' });
+  assert.deepEqual(await call('Feature', { action: 'open', name: 'projects' }), {
+    error: true, text: 'Invalid arguments. file: required for projects. Get a path from features.Feature.read with name="projects".',
+  });
+  fs.writeFileSync(path.join(root, 'Contrat-exemple.docx'), '');
+  assert.deepEqual(await call('Feature', { action: 'open', name: 'projects', file: 'Contrat-exemple.docx' }), { error: false, text: `Opened Contrat-exemple.docx in the projects tab (${list.find(feature => feature.name === 'projects').title}).` });
   assert.deepEqual(calls[1], ['tab', 'afficher', 'fichier', 'Contrat-exemple.docx', '--dossier', root]);
   assert.equal((await call('Feature', { action: 'read', name: 'nothing' })).error, true);
 });
@@ -224,7 +227,7 @@ test('Feature read projects lists the case files, Word documents first', async (
   const quick = await call('Feature', { action: 'quickstart', intent: 'draft' });
   assert.doesNotMatch(quick.text, /Contrat-exemple/);
   assert.match(quick.text, /docx-cli\/SKILL.md/);
-  const files = (await call('Feature', { action: 'read', name: 'projects' })).text.split('## Files of the case')[1].split('\n').filter((line) => line.startsWith('- '));
+  const files = (await call('Feature', { action: 'read', name: 'projects' })).text.split('## File paths relative to the case folder')[1].split('\n').filter((line) => line.startsWith('- '));
   assert.deepEqual(files.map((line) => line.split(' (')[0]), ['- Contrat-exemple.docx', `- ${path.join('Pièces', 'Contrat-exemple.pdf')}`]);
   assert.match(files[0], /\(1 KiB, \d{4}-\d{2}-\d{2}\)$/);
 });
@@ -267,4 +270,29 @@ test('Feature errors omit the CLI help', async () => {
   assert.deepEqual(await call('Feature', { action: 'run', name: 'case', command: 'file_document', args: { document: 'Note.pdf', folder: 'Other' } }), {
     error: true, text: 'Invalid folder.',
   });
+});
+
+test('Feature open explains how to retry with the public tab or file name', async () => {
+  const { call, root } = await connect({ pm: async () => ({ code: 1, stderr: 'Ouverture non confirmée : dossier' }) });
+  fs.writeFileSync(path.join(root, 'Note.txt'), '');
+  const list = JSON.parse((await call('Feature', { action: 'list' })).text);
+  const title = list.find(feature => feature.name === 'case').title;
+  for (const file of [undefined, 'Note.txt']) {
+    const label = file ? 'Note.txt in the case tab' : 'the case tab';
+    assert.deepEqual(await call('Feature', { action: 'open', name: 'case', file }), {
+      error: true, text: `PieceMaker did not confirm that it opened ${label} (${title}). The PieceMaker window may be closed or disconnected. Ask the lawyer to open PieceMaker. Then call again.`,
+    });
+  }
+});
+
+test('Feature open rejects invalid paths and folders before calling pm', async () => {
+  const { call, calls, root } = await connect();
+  fs.mkdirSync(path.join(root, 'Notes'));
+  fs.writeFileSync(path.join(root, 'Note.txt'), '');
+  const open = file => call('Feature', { action: 'open', name: 'case', file });
+  for (const file of [path.join(root, 'Note.txt'), '..', '../Note.txt', 'Notes/../../Note.txt', 'Absent.txt']) {
+    assert.deepEqual(await open(file), { error: true, text: `File not found in the case: ${file}. Give a file path relative to the case folder. Get a path from features.Feature.read with name="projects".` });
+  }
+  assert.deepEqual(await open('Notes'), { error: true, text: 'Notes is a folder. Feature.open cannot open a folder. Give a file path relative to the case folder. Get one from features.Feature.read with name="projects".' });
+  assert.deepEqual(calls, []);
 });
