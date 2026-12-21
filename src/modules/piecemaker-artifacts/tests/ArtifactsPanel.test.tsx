@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { SessionArtifacts } from '@/modules/piecemaker-artifacts';
@@ -140,7 +140,7 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
     await tab.findByRole('heading', { name: title });
     expect(tab.queryByRole('tablist')).toBeNull();
     expect(tab.getByRole('heading', { name: 'Artefacts' })).toBeTruthy();
-    await tab.findByRole('button', { name: 'Télécharger Acte fictif' });
+    await tab.findByRole('button', { name: 'Ouvrir Acte fictif' });
     render(<SessionArtifacts project={project} sessionId="fil-fictif" subscribe={() => () => undefined} />);
     const threadArtifacts = within(await screen.findByRole('group', { name: 'Artefacts de la session' }));
     fireEvent.click(threadArtifacts.getByRole('button', { name: title }));
@@ -185,7 +185,44 @@ test('les modèles Word restent accessibles sans artefact dans le dossier', asyn
   });
   try {
     await within(container).findByText('Aucun artefact dans ce dossier.');
-    await within(container).findByRole('button', { name: 'Télécharger Acte fictif' });
+    await within(container).findByRole('button', { name: 'Ouvrir Acte fictif' });
+  } finally {
+    unmount(container);
+  }
+});
+
+test.each([200, 428, 500])('un modèle Word est copié dans le dossier puis ouvert, statut %i', async (status) => {
+  const request = vi.fn(async (input: string, options?: RequestInit) => {
+    if (input.endsWith('/word-templates')) return Response.json([{ file: 'acte.docx', title: 'Acte fictif' }]);
+    if (input.endsWith('/word-templates/acte.docx')) return new Response('modele');
+    if (options?.method === 'PUT') return Response.json({}, { status });
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', request);
+  const openFileInEditor = vi.fn();
+  const container = document.createElement('div');
+  mount(container, {
+    context: { theme: 'light', project: { name: 'projet-1', path: '/exemple' } },
+    onContextChange: () => () => undefined,
+    openFileInEditor,
+  });
+  try {
+    await waitFor(() => {
+      expect(request.mock.calls.some(([url]) => url.includes('/artifacts?'))).toBe(true);
+      expect(within(container).getByText('Aucun artefact dans ce dossier.')).toBeTruthy();
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    fireEvent.click(within(container).getByRole('button', { name: 'Ouvrir Acte fictif' }));
+    if (status === 500) {
+      await within(container).findByText('Impossible de copier le modèle Word dans le dossier.');
+      expect(openFileInEditor).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(openFileInEditor).toHaveBeenCalledWith('/exemple/acte.docx'));
+    }
+    const put = request.mock.calls.find(([, options]) => options?.method === 'PUT');
+    expect(put?.[0]).toBe('/api/piecemaker/docx-document?projectId=projet-1&path=acte.docx');
+    expect(new Headers(put?.[1]?.headers).has('If-Match')).toBe(false);
+    expect(new Headers(put?.[1]?.headers).get('Content-Type')).toBe('application/octet-stream');
   } finally {
     unmount(container);
   }
