@@ -300,7 +300,7 @@ const featureFields: Record<string, z.ZodType> = {
   search: z.record(z.string(), z.unknown()).describe('Search settings.'),
   exhibits: z.array(z.string(), { error: exhibitPathsMessage }).min(1, exhibitPathsMessage).describe('File paths relative to the case root in exhibit order.'),
   data: z.record(z.string(), z.unknown()).describe('Matter board document contents.'),
-  path: z.string().min(1).describe('Matter board document path.'),
+  path: z.string().min(1, 'Set path to a board path, for example projects/cabinet/matters').describe('Board path, for example projects/cabinet/matters or projects/cabinet/matters/<id>.'),
   file: z.string().describe('Path to the review or Catala file.'),
   project: z.string().describe('Project ID.'),
   mode: z.string().describe('Use analyse or recherche.'),

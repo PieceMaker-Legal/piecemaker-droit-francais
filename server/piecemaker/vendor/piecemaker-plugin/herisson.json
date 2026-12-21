@@ -520,7 +520,8 @@
             "suivi_dossiers",
             "lire"
           ],
-          "role": "Read a document of the Matter board.",
+          "readOnly": true,
+          "role": "The Suivi des dossiers board shows the firm's matters and their key dates from deadline files. Each deadline file gives one matter. Read projects/cabinet for the board document. Read projects/cabinet/matters to get each matter id and name. Read projects/cabinet/matters/<id> for one matter. This tool writes nothing. Use write_board to change a board document. Use verify_deadlines to refresh dates from a deadline file.",
           "parametres": {
             "path": "#"
           }

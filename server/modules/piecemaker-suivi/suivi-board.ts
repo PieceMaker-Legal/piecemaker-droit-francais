@@ -188,10 +188,18 @@ export function createBoardService(getDatabase: () => Database.Database, suivi: 
   });
 
   const read = async (docPath: string) => {
+    if (docPath.startsWith('/') || docPath.includes('..') || docPath.includes('\\')) {
+      throw new TypeError('Set path to a board path, for example projects/cabinet/matters. Do not use a file path.');
+    }
     const { docs } = await current();
-    if (docs[docPath]) return docs[docPath];
+    if (Object.hasOwn(docs, docPath)) return docs[docPath];
     const depth = docPath.split('/').length + 1;
-    return Object.fromEntries(Object.entries(docs).filter(([key]) => key.startsWith(`${docPath}/`) && key.split('/').length === depth).map(([key, value]) => [key.slice(key.lastIndexOf('/') + 1), value]));
+    const children = Object.entries(docs).filter(([key]) => key.startsWith(`${docPath}/`) && key.split('/').length === depth);
+    if (!children.length) {
+      const ids = Object.keys(docs).filter(isMatterDoc).map((key) => key.slice(MATTERS.length));
+      throw new TypeError(`No document or direct child found. Use projects/cabinet, projects/cabinet/matters or projects/cabinet/matters/<id>. ${ids.length ? `Matter IDs: ${ids.join(', ')}.` : 'No matters exist.'}`);
+    }
+    return Object.fromEntries(children.map(([key, value]) => [key.slice(key.lastIndexOf('/') + 1), value]));
   };
 
   return {
@@ -199,7 +207,7 @@ export function createBoardService(getDatabase: () => Database.Database, suivi: 
     write,
     read,
     async command(input: Json) {
-      if (typeof input.chemin !== 'string' || !input.chemin) throw new TypeError('chemin requis (ex. projects/cabinet/requests/<id>).');
+      if (typeof input.chemin !== 'string' || !input.chemin) throw new TypeError(input.commande === 'lire' && input.language === 'en' ? 'Set path to a board path, for example projects/cabinet/matters.' : 'chemin requis (ex. projects/cabinet/requests/<id>).');
       if (input.commande === 'lire') return JSON.stringify(await read(input.chemin), null, 2);
       const data = parseRaw(typeof input.donnees === 'string' ? input.donnees : JSON.stringify(input.donnees ?? null));
       if (!data) throw new TypeError('donnees : objet JSON attendu.');

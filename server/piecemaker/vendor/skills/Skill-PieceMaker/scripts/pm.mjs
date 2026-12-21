@@ -100,8 +100,8 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
   suivi_dossiers verifier [--suivi FILE]
       Check events and recompute deadlines. Use suivi.json for the main goal
       or <goal>-suivi.json for another goal. Omit --suivi to check all files.
-  suivi_dossiers lire <chemin>
-      lit un document du Matter board (ex. projects/cabinet/requests)
+  suivi_dossiers lire PATH
+      Read a board document or its direct children. Use projects/cabinet/matters to list matters.
   suivi_dossiers ecrire <chemin> --json '{...}'
       écrit un document du Matter board
 
@@ -1038,8 +1038,11 @@ async function suiviDossiers(api, positional, flags, resolved) {
     if (flags.suivi === true) usage('Set --suivi to a deadline file name.');
     return api.suiviFn({ commande, cwd, language: 'en', ...(flags.suivi !== undefined ? { suivi: String(flags.suivi) } : {}) });
   }
+  if (commande === 'lire') {
+    if (!chemin) throw new Error('Set path to a board path, for example projects/cabinet/matters.');
+    return api.suiviFn({ commande, chemin, cwd, language: 'en' });
+  }
   if (!chemin) usage(`suivi_dossiers ${commande} attend un chemin.`);
-  if (commande === 'lire') return api.suiviFn({ commande, chemin, cwd });
   if (!value(flags.json)) usage('suivi_dossiers ecrire attend --json.');
   let donnees;
   try { donnees = JSON.parse(String(flags.json)); } catch { usage('--json : JSON illisible.'); }

@@ -448,3 +448,25 @@ it('explains the effects and next steps of verify_deadlines', () => {
   expect(role.length).toBeLessThanOrEqual(800);
   expect(role).toMatch(/events and deadlines.*checks.*recomputes.*Suivi des dossiers.*writes no case file.*file name.*Fix.*read_board/);
 });
+
+it('describes read_board paths, effects and next steps', () => {
+  const result = describeOperations('dossier', { operations: ['features.deadlines.read_board'] });
+  const operation = result.ok && result.operations[0]?.disponible && result.operations[0];
+  expect(operation).toMatchObject({
+    annotations: { readOnlyHint: true },
+    inputSchema: { properties: { path: { description: 'Board path, for example projects/cabinet/matters or projects/cabinet/matters/<id>.' } } },
+  });
+  const role = operation && operation.description;
+  expect(role).toMatch(/Suivi des dossiers.*key dates.*deadline files.*projects\/cabinet.*projects\/cabinet\/matters.*id and name.*projects\/cabinet\/matters\/<id>.*writes nothing.*write_board.*verify_deadlines/);
+  expect(role && role.length).toBeLessThanOrEqual(800);
+});
+
+it('gives a board path example when read_board receives an empty path', async () => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'features.deadlines.read_board', { path: '' }))
+      .toMatchObject({ refused: true, message: 'Invalid arguments. path: Set path to a board path, for example projects/cabinet/matters.' });
+  } finally {
+    await session.close();
+  }
+});

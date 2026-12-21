@@ -542,3 +542,20 @@ test('verify_deadlines checks all files and keeps the French labels and stored d
   assert.match((await service.read(root, 'appel-suivi.json')).issues[0].text, /attendue/);
   assert.match(await service.command(root, { language: 'en', suivi: 'suivi.json' }), /All checks passed. Call read_board/);
 });
+
+test('read_board rejects file paths before reading and lists matter IDs for unknown paths', async () => {
+  const { board, file, matterPath, db } = boardFixture();
+  const read = (chemin: string) => board.command({ commande: 'lire', language: 'en', chemin });
+  fs.writeFileSync(file, '{}');
+  const id = path.basename(matterPath);
+  const matter = JSON.parse(await read(matterPath));
+  assert.equal(matter._id, id);
+  assert.deepEqual(JSON.parse(await read('projects/cabinet/matters')), { [id]: matter });
+  for (const key of ['x', 'constructor', 'suivi.json', 'appel-suivi.json', 'projects/cabinet/matters/unknown']) {
+    await assert.rejects(read(key), new RegExp(`projects/cabinet.*projects/cabinet/matters.*projects/cabinet/matters/<id>.*${id}`));
+  }
+  db.close();
+  for (const key of ['/etc/hosts', '../x', 'a..b', 'a\\b']) {
+    await assert.rejects(read(key), { message: 'Set path to a board path, for example projects/cabinet/matters. Do not use a file path.' });
+  }
+});

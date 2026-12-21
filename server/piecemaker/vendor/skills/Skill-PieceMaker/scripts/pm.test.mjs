@@ -970,3 +970,12 @@ test('verify_deadlines requests English for one file or all files', async () => 
   assert.deepEqual(await run(args, { deps }), expected);
   assert.deepEqual(await run([...args, '--suivi', 'appel-suivi.json'], { deps }), { ...expected, suivi: 'appel-suivi.json' });
 });
+
+test('read_board requests English and explains the board path', async () => {
+  const deps = { suiviFn: async (body) => body };
+  const args = ['suivi_dossiers', 'lire'];
+  const chemin = 'projects/cabinet/matters';
+  assert.deepEqual(await run([...args, chemin], { deps }), { commande: 'lire', chemin, cwd: process.cwd(), language: 'en' });
+  assert.match(await run([...args, '--help'], { deps }), /suivi_dossiers lire PATH\s+Read .*projects\/cabinet\/matters/);
+  await assert.rejects(run(args, { deps }), /^Error: Set path to a board path/);
+});
