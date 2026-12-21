@@ -32,6 +32,12 @@ export const artifactToolContracts = {
             url: url.unwrap().min(1).describe('The artifact link or ID to display.'),
           },
         },
+        pin: {
+          description: 'Pin the artifact only when the lawyer asks. artifacts.Artifact.list with scope pinned then includes it, and its button in the Artifacts tab shows "Désépingler". The content stays the same. If the artifact is already pinned, nothing changes. To undo this action, call artifacts.Artifact.unpin.',
+          inputSchema: {
+            url: url.unwrap().min(1).describe('The artifact link or ID to pin.'),
+          },
+        },
         delete: {
           description: 'Delete only when the lawyer asks. You cannot undo this action. Without path, delete the artifact and all its versions, files and assets. With path, delete only the asset with that id. Get the id from artifacts.Artifact.list with scope assets. The case folder keeps the source files (.html, .docx and asset sources). To remove a published file, call artifacts.Artifact.read with this url. In the same session, call artifacts.Artifact.publish with files {"<path>": null}.',
           inputSchema: {

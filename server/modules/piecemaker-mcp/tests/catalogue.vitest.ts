@@ -1025,6 +1025,30 @@ it.each<[Record<string, unknown>, string]>([
   }
 });
 
+it('describes only the artifact pin operation', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.Artifact.pin'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.pin');
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toBe('Pin the artifact only when the lawyer asks. artifacts.Artifact.list with scope pinned then includes it, and its button in the Artifacts tab shows "Désépingler". The content stays the same. If the artifact is already pinned, nothing changes. To undo this action, call artifacts.Artifact.unpin.');
+  expect(inputSchema.required).toEqual(['url']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url']);
+  expect(inputSchema.properties).toMatchObject({ url: { type: 'string', minLength: 1 } });
+});
+
+it.each<[Record<string, unknown>, string]>([
+  [{}, 'url: required string.'],
+  [{ url: '' }, 'url: must not be empty.'],
+  [{ url: 'example', x: true }, 'Unknown parameter: x. Parameters: url.'],
+])('rejects invalid artifact pin arguments %#', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.Artifact.pin', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
 it('describes only the artifact delete operation', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.delete'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.delete');

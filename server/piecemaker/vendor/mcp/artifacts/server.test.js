@@ -423,16 +423,25 @@ test('delete by asset id keeps the source file and the artifact', async () => {
   assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list', url, scope: 'assets' })).text), []);
 });
 
-test('open gives the next step for a missing view or artifact', async () => {
+test('pin explains both accepted url formats for a malformed link', async () => {
   const { call } = await connect();
-  const open = (url) => call('Artifact', { action: 'open', url });
-  assert.deepEqual(await open('piecemaker://artifact/vue-personnalisee'), {
-    error: true, text: 'not_found: The custom view does not exist yet. If the lawyer asks for one, create it with artifacts.Artifact.save_view.',
-  });
-  assert.deepEqual(await open('piecemaker://artifact/example'), {
-    error: true, text: 'not_found: No artifact found at piecemaker://artifact/example. Call artifacts.Artifact.list to see the artifact links.',
+  assert.deepEqual(await call('Artifact', { action: 'pin', url: 'piecemaker://artifact/example/other' }), {
+    error: true, text: 'Invalid arguments. url: must be an artifact link (piecemaker://artifact/<id>) or an artifact id. Call artifacts.Artifact.list to see the artifact links.',
   });
 });
+
+for (const action of ['open', 'pin']) {
+  test(`${action} gives the next step for a missing view or artifact`, async () => {
+    const { call } = await connect();
+    const request = (url) => call('Artifact', { action, url });
+    assert.deepEqual(await request('piecemaker://artifact/vue-personnalisee'), {
+      error: true, text: 'not_found: The custom view does not exist yet. If the lawyer asks for one, create it with artifacts.Artifact.save_view.',
+    });
+    assert.deepEqual(await request('piecemaker://artifact/example'), {
+      error: true, text: 'not_found: No artifact found at piecemaker://artifact/example. Call artifacts.Artifact.list to see the artifact links.',
+    });
+  });
+}
 
 test('open reports an unconfirmed display without CLI output', async () => {
   const { call, write } = await connect({ pmResult: { code: 1, stderr: 'Affichage non confirmé.' } });

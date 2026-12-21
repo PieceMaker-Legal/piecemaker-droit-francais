@@ -67,7 +67,7 @@ export const urlOf = (id) => `${URL_PREFIX}${id}`;
 export function idOf(url) {
   const raw = String(url ?? '').trim();
   const id = raw.startsWith(URL_PREFIX) ? raw.slice(URL_PREFIX.length).replace(/\/+$/, '') : raw;
-  if (!ID_PATTERN.test(id)) fail('invalid_argument', `"${raw}" is not an artifact link: expected ${URL_PREFIX}<id>.`);
+  if (!ID_PATTERN.test(id)) fail('invalid_argument', `url: must be an artifact link (${URL_PREFIX}<id>) or an artifact id. Call artifacts.Artifact.list to see the artifact links.`);
   return id;
 }
 
