@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { openStore } from '../features/store.mjs';
-import { queryResult, runPmScript, unknownListCursor, unknownQueryCursor } from '../features/server.mjs';
+import { queryResult, runPmScript, unknownListCursor, unknownQueryCursor, writeFailure } from '../features/server.mjs';
 import { applyEdits, CUSTOM_VIEW_ID, idOf, isCustomView, isText, ID_PATTERN, openArtifacts, required, sourceFile, urlOf } from './artifacts.mjs';
 import { openTemplates } from './templates.mjs';
 import { artifactToolContracts, SKILL } from './contracts.mjs';
@@ -17,8 +17,9 @@ import { runPython } from './python.mjs';
 export { SKILL };
 const INLINE_TEXT_BYTES = 64 * 1024;
 const OWNER = ID_PATTERN;
+const casePathHint = ' Give a path inside the case folder.';
 const artifactListHint = ' Call artifacts.Artifact.list to see the artifact links.';
-const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false, checkListCursor: true };
+const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false, checkListCursor: true, dataTool: 'artifacts.ArtifactData' };
 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
 function failure(error) {
@@ -34,6 +35,27 @@ function header(meta, extra = [], version = meta.version) {
     `version ${version} of ${meta.versions}${version === meta.version ? '' : ` (live version: ${meta.version})`} · updated ${meta.updated_at}${meta.pinned ? ' · pinned' : ''}${meta.type ? ` · from ${meta.type}` : ''}`,
     ...extra,
   ].join('\n');
+}
+
+function documentData(root, { data, file_path }) {
+  const invalid = (message) => { throw Object.assign(new Error(message), { code: 'invalid_argument' }); };
+  if (file_path === undefined) {
+    if (data === undefined) invalid('data: required. Pass data or file_path.');
+    return data;
+  }
+  if (data !== undefined) invalid('file_path: pass data or file_path, not both.');
+  let fields;
+  try {
+    fields = JSON.parse(fs.readFileSync(sourceFile(root, file_path), 'utf8'));
+  } catch (error) {
+    if (error instanceof SyntaxError) invalid('file_path: invalid JSON.');
+    if (error.code === 'permission_denied') invalid('file_path: the path is outside the case folder.' + casePathHint);
+    if (error.code === 'not_found') invalid('file_path: the path does not exist or is not a file. Give a file path relative to the case folder.');
+    if (error.code === 'invalid_argument') invalid('file_path: the file is a symbolic link. Give the path to the file.');
+    invalid('file_path: cannot read the file.');
+  }
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) invalid('file_path: expected a JSON object.');
+  return fields;
 }
 
 export function createServer({ root = process.cwd(), pm = runPmScript, templates = openTemplates(), python = runPython } = {}) {
@@ -195,7 +217,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
           if (error.message.endsWith('does not exist or is not a file.')) error.message += ' file_path is relative to the case folder.';
         }
         if (error.code === 'permission_denied' && error.message.endsWith('is outside the case folder.')) {
-          error.message += ' Give a path inside the case folder.';
+          error.message += casePathHint;
         }
         if (error.code === 'invalid_argument') {
           if (error.message.includes('old_str is absent from the file.')) error.message += ' Read file_path and copy old_str exactly.';
@@ -213,7 +235,6 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
     const options = input.if_version === undefined ? {} : { if_version: input.if_version };
     try {
       const owner = existing(input.url);
-      const data = () => input.data ?? (input.file_path ? JSON.parse(fs.readFileSync(sourceFile(root, input.file_path), 'utf8')) : required(undefined, 'data', action));
       if (action === 'batch') return text(await store.batch(owner, required(input.writes, 'writes', action).map(({ collection: folder, doc_id: docId, ...write }) => ({ ...write, path: docPath(folder, docId) }))));
       required(collection, 'collection', action);
       if (action === 'list') return text(store.list(owner, collection, input.query));
@@ -221,18 +242,19 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       const target = docPath(collection, required(input.doc_id, 'doc_id', action));
       switch (action) {
         case 'get': return text(store.get(owner, target));
-        case 'set': return text(await store.set(owner, target, data(), options));
-        case 'update': return text(await store.update(owner, target, data(), options));
+        case 'set': return text(await store.set(owner, target, documentData(root, input), { ...options, returnDocument: true }));
+        case 'update': return text(await store.update(owner, target, documentData(root, input), options));
         case 'str_replace': return text(await store.strReplace(owner, target, required(input.field, 'field', action), required(input.old_str, 'old_str', action), input.new_str ?? required(undefined, 'new_str', action), { ...options, replace_all: input.replace_all }));
         default: return text(await store.delete(owner, target, options));
       }
     } catch (error) {
       if (action === 'list' && error.code === 'unknown_cursor') return text(unknownListCursor, true);
       if (action === 'query' && error.code === 'unknown_cursor') return text(unknownQueryCursor, true);
-      if (['get', 'list', 'query'].includes(action) && error.code === 'not_found') {
+      if (error.code === 'not_found') {
         if (error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
         else if (action === 'get') error.message += ` To see the documents, call artifacts.ArtifactData.list with {"url": "${input.url}", "collection": "${collection}"}.`;
       }
+      if (!['get', 'list', 'query'].includes(action)) return writeFailure(error, STORE_OPTIONS.dataTool);
       return failure(error);
     }
   });

@@ -55,6 +55,7 @@ const isObject = (value) => Boolean(value) && typeof value === 'object' && !Arra
 const isDelete = (value) => isObject(value) && value.__delete__ === true && Object.keys(value).length === 1;
 
 function findDelete(value, featureOp, field = 'data', inArray = false) {
+  if (featureOp === 'set' && isObject(value) && value.__delete__ === true) return { field, inArray };
   if (featureOp && isObject(value) && value.__delete__ === true && !isDelete(value)) fail('invalid_argument', `${field}: {"__delete__": true} must be the only key. Remove the other keys, or remove "__delete__".`);
   if (isDelete(value)) return featureOp === 'update' && !inArray ? undefined : { field, inArray };
   if (Array.isArray(value)) return value.map((item, index) => findDelete(item, featureOp, `${field}.${index}`, true)).find(Boolean);
@@ -62,11 +63,11 @@ function findDelete(value, featureOp, field = 'data', inArray = false) {
   return undefined;
 }
 
-function checkDeletes(data, op, featureVersionMessages) {
-  if (featureVersionMessages && op === 'update' && !Object.keys(data).length) fail('invalid_argument', 'data: must not be empty. Add at least one field.');
-  const found = findDelete(data, featureVersionMessages && op);
+function checkDeletes(data, op, dataTool) {
+  if (dataTool && op === 'update' && !Object.keys(data).length) fail('invalid_argument', 'data: must not be empty. Add at least one field.');
+  const found = findDelete(data, dataTool && op);
   if (found && op === 'set') throw Object.assign(new FeatureDataError('invalid_argument', 'set rejects {"__delete__": true}: use update to remove a field.'), { deletePath: found.field });
-  if (featureVersionMessages && found?.inArray) fail('invalid_argument', `${found.field}: {"__delete__": true} is not allowed inside an array. To change an array, pass the full new array.`);
+  if (dataTool && found?.inArray) fail('invalid_argument', `${found.field}: {"__delete__": true} is not allowed inside an array. To change an array, pass the full new array.`);
   if (found?.inArray) fail('invalid_argument', '{"__delete__": true} is rejected inside arrays.');
   return data;
 }
@@ -162,7 +163,7 @@ function countDocuments(folder) {
  * `options` sert au MCP artifacts : `base` (dossier sous la racine), `namePattern` (nom du
  * propriétaire des données), `views` (collections de lecture du dossier, propres à features).
  */
-export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true, checkListCursor = false, featureVersionMessages = false } = {}) {
+export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true, checkListCursor = false, dataTool } = {}) {
   const base = path.join(root, ...baseParts);
   const dataFolder = (feature) => path.join(base, 'data', feature);
   const isView = (feature, segments) => views && isCaseView(feature, segments);
@@ -191,26 +192,26 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
 
   function checkVersion(docPath, current, ifVersion, op, featureBatch) {
     const index = docPath.lastIndexOf('/');
-    const document = featureVersionMessages ? `Document "${docPath.slice(index + 1)}" in collection "${docPath.slice(0, index)}"` : `"${docPath}"`;
+    const document = dataTool ? `Document "${docPath.slice(index + 1)}" in collection "${docPath.slice(0, index)}"` : `"${docPath}"`;
     if (ifVersion === undefined || ifVersion === null) {
-      if (current && featureVersionMessages) fail('invalid_argument', `if_version required for an existing document. ${document} is at version ${current.version}. Read it with features.FeatureData.get, then pass its version as if_version.`);
+      if (current && dataTool) fail('invalid_argument', `if_version required for an existing document. ${document} is at version ${current.version}. Read it with ${dataTool}.get, then pass its version as if_version.`);
       if (current) fail('conflict', `"${docPath}" exists at version ${current.version}: a write to an existing document needs if_version. Read it, then write.`);
       if (!featureBatch || op === 'set') return;
     } else if (!Number.isInteger(ifVersion) || ifVersion < 1) {
       fail('invalid_argument', 'if_version is an integer from 1.');
     }
-    if (!current && featureVersionMessages) {
+    if (!current && dataTool) {
       const hint = op === 'delete'
-        ? 'Nothing to delete. Call features.FeatureData.list to see the document ids.'
+        ? `Nothing to delete. Call ${dataTool}.list to see the document ids.`
         : op === 'set' ? 'Omit if_version to create it.'
-        : featureBatch ? 'To create it, use op set without if_version.' : 'To create it, use features.FeatureData.set without if_version.';
+        : featureBatch ? 'To create it, use op set without if_version.' : `To create it, use ${dataTool}.set without if_version.`;
       fail('version_target_not_found', `Document "${docPath.slice(index + 1)}" not found in collection "${docPath.slice(0, index)}". ${hint}`);
     }
     if (!current) fail('conflict', `"${docPath}" does not exist: omit if_version to create it.`);
     if (current.version !== ifVersion) {
-      const hint = featureBatch ? 'Read it again with features.FeatureData.get and send the whole batch again.'
-        : featureVersionMessages
-        ? op === 'delete' ? 'Read it again with features.FeatureData.get and redo the delete.' : 'Read it again with features.FeatureData.get and redo the write.'
+      const hint = featureBatch ? `Read it again with ${dataTool}.get and send the whole batch again.`
+        : dataTool
+        ? op === 'delete' ? `Read it again with ${dataTool}.get and redo the delete.` : `Read it again with ${dataTool}.get and redo the write.`
         : 'Read it again and redo the write.';
       fail('conflict', `${document} is at version ${current.version}, not ${ifVersion}. ${hint}`);
     }
@@ -223,27 +224,27 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     const current = readDoc(feature, segments);
     checkVersion(docPath, current, ifVersion, op, featureBatch);
     const now = new Date().toISOString();
-    const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next, featureVersionMessages && op), version: (current?.version ?? 0) + 1, updatedAt: now } });
-    if (op === 'set') return write(checkDeletes(checkData(data, featureVersionMessages && op), op, featureVersionMessages));
+    const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next, dataTool && op), version: (current?.version ?? 0) + 1, updatedAt: now } });
+    if (op === 'set') return write(checkDeletes(checkData(data, dataTool && op), op, dataTool));
     if (op === 'update') {
       if (!current) fail('invalid_argument', `update needs an existing document: "${docPath}" does not exist. Use set to create it.`);
-      return write(merge(current.data, checkDeletes(checkData(data), op, featureVersionMessages)));
+      return write(merge(current.data, checkDeletes(checkData(data), op, dataTool)));
     }
     if (op === 'str_replace') {
       if (!current) fail('not_found', `"${docPath}" does not exist.`);
       const { field, old_str: oldText, new_str: newText, replace_all: replaceAll } = operation;
       const text = Object.hasOwn(current.data, String(field)) ? current.data[field] : undefined;
-      if (featureVersionMessages && oldText === newText) fail('invalid_argument', 'new_str: must differ from old_str.');
-      if (featureVersionMessages && text === undefined && field.includes('.')) fail('invalid_argument', `field: "${field}" is not a top-level field. str_replace changes only top-level string fields. Use features.FeatureData.update for nested fields.`);
-      if (featureVersionMessages && text === undefined) fail('invalid_argument', `field: "${field}" not found in the document. Read the document with features.FeatureData.get to see its fields.`);
-      if (typeof text !== 'string') fail('invalid_argument', featureVersionMessages
-        ? `field: "${field}" is not a string. Use features.FeatureData.update to change it.`
+      if (dataTool && oldText === newText) fail('invalid_argument', 'new_str: must differ from old_str.');
+      if (dataTool && text === undefined && field.includes('.')) fail('invalid_argument', `field: "${field}" is not a top-level field. str_replace changes only top-level string fields. Use ${dataTool}.update for nested fields.`);
+      if (dataTool && text === undefined) fail('invalid_argument', `field: "${field}" not found in the document. Read the document with ${dataTool}.get to see its fields.`);
+      if (typeof text !== 'string') fail('invalid_argument', dataTool
+        ? `field: "${field}" is not a string. Use ${dataTool}.update to change it.`
         : `"${field}" is not a top-level string field.`);
       const count = oldText ? text.split(oldText).length - 1 : 0;
-      if (!count) fail('invalid_argument', featureVersionMessages
-        ? `old_str: not found in "${field}". The match is case-sensitive. Read the document with features.FeatureData.get.`
+      if (!count) fail('invalid_argument', dataTool
+        ? `old_str: not found in "${field}". The match is case-sensitive. Read the document with ${dataTool}.get.`
         : `old_str is absent from "${field}".`);
-      if (count > 1 && !replaceAll) fail('invalid_argument', featureVersionMessages
+      if (count > 1 && !replaceAll) fail('invalid_argument', dataTool
         ? `old_str: found ${count} times in "${field}". Add more text around it, or set replace_all to true.`
         : `old_str is not unique in "${field}" (${count} times): give more context or replace_all.`);
       return write({ ...current.data, [field]: replaceAll ? text.split(oldText).join(String(newText ?? '')) : text.replace(oldText, () => String(newText ?? '')) });
@@ -320,7 +321,7 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     async delete(feature, docPath, options = {}) { return (await commit(feature, [{ op: 'delete', path: docPath, ...options }]))[0]; },
     async batch(feature, writes) {
       if (Array.isArray(writes) && writes.some((write) => !['set', 'update', 'delete'].includes(write?.op))) fail('invalid_argument', 'a batch entry is set, update or delete.');
-      return commit(feature, writes, false, featureVersionMessages);
+      return commit(feature, writes, false, Boolean(dataTool));
     },
   };
 }

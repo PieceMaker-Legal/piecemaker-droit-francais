@@ -1504,6 +1504,27 @@ it('limits ArtifactData.query to the artifact, collection and strict query optio
   }
 });
 
+it('limits ArtifactData.set to document replacement parameters', async ({ onTestFinished }) => {
+  const operation = 'artifacts.ArtifactData.set';
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema } = result.operations[0];
+  expect(description).toContain('This removes the fields that are missing from the new document.');
+  expect(description).toContain('Pass data or file_path, not both.');
+  expect(description).toContain('artifacts.Artifact.read');
+  expect(inputSchema.required).toEqual(['url', 'collection', 'doc_id']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'collection', 'doc_id', 'data', 'file_path', 'if_version']);
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  const args = { url: 'example', collection: 'items', doc_id: 'first', data: {} };
+  expect(await session.call('act', operation, { ...args, file_path: '' }))
+    .toMatchObject({ refused: true, message: 'Invalid arguments. file_path: must not be empty.' });
+  for (const key of ['query', 'old_str', 'writes', 'field', 'replace_all']) {
+    expect(await session.call('act', operation, { ...args, [key]: true }))
+      .toMatchObject({ refused: true, message: expect.stringContaining(`Unknown parameter: ${key}.`) });
+  }
+});
+
 it('limits ArtifactData.get to its three required parameters', async ({ onTestFinished }) => {
   const operation = 'artifacts.ArtifactData.get';
   const result = describeOperations('dossier', { operations: [operation] });
@@ -1549,6 +1570,9 @@ it.each([
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
     const args = { collection: 'notes', doc_id: 'x', [field]: value };
+    expect(await session.call('act', 'artifacts.ArtifactData.set', { url: 'example', ...args, data: {} })).toMatchObject({
+      refused: true, message: `Invalid arguments. ${field}: ${message}.`,
+    });
     expect(await session.call('read', 'artifacts.ArtifactData.get', { url: 'example', ...args })).toMatchObject({
       refused: true, message: `Invalid arguments. ${field}: ${message}.`,
     });

@@ -16,6 +16,7 @@ export const PM_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)),
 const PM_TIMEOUT_MS = 10 * 60 * 1000;
 const CHECK_LINES = 40;
 const FILE_LINES = 200;
+const dataTool = 'features.FeatureData';
 
 export function runPmScript(args, cwd) {
   return new Promise((resolve) => {
@@ -115,9 +116,29 @@ function openFileError(root, file) {
   }
 }
 
+export function writeFailure(error, tool) {
+  const write = error.writePath ? `${error.writePath}: ` : '';
+  if (error.code === 'conflict') return text(`Version conflict. ${write}${error.message}`, true);
+  if (error.code === 'permission_denied') return text(`Read-only collection. ${write}${error.message}`, true);
+  if (error.code === 'invalid_argument') {
+    const field = error.writePath ? `${error.writePath}.` : '';
+    if (error.deletePath) return text(`Invalid arguments. ${field}${error.deletePath}: set rejects {"__delete__": true}. Use ${tool}.update to remove a field.`, true);
+    const message = error.message
+      .replace(/^(data|doc_id|collection|if_version|old_str) /, '$1: ')
+      .replace(/^\w+ needs "(\w+)"\.$/, '$1: required.')
+      .replace(/^(?=\{"__delete__")/, 'data: ')
+      .replace(/^update needs an existing document: /, 'doc_id: ');
+    const prefix = /^(data[.:]|if_version:|doc_id:|collection:)/.test(message) ? field : write;
+    return text(`Invalid arguments. ${prefix}${message}`, true);
+  }
+  if (error.code === 'version_target_not_found') return text(write + error.message, true);
+  if (write) return failure({ code: error.code, message: write + error.message });
+  return failure(error);
+}
+
 export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
   const server = new McpServer({ name: 'features', version: '0.1.0' });
-  const store = openStore(root, { checkListCursor: true, featureVersionMessages: true });
+  const store = openStore(root, { checkListCursor: true, dataTool });
   const comments = openComments(root);
   const caseArgs = (args) => [...args, '--dossier', root];
 
@@ -181,29 +202,14 @@ export function createServer({ root = process.cwd(), pm = runPmScript } = {}) {
         default: return text(await store.delete(feature, target, options));
       }
     } catch (error) {
-      const write = error.writePath ? `${error.writePath}: ` : '';
-      if (error.code === 'conflict') return text(`Version conflict. ${write}${error.message}`, true);
-      if (error.code === 'permission_denied') return text(`Read-only collection. ${write}${error.message}`, true);
-      if (error.code === 'invalid_argument' && !['get', 'list', 'query'].includes(action)) {
-        const field = error.writePath ? `${error.writePath}.` : '';
-        if (error.deletePath) return text(`Invalid arguments. ${field}${error.deletePath}: set rejects {"__delete__": true}. Use features.FeatureData.update to remove a field.`, true);
-        const message = error.message
-          .replace(/^(data|doc_id|collection|if_version|old_str) /, '$1: ')
-          .replace(/^\w+ needs "(\w+)"\.$/, '$1: required.')
-          .replace(/^(?=\{"__delete__")/, 'data: ')
-          .replace(/^update needs an existing document: /, 'doc_id: ');
-        const prefix = /^(data[.:]|if_version:|doc_id:|collection:)/.test(message) ? field : write;
-        return text(`Invalid arguments. ${prefix}${message}`, true);
-      }
+      if (!['get', 'list', 'query'].includes(action)) return writeFailure(error, dataTool);
       if (error.code === 'unknown_cursor') {
         if (action === 'query') return text(unknownQueryCursor, true);
         return text(unknownListCursor, true);
       }
-      if (error.code === 'version_target_not_found') return text(write + error.message, true);
       if (action === 'get' && error.code === 'not_found') {
         return text(`Document "${input.doc_id}" not found in collection "${collection}". Call features.FeatureData.list with feature and collection to see the document ids.`, true);
       }
-      if (write) return failure({ code: error.code, message: write + error.message });
       return failure(error);
     }
   });

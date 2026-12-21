@@ -138,13 +138,22 @@ test('FeatureData delete identifies the source of the required version', async (
 
 const note = { feature: 'case', collection: 'notes', doc_id: 'alpha' };
 
-test('FeatureData set and update reject extra keys on a delete marker', async () => {
+test('FeatureData update rejects extra keys on a delete marker', async () => {
   const { call } = await connect();
   await call('FeatureData', { ...note, action: 'set', data: { a: 1 } });
-  for (const action of ['update', 'set']) {
-    const result = await call('FeatureData', { ...note, action, if_version: 1, data: { a: { __delete__: true, b: 1 } } });
-    assert.equal(result.text, 'Invalid arguments. data.a: {"__delete__": true} must be the only key. Remove the other keys, or remove "__delete__".');
-  }
+  const result = await call('FeatureData', { ...note, action: 'update', if_version: 1, data: { a: { __delete__: true, b: 1 } } });
+  assert.equal(result.text, 'Invalid arguments. data.a: {"__delete__": true} must be the only key. Remove the other keys, or remove "__delete__".');
+});
+
+test('FeatureData set rejects mixed delete markers directly and in a batch', async () => {
+  const { call } = await connect();
+  const data = { text: 'x', __delete__: true };
+  const message = 'set rejects {"__delete__": true}. Use features.FeatureData.update to remove a field.';
+  const direct = await call('FeatureData', { ...note, action: 'set', data });
+  assert.equal(direct.text, `Invalid arguments. data: ${message}`);
+  const writes = [{ op: 'set', collection: 'notes', doc_id: 'alpha', data: { a: data } }];
+  const batch = await call('FeatureData', { action: 'batch', feature: 'case', writes });
+  assert.equal(batch.text, `Invalid arguments. writes[0].data.a: ${message}`);
 });
 
 test('FeatureData update locates a delete marker in an array after a valid deletion', async () => {

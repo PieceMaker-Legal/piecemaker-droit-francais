@@ -396,13 +396,87 @@ test('a session can replace chronologie data without reading or changing the pag
   assert.equal(file(2, 'data.js'), data);
 });
 
+async function artifactData() {
+  const { call, write, root } = await connect();
+  write('page.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
+  const request = (args) => call('ArtifactData', { action: 'set', url, collection: 'items', doc_id: 'a', ...args });
+  return { request, write, root };
+}
+
+test('ArtifactData.set returns the entire replacement and removes omitted fields', async () => {
+  const { request } = await artifactData();
+  await request({ data: { a: 1, b: 2 } });
+  const result = JSON.parse((await request({ data: { a: 3 }, if_version: 1 })).text);
+  assert.deepEqual(result, JSON.parse((await request({ action: 'get' })).text));
+  assert.deepEqual(result.data, { a: 3 });
+  assert.equal(result.version, 2);
+  assert.ok(result.updatedAt);
+});
+
+test('ArtifactData.set requires exactly one source and reports file errors without paths', async () => {
+  const { request, write, root } = await artifactData();
+  assert.equal((await request({})).text, 'Invalid arguments. data: required. Pass data or file_path.');
+  assert.equal((await request({ data: {}, file_path: 'fields.json' })).text, 'Invalid arguments. file_path: pass data or file_path, not both.');
+  const file_path = path.join(root, 'fields.json');
+  for (const [content, message] of [['{', 'invalid JSON.'], ['[]', 'expected a JSON object.'], ['null', 'expected a JSON object.']]) {
+    if (content) write('fields.json', content);
+    assert.deepEqual(await request({ file_path }), { error: true, text: `Invalid arguments. file_path: ${message}` });
+  }
+  write('fields.json', '{"a":1}');
+  assert.deepEqual(JSON.parse((await request({ file_path })).text).data, { a: 1 });
+});
+
+test('ArtifactData.set explains source file errors without disclosing absolute paths', async () => {
+  const { request, root, write } = await artifactData();
+  write('files/data.json', '{}');
+  fs.symlinkSync('data.json', path.join(root, 'files/link.json'));
+  for (const file_path of ['../../x.json', path.resolve(root, '../../x.json')]) {
+    assert.equal((await request({ file_path })).text, 'Invalid arguments. file_path: the path is outside the case folder. Give a path inside the case folder.');
+  }
+  for (const file_path of [root, path.join(root, 'missing.json')]) {
+    assert.equal((await request({ file_path })).text, 'Invalid arguments. file_path: the path does not exist or is not a file. Give a file path relative to the case folder.');
+  }
+  assert.equal((await request({ file_path: 'files/link.json' })).text, 'Invalid arguments. file_path: the file is a symbolic link. Give the path to the file.');
+});
+
+test('ArtifactData set rejects mixed delete markers directly and in a batch', async () => {
+  const { request } = await artifactData();
+  const data = { text: 'x', __delete__: true };
+  const message = 'set rejects {"__delete__": true}. Use artifacts.ArtifactData.update to remove a field.';
+  assert.equal((await request({ data })).text, `Invalid arguments. data: ${message}`);
+  const writes = [{ op: 'set', collection: 'items', doc_id: 'a', data: { a: data } }];
+  const batch = await request({ action: 'batch', writes });
+  assert.equal(batch.text, `Invalid arguments. writes[0].data.a: ${message}`);
+});
+
+test('ArtifactData writes report versions and name the artifact tools', async () => {
+  const { request } = await artifactData();
+  const data = { a: 1 };
+  assert.equal((await request({ data, if_version: 1 })).text, 'Document "a" not found in collection "items". Omit if_version to create it.');
+  assert.equal((await request({ data: { a: { __delete__: true } } })).text, 'Invalid arguments. data.a: set rejects {"__delete__": true}. Use artifacts.ArtifactData.update to remove a field.');
+  await request({ data });
+  assert.match((await request({ data })).text, /^Invalid arguments. if_version: required.*artifacts.ArtifactData.get/);
+  await request({ data, if_version: 1 });
+  assert.match((await request({ data, if_version: 1 })).text, /^Version conflict.*version 2, not 1.*artifacts.ArtifactData.get/);
+  assert.match((await request({ action: 'delete', doc_id: 'b', if_version: 1 })).text, /Call artifacts.ArtifactData.list/);
+  assert.match((await request({ action: 'str_replace', field: 'a', old_str: 'x', new_str: 'y', if_version: 2 })).text, /Use artifacts.ArtifactData.update/);
+  const writes = [{ op: 'set', collection: 'items', doc_id: 'a', data, if_version: 1 }];
+  assert.match((await request({ action: 'batch', writes })).text, /^Version conflict.*writes\[0\].*artifacts.ArtifactData.get.*whole batch/);
+});
+
+test('ArtifactData.set suggests listing artifacts for an unknown link', async () => {
+  const { request } = await artifactData();
+  assert.match((await request({ url: 'piecemaker://artifact/absent-000000', data: {} })).text, /Call artifacts.Artifact.list to see the artifact links./);
+});
+
 test('ArtifactData keeps a versioned database per artifact', async () => {
   const { call, write } = await connect();
   write('page.html', PAGE);
   const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
   const set = JSON.parse((await call('ArtifactData', { action: 'set', url, collection: 'items', doc_id: 'kbis', data: { text: 'Kbis', done: false } })).text);
   assert.equal(set.version, 1);
-  assert.match((await call('ArtifactData', { action: 'update', url, collection: 'items', doc_id: 'kbis', data: { done: true } })).text, /needs if_version/);
+  assert.match((await call('ArtifactData', { action: 'update', url, collection: 'items', doc_id: 'kbis', data: { done: true } })).text, /if_version: required.*artifacts.ArtifactData.get/);
   assert.equal(JSON.parse((await call('ArtifactData', { action: 'update', url, collection: 'items', doc_id: 'kbis', data: { done: true }, if_version: 1 })).text).version, 2);
   const query = JSON.parse((await call('ArtifactData', { action: 'query', url, collection: 'items', query: { where: [['done', '==', true]] } })).text);
   assert.equal(query.documents[0].data.text, 'Kbis');
