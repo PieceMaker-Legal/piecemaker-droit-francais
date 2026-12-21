@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { featureNamed, listFeatures, readFeature, readReference } from './catalogue.mjs';
+import { featureNamed, listFeatures, readFeature, readReference, referencePaths } from './catalogue.mjs';
 import { openComments, openStore } from './store.mjs';
 import { CATALOGUE, commandOf, pmArgv } from '../../piecemaker-plugin/scripts/lib/herisson.mjs';
 import { featureToolContracts, INTENTS, intentByFeature } from './contracts.mjs';
@@ -92,7 +92,7 @@ function featureText(name, root, includeFiles = true) {
       return `- ${markReadOnly(call)}: ${command.role}`;
     })] : []),
     '\n## Read first\n',
-    ...feature.skills.flatMap((skill) => (skill.references.length ? skill.references : [`${skill.name}/SKILL.md`]).map((reference) => `- features.Feature.read ${JSON.stringify({ name, path: reference })}`)),
+    ...referencePaths(feature).map((reference) => `- features.Feature.read ${JSON.stringify({ name, path: reference })}`),
     ...(name === 'projects' && includeFiles ? ['\n## Files of the case (features.Feature.open {"name":"projects","file":"<path>"})\n', ...(files.length ? files.slice(0, FILE_LINES) : ['(none)']), ...(files.length > FILE_LINES ? [`… ${files.length - FILE_LINES} more file(s).`] : [])] : []),
   ].join('\n');
 }

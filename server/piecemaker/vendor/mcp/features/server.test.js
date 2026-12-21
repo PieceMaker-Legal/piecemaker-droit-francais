@@ -78,6 +78,20 @@ test('Feature list describes its empty input and the next call', async () => {
   assert.match(featureToolContracts.Feature.actions.list.description, /Takes no parameters\. Call features\.Feature\.quickstart with an intent/);
 });
 
+test('Feature read with name only lists the case reference paths', async () => {
+  const { call } = await connect();
+  const guide = await call('Feature', { action: 'read', name: 'case' });
+  assert.equal(guide.error, false);
+  assert.ok(guide.text.includes('## Read first\n\n- features.Feature.read {"name":"case","path":"piecemaker/references/check.md"}\n- features.Feature.read {"name":"case","path":"piecemaker/references/dossier.md"}'));
+});
+
+test('Feature read lists the feature names for an unknown feature', async () => {
+  const { call } = await connect();
+  const result = await call('Feature', { action: 'read', name: 'nope' });
+  assert.equal(result.error, true);
+  assert.match(result.text, /^Unknown feature "nope"\. Features: .*case\b/);
+});
+
 test('Feature list, read and open', async () => {
   const { call, calls, root } = await connect();
   const list = JSON.parse((await call('Feature', { action: 'list' })).text);

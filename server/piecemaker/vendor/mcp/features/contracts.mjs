@@ -20,7 +20,7 @@ catala = Catala programs
 draft = write a Word document
 other = list all features`);
 const name = z.string().describe('Feature name from the list.');
-const path = z.string().optional().describe('A reference path from the feature guide.');
+const path = z.string().min(1).optional().describe('Call features.Feature.read with name only to get the feature guide and its reference paths under "Read first". Set path to one of these paths.');
 const file = z.string().optional().describe('A file path relative to the case folder.');
 
 export const featureToolContracts = {
@@ -31,7 +31,10 @@ export const featureToolContracts = {
         inputSchema: { intent },
       },
       list: { description: 'List all features of the case. Takes no parameters. Call features.Feature.quickstart with an intent to start work.', inputSchema: {} },
-      read: { description: 'Read a feature or a skill reference. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".', inputSchema: { name, path } },
+      read: {
+        description: 'Call with name only to get the feature guide and its reference paths under "Read first". Set path to one of these paths. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".',
+        inputSchema: { name: name.min(1).describe(name.description), path },
+      },
       open: { description: 'Show the lawyer a tab or a file in the case.', inputSchema: { name, file } },
     },
     description: 'PieceMaker features: the tabs of the case. For new work, call quickstart first: it returns the feature, its commands, the pages to read first, the case state and the first calls. Otherwise list, then read a feature before you work with it. run executes a command of the feature (instead of the pm shell command). open shows the lawyer a tab or a file of the case without changing it: use it right after a run, FeatureData write or file edit that changed what the lawyer should now see, or when the lawyer asks to see it. stamp_exhibits opens its tab itself.',

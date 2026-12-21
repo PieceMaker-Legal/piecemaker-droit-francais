@@ -63,6 +63,9 @@ function refusal(reason: DispatchRefusalReason, message: string): DispatchOutcom
 }
 
 const argumentError: z.core.$ZodErrorMap = issue => {
+  if (issue.code === 'too_small' && issue.origin === 'string') {
+    return issue.minimum === 1 ? 'must not be empty' : `must contain at least ${issue.minimum} characters`;
+  }
   if (issue.code !== 'invalid_type') return;
   if (issue.input === undefined) return `required ${issue.expected}`;
   if (issue.inst instanceof z.ZodArray) {

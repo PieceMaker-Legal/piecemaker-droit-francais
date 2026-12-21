@@ -192,6 +192,9 @@ describe('dispatch des opérations Node', () => {
     const session = createDispatchSession({ profile: 'fil', caseRoot: root });
     try {
       fetch.mockResolvedValue({ ok: true, json: async () => ({ sujets: ['Délais fictifs.'] }) } as unknown as Response);
+      expect(await session.call('read', 'thread.read_memory', { session_key: '' })).toMatchObject({
+        refused: true, message: 'Invalid arguments. session_key: must not be empty.',
+      });
       const outcome = await session.call('read', 'thread.read_memory', { session_key: 'cle-fil-fictive', subject: 'delais' });
       expect(outcome.refused).toBe(false);
       expect(resultOf(outcome).isError).not.toBe(true);

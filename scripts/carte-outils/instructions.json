@@ -2834,6 +2834,46 @@
       "ancre": "List all features of the case. Takes no parameters."
     },
     {
+      "id": "mcp-features--chaine-vide",
+      "titre": "Chaîne vide",
+      "quand": "Quand un outil exige au moins un caractère.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "'",
+      "ancre": "must not be empty"
+    },
+    {
+      "id": "mcp-features--chaine-courte",
+      "titre": "Chaîne trop courte",
+      "quand": "Quand un outil exige plusieurs caractères.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/modules/piecemaker-mcp/dispatch.ts",
+      "guillemet": "`",
+      "ancre": "must contain at least ${issue.minimum} characters"
+    },
+    {
+      "id": "mcp-features--nom-inconnu",
+      "titre": "Fonctionnalité inconnue",
+      "quand": "Quand le nom ne figure pas dans le catalogue.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/catalogue.mjs",
+      "guillemet": "`",
+      "ancre": "Unknown feature "
+    },
+    {
+      "id": "mcp-features--description-read",
+      "titre": "Description de read",
+      "quand": "Quand le modèle consulte l’action read de Feature.",
+      "de": "mcp:features",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Call with name only to get the feature guide and its reference paths"
+    },
+    {
       "id": "mcp-features--description-index",
       "titre": "Description de l’index",
       "quand": "Quand le modèle consulte la description de l’index.",
@@ -2881,7 +2921,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/contracts.mjs",
       "guillemet": "'",
-      "ancre": "A reference path from the feature guide."
+      "ancre": "Call features.Feature.read with name only to get the feature guide"
     },
     {
       "id": "mcp-features--parametre-command-de-feature",
@@ -3116,12 +3156,12 @@
     {
       "id": "mcp-features--refus-reference-de-feature-inconnue",
       "titre": "Refus : référence de feature inconnue",
-      "quand": "Quand Feature action read reçoit un path qui n'est pas une référence listée (réponse en erreur).",
+      "quand": "Quand la référence est inconnue ou le fichier absent.",
       "de": "mcp:features",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/features/catalogue.mjs",
       "guillemet": "`",
-      "ancre": "Use a path given by Feature read."
+      "ancre": "Call features.Feature.read with name only to see the guide."
     },
     {
       "id": "mcp-features--consigne-ecriture-de-l-index-okf",
