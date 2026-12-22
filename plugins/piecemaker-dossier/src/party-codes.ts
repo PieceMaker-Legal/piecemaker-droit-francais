@@ -65,6 +65,11 @@ export function companyFormToken(value: unknown): string {
   return LEGAL_FORM_TOKENS.has(token) ? token : token.split('_').find((part) => LEGAL_FORM_TOKENS.has(part)) || token;
 }
 
+export function detectedLegalForm(label: string, data: JsonData = {}): string {
+  if (typeof data.legalForm === 'string' && data.legalForm !== 'Personne morale') return data.legalForm.trim();
+  return [data.code, label].map(companyFormToken).find(token => LEGAL_FORM_TOKENS.has(token)) || '';
+}
+
 export function nodeCode(node: Pick<KnowledgeNode, 'id' | 'data'>): string {
   return clean(node.data.code) || (node.id.startsWith('entity:') ? node.id.slice('entity:'.length) : '');
 }

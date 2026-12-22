@@ -9,6 +9,8 @@ import JSZip from 'jszip';
 import type { DocxNoteCitationSource } from '../../../shared/piecemaker/docx-note-citations.js';
 import type { PieceNoteSourceResult } from '../../../shared/piecemaker/docx-note-source.js';
 
+import { PieceLocationError } from './docx-document-errors.js';
+
 const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 const WORD_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const require = createRequire(import.meta.url);
@@ -92,17 +94,17 @@ async function passages(extension: string, bytes: Buffer): Promise<Passage[]> {
   return [];
 }
 
-export async function resolvePieceNoteSources(input: { project: string; reference: string; quotes: Array<{ quote: string; context?: string }> }): Promise<PieceNoteSourceResult[]> {
+export async function resolvePieceNoteSources(input: { project: string; reference: string; quotes: Array<{ quote: string; context?: string }> }): Promise<Array<PieceNoteSourceResult & { contextMiss?: boolean }>> {
   if (typeof input.reference !== 'string' || input.reference.length > 4096 || !Array.isArray(input.quotes) || !input.quotes.length || input.quotes.length > 100
     || input.quotes.some(({ quote, context }) => typeof quote !== 'string' || !quote || quote.length > 8000 || (context !== undefined && (typeof context !== 'string' || context.length > 8000)))) {
     throw new Error('Référence de pièce ou extrait invalide.');
   }
   const root = await realpath(input.project);
-  if (!input.reference || path.isAbsolute(input.reference)) throw new Error('Référence de pièce invalide.');
+  if (!input.reference || path.isAbsolute(input.reference)) throw new PieceLocationError('Référence de pièce invalide.');
   const resolved = path.resolve(root, input.reference);
-  if (!within(root, resolved)) throw new Error('Pièce hors du dossier.');
+  if (!within(root, resolved)) throw new PieceLocationError('Pièce hors du dossier.');
   const file = await realpath(resolved);
-  if (!within(root, file) || !(await stat(file)).isFile()) throw new Error('Pièce hors du dossier.');
+  if (!within(root, file) || !(await stat(file)).isFile()) throw new PieceLocationError('Pièce hors du dossier.');
   const metadata = await stat(file);
   if (metadata.size > MAX_SOURCE_BYTES) throw new Error('Pièce trop volumineuse.');
   const bytes = await readFile(file);
@@ -135,6 +137,7 @@ export async function resolvePieceNoteSources(input: { project: string; referenc
       quotes: matches.map((candidate) => ({ quote, start: candidate.location.start, end: candidate.location.end, ...(candidate.location.page ? { page: candidate.location.page } : {}), ...(candidate.location.cell ? { cell: candidate.location.cell } : {}) })),
     };
     return {
+      ...(context && !filtered.length ? { contextMiss: true } : {}),
       status: matches.length === 1 ? 'verified' : 'ambiguous',
       source: { ...source, ambiguous: matches.length > 1 },
       excerpt: matches.length === 1 ? matches[0].text : undefined,

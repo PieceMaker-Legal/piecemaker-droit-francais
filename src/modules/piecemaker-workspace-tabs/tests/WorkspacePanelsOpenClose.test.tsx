@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import { withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
@@ -27,6 +27,12 @@ vi.mock('@/piecemaker/editor-tabs/TabbedCodeEditor', () => ({
 }));
 
 const document: CodeEditorFile = { name: 'contrat.docx', path: '/dossier/contrat.docx', projectId: 'exemple' };
+
+async function renderBody(ui: ReactElement) {
+  const view = render(ui);
+  await waitFor(() => expect(view.container.querySelector('.piecemaker-workspace-panels')).toBeTruthy(), { timeout: 5000 });
+  return view;
+}
 
 function Harness({ onCloseEditor }: { onCloseEditor: () => void }) {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
@@ -58,17 +64,17 @@ function WorkspaceShell(props: ShellProps) {
 
 const panelOrder = () => Array.from(globalThis.document.querySelectorAll('.piecemaker-workspace-column')).map((column) => column.textContent);
 
-it('ouvre le nouveau volet au-dessus du volet Agent', () => {
-  render(<Harness onCloseEditor={vi.fn()} />);
+it('ouvre le nouveau volet au-dessus du volet Agent', async () => {
+  await renderBody(<Harness onCloseEditor={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'git' }));
   const columns = panelOrder();
   expect(columns).toHaveLength(1);
   expect(columns[0]!.indexOf('Contenu git')).toBeLessThan(columns[0]!.indexOf('Contenu agent'));
 });
 
-it('ferme tout le volet Fichiers, document compris, sans le rouvrir dans une autre colonne', () => {
+it('ferme tout le volet Fichiers, document compris, sans le rouvrir dans une autre colonne', async () => {
   const onCloseEditor = vi.fn();
-  render(<Harness onCloseEditor={onCloseEditor} />);
+  await renderBody(<Harness onCloseEditor={onCloseEditor} />);
   fireEvent.click(screen.getByRole('button', { name: 'files' }));
   fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le document' }));
   expect(screen.getByText('Fichiers du dossier').closest('.piecemaker-files-panel')?.textContent).toContain('Document contrat.docx');
@@ -80,8 +86,8 @@ it('ferme tout le volet Fichiers, document compris, sans le rouvrir dans une aut
   expect(screen.getByText('Contenu agent')).toBeTruthy();
 });
 
-it('ferme seulement l’onglet du document et garde le volet Fichiers ouvert', () => {
-  render(<Harness onCloseEditor={vi.fn()} />);
+it('ferme seulement l’onglet du document et garde le volet Fichiers ouvert', async () => {
+  await renderBody(<Harness onCloseEditor={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'files' }));
   fireEvent.click(screen.getByRole('button', { name: 'Ouvrir le document' }));
   fireEvent.click(screen.getByRole('button', { name: 'Fermer l’onglet contrat.docx' }));

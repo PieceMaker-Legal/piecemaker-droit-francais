@@ -67,7 +67,7 @@ export const urlOf = (id) => `${URL_PREFIX}${id}`;
 export function idOf(url) {
   const raw = String(url ?? '').trim();
   const id = raw.startsWith(URL_PREFIX) ? raw.slice(URL_PREFIX.length).replace(/\/+$/, '') : raw;
-  if (!ID_PATTERN.test(id)) fail('invalid_argument', `"${raw}" is not an artifact link: expected ${URL_PREFIX}<id>.`);
+  if (!ID_PATTERN.test(id)) fail('invalid_argument', `url: must be an artifact link (${URL_PREFIX}<id>) or an artifact id. Call artifacts.Artifact.list to see the artifact links.`);
   return id;
 }
 
@@ -149,7 +149,7 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
 
   function load(id) {
     const file = metaFile(idOf(id));
-    if (!fs.existsSync(file)) fail('not_found', `no artifact ${urlOf(id)}.`);
+    if (!fs.existsSync(file)) fail('not_found', `No artifact found at ${urlOf(id)}.`);
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   }
 
@@ -158,7 +158,10 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
   function versionOf(meta, ver) {
     if (ver === undefined || ver === null || ver === '') return meta.versions.at(-1);
     const wanted = Number(String(ver).replace(/^v/, ''));
-    return meta.versions.find((entry) => entry.version === wanted) ?? fail('not_found', `${urlOf(meta.id)} has no version ${ver}.`);
+    const version = meta.versions.find((entry) => entry.version === wanted);
+    if (version) return version;
+    const available = meta.versions.length === 1 ? 'Only version 1 exists.' : `Versions: 1 to ${meta.versions.length}.`;
+    fail('not_found', `${urlOf(meta.id)} has no version ${ver}. ${available}`);
   }
 
   function summary(meta) {
@@ -293,11 +296,9 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
 
     publishDocument({ filePath, title, description, icon, pin, linkOnly = false }) {
       const document = artifactProjectFile(root, filePath);
-      if (linkOnly) {
-        const existing = ids().map(load).find((entry) => entry.document === document);
-        if (existing) return { ...summary(existing), created: false, published_files: [document] };
-      }
       if (!linkOnly && !/\.docx$/i.test(document)) fail('invalid_argument', 'Expected a .docx document.');
+      const existing = ids().map(load).find((entry) => entry.document === document);
+      if (existing) return { ...summary(existing), created: false, published_files: [document] };
       checkText('description', description, LIMITS.description);
       checkText('icon', icon, LIMITS.icon);
       const resolvedTitle = title || path.basename(document, path.extname(document));
@@ -330,11 +331,11 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
         const live = meta.versions.at(-1)?.version ?? 0;
         if (!seen.has(id)) {
           seen.set(id, live);
-          fail('conflict', `${urlOf(id)} was neither read nor published in this session. Its live version (${live}) is now marked read: build on it (Artifact read url=${urlOf(id)}), merge your changes and publish again.`, { url: urlOf(id), version: live });
+          fail('conflict', `${urlOf(id)} was not read or published in this session. Call artifacts.Artifact.read with this url to load version ${live}, then ${customView ? 'call save_view' : 'publish'} again.`);
         }
         if (seen.get(id) !== live && !force) {
           seen.set(id, live);
-          fail('conflict', `${urlOf(id)} changed since you read it: version ${live} is newer. Read it again, merge your changes onto it and publish again (force discards version ${live}, only if the lawyer said so).`, { url: urlOf(id), version: live });
+          fail('conflict', `${urlOf(id)} changed since you read it: version ${live} is newer. Read it again, merge your changes onto it and ${customView ? 'call save_view' : 'publish'} again. With force=true, your version becomes the live version. Version ${live} stays in the version history. Use force only when the lawyer said so.`);
         }
       } else {
         const resolvedTitle = titleOf(page) || title || (sourcePath ? path.basename(sourcePath, path.extname(sourcePath)) : '') || 'Artifact';
@@ -366,19 +367,21 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
       const meta = load(idOf(url));
       seen.set(meta.id, meta.versions.at(-1)?.version ?? 0);
       const version = versionOf(meta, ver);
+      const info = { ...summary(meta), updated_at: version.published_at };
       if (meta.document && !/\.docx$/i.test(meta.document)) fail('permission_denied', 'Open this linked file in PieceMaker.');
       if (meta.document && (!published || published === meta.document)) {
         const document = artifactProjectFile(root, meta.document);
-        return { meta: summary(meta), version: version.version, path: document, file: path.resolve(root, document), type: contentTypeOf(document) };
+        return { meta: info, version: version.version, path: document, file: path.resolve(root, document), type: contentTypeOf(document) };
       }
-      if (meta.document) fail('not_found', `No file ${published} in this Word artifact.`);
+      if (meta.document) fail('not_found', `this Word artifact has one file: ${meta.document}. Read it without path, or with path=${meta.document}. Use the docx-cli skill to read its text.`);
+      const files = ['index.html', ...version.files].join(', ');
       if (published && ASSET_ID.test(published)) {
-        const asset = (meta.assets ?? []).find((entry) => entry.id === published) ?? fail('not_found', `no asset ${published}.`);
-        return { meta: summary(meta), version: version.version, path: published, file: path.join(folder(meta.id), 'assets', asset.file), type: asset.type };
+        const asset = (meta.assets ?? []).find((entry) => entry.id === published) ?? fail('not_found', `no asset ${published}. Files: ${files}.`);
+        return { meta: info, version: version.version, path: published, file: path.join(folder(meta.id), 'assets', asset.file), type: asset.type };
       }
       const file = published && published !== 'index.html' ? checkPublishedPath(published) : 'index.html';
-      if (file !== 'index.html' && !version.files.includes(file)) fail('not_found', `${urlOf(meta.id)} has no published file "${file}" in version ${version.version}.`);
-      return { meta: summary(meta), version: version.version, label: version.label, path: file, file: path.join(versionFolder(meta.id, version.version), file), type: contentTypeOf(file) ?? 'application/octet-stream' };
+      if (file !== 'index.html' && !version.files.includes(file)) fail('not_found', `${urlOf(meta.id)} has no published file "${file}" in version ${version.version}. Files: ${files}.`);
+      return { meta: info, version: version.version, label: version.label, files: file === 'index.html' && version.files.length ? files : undefined, path: file, file: path.join(versionFolder(meta.id, version.version), file), type: contentTypeOf(file) ?? 'application/octet-stream' };
     },
 
     /** @param {{ scope?: string, limit?: number, url?: string, type?: string }} [options] */
@@ -399,18 +402,19 @@ export function openArtifacts(root, { now = () => new Date().toISOString() } = {
     /** @param {{ url: string, path?: string }} options */
     remove({ url, path: assetId }) {
       const meta = load(idOf(url));
-      if (assetId) {
-        if (!ASSET_ID.test(assetId)) fail('invalid_argument', 'path is an asset id (32 hex characters).');
-        const asset = (meta.assets ?? []).find((entry) => entry.id === assetId) ?? fail('not_found', `no asset ${assetId}.`);
+      if (assetId !== undefined) {
+        if (assetId === '') fail('invalid_argument', 'path: must not be empty.');
+        if (!ASSET_ID.test(assetId)) fail('invalid_argument', 'path: must be an asset id (32 hex characters) from artifacts.Artifact.list scope assets. To remove a published file, call artifacts.Artifact.read with this url. In the same session, call artifacts.Artifact.publish with files {"<path>": null}.');
+        const asset = (meta.assets ?? []).find((entry) => entry.id === assetId) ?? fail('not_found', `No asset ${assetId}. Call artifacts.Artifact.list with scope assets to see the asset ids.`);
         fs.rmSync(path.join(folder(meta.id), 'assets', asset.file), { force: true });
         meta.assets = meta.assets.filter((entry) => entry.id !== assetId);
         meta.updated_at = now();
         save(meta);
-        return { url: urlOf(meta.id), deleted_asset: assetId };
+        return { url: urlOf(meta.id), deleted_asset: assetId, note: 'The source file in the case folder is kept.' };
       }
       fs.rmSync(folder(meta.id), { recursive: true, force: true });
       seen.delete(meta.id);
-      return { url: urlOf(meta.id), deleted: true };
+      return { url: urlOf(meta.id), deleted: true, note: 'The source file in the case folder is kept.' };
     },
 
     pin(url, pinned) {

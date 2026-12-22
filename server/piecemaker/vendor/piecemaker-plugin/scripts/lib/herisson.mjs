@@ -27,6 +27,8 @@ export function pmArgv(featureName, commandName, args = {}) {
   const command = commandOf(featureName, commandName);
   const unknown = Object.keys(args).filter((key) => !(key in command.parametres));
   if (unknown.length) throw invalid(`${commandName}: unknown parameter(s) ${unknown.join(', ')}. Parameters: ${Object.keys(command.parametres).join(', ') || 'none'}.`);
+  const missing = (command.required ?? []).filter((key) => args[key] == null || (typeof args[key] === 'string' && !args[key].trim()));
+  if (missing.length) throw invalid(`${commandName}: missing parameter(s) ${missing.join(', ')}. Parameters: ${Object.keys(command.parametres).join(', ') || 'none'}.`);
   const positional = [];
   const flags = [];
   for (const [name, spec] of Object.entries(command.parametres)) {

@@ -124,17 +124,27 @@ export async function ensureDependencies(repo, runtime, report, { force = false 
   return { installed: true };
 }
 
+const NATIVE_PROBES = { 'better-sqlite3': "new (require('better-sqlite3'))(':memory:').close()" };
+
+function nativeModuleLoads(repo, runtime, name) {
+  const probe = NATIVE_PROBES[name] ?? `require(${JSON.stringify(name)})`;
+  return runCapture(runtime.nodePath, ['-e', probe], { cwd: repo.directory, env: runtimeEnv(runtime) }).code === 0;
+}
+
 export function rebuildNativeModules(repo, runtime, report, moduleNames) {
-  const present = moduleNames.filter((name) => fs.existsSync(path.join(repo.directory, 'node_modules', name)));
-  if (present.length === 0) return;
+  const unloadable = () => moduleNames.filter((name) => (
+    fs.existsSync(path.join(repo.directory, 'node_modules', name)) && !nativeModuleLoads(repo, runtime, name)
+  ));
+  const broken = unloadable();
+  if (broken.length === 0) return;
 
-  const stamp = readStamp(repo);
-  if (stamp.nativeNode === runtime.version) return;
-
-  report.step(`${repo.label} — recompilation des modules natifs`);
-  runCapture(npmPath(runtime), ['rebuild', ...present], {
+  report.step(`${repo.label} — recompilation des modules natifs pour Node ${runtime.version}`);
+  const rebuilt = runCapture(npmPath(runtime), ['rebuild', ...broken], {
     cwd: repo.directory,
     env: runtimeEnv(runtime),
   });
-  writeStamp(repo, { ...stamp, nativeNode: runtime.version });
+  const remaining = unloadable();
+  if (remaining.length > 0) {
+    throw new Error(`modules natifs inutilisables avec Node ${runtime.version} : ${remaining.join(', ')}\n${rebuilt.stderr.trim()}`);
+  }
 }

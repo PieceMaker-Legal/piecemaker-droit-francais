@@ -61,7 +61,7 @@ describe('Graphe du dossier', () => {
     expect(Array.from(legend.querySelectorAll('.pmd-okf-key'), (key) => key.textContent)).toEqual(['Type du document', 'Fiche LOF', 'Partie']);
     expect(legend.querySelector('a[href][data-action="edit-tree"]')?.textContent).toBe('Arborescence');
     const toggle = legend.querySelector('button[data-action="okf-premises"]');
-    expect(toggle?.textContent).toBe('Fiches LOF');
+    expect(toggle?.textContent).toBe('Concepts');
     expect(toggle?.getAttribute('aria-pressed')).toBe(String(pressed));
     expect(toggle?.classList.contains(`piecemaker-button--${variant}`)).toBe(true);
     expect(view.querySelector('.pmd-toolbar, .pmd-subtitle, [data-action="refresh"], [data-okf-center], [data-okf-premises]')).toBeNull();

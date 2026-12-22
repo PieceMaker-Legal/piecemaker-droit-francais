@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { proposeOntology, readProposal } from '../ontology-proposal.js';
 import { bundleRoot, linksOf, readTypes } from '../bundle.js';
 import { createOkfBackend, parseValidation, premiseDate } from '../index.js';
 import { renderPersons } from '../persons.js';
@@ -186,4 +187,102 @@ test('l\'arborescence est commune, scellée, et reprise une fois des anciens dos
   fs.writeFileSync(ontologyFile(), JSON.stringify(stored));
   assert.match(readOntology(projectPath).erreur || '', /modifiée hors/);
   assert.deepEqual(readTypes(projectPath), ['Projets', 'Pièces', 'Archives', 'Notes et recherches']);
+});
+
+test('agent counts resource errors and shows case paths and repair steps', async () => {
+  const { projectPath, root } = dossier();
+  write(root, 'positions/internal.md.md', '---\ntype: Position\ntitle: Test\ndescription: Test\nresource: /Autre/Note.md\n---\n# Test\n');
+  const report = await backend(projectPath).verify('p', true);
+  assert.match(report.resume, /1 error\(s\), 1 lint\(s\)$/);
+  assert.equal(report.erreurs[0].fiche, 'Autre/Note.md');
+  assert.match(report.erreurs[0].erreur, /Delete this concept\. The file itself stays unchanged\./);
+  assert.equal(report.lints[0].fiche, 'Autre/Note.md');
+  assert.match(report.lints[0].erreur, /Link to it from index.md/);
+});
+
+test('agent resolves encoded links before orphan checks and decodes missing targets', async () => {
+  const { projectPath, root } = dossier();
+  write(root, 'roles/Pièce A.md', '---\ntype: Role\ntitle: Test\ndescription: Test\n---\n# Test\n');
+  fs.appendFileSync(path.join(root, 'roles/index.md'), '[A](Pi%C3%A8ce%20A.md) [B](Pi%C3%A8ce%20B.md.md)\n');
+  const report = await backend(projectPath).verify('p', true);
+  assert.equal(report.lints.length, 1);
+  assert.match(report.lints[0].erreur.normalize('NFC'), /Broken link to 'Pièce B.md'. Correct/);
+});
+
+test('agent reports legacy paths for evidence and other files without name exceptions', async () => {
+  const { projectPath, root } = dossier();
+  const resources = [CONTRACT, 'AGENTS.md', 'CLAUDE.md', 'Notes.md'];
+  for (const resource of [...resources, 'Generated.md']) {
+    const by = resource === 'Generated.md' ? 'index' : 'piecemaker/gliner';
+    write(root, `documents/${resource}.md`, `---\ntype: Document\ntitle: Test\ndescription: Test\nresource: ${resource}\ngenerated: {by: ${by}}\n---\n# Test\n`);
+  }
+  const report = await backend(projectPath).verify('p', true);
+  assert.deepEqual(report.erreurs.map(entry => entry.fiche).sort(), resources.sort());
+  assert.equal(report.erreurs.find(entry => entry.fiche === CONTRACT)?.erreur, 'Add a leading "/" to the resource field of this concept.');
+  for (const entry of report.erreurs.filter(entry => entry.fiche !== CONTRACT)) {
+    assert.equal(entry.erreur, 'The file is not a piece (piece folder types: Pièces). Delete this concept. The file itself stays unchanged.');
+  }
+});
+
+test('agent reports a non-piece folder type even when the file exists', async () => {
+  const { projectPath, root } = dossier();
+  write(projectPath, 'Projets/Note.pdf', 'Test');
+  write(root, 'positions/note.md', '---\ntype: Position\ntitle: Note\ndescription: Test\nresource: Projets/Note.pdf\n---\n# Note\n');
+  const report = await backend(projectPath).verify('p', true);
+  assert.equal(fs.readFileSync(path.join(projectPath, 'Projets/Note.pdf'), 'utf8'), 'Test');
+  assert.deepEqual(report.erreurs, [{
+    fiche: 'Projets/Note.pdf',
+    erreur: 'The file is not a piece (piece folder types: Pièces). Delete this concept. The file itself stays unchanged.',
+  }]);
+});
+
+test('agent reports missing files in piece folders with or without a leading slash', async () => {
+  const { projectPath, root } = dossier();
+  for (const resource of ['Pièces/A.pdf', '/Pièces/B.pdf']) {
+    write(root, `positions/${path.basename(resource)}.md`, `---\ntype: Position\ntitle: Test\ndescription: Test\nresource: ${resource}\n---\n# Test\n`);
+  }
+  const report = await backend(projectPath).verify('p', true);
+  assert.deepEqual(report.erreurs, ['Pièces/A.pdf', 'Pièces/B.pdf'].map(fiche => ({
+    fiche, erreur: 'File not found. Restore the file at this path, or delete this concept.',
+  })));
+});
+
+test('agent keeps both orphan and broken link lints on a manual concept', async () => {
+  const { projectPath, root } = dossier();
+  write(root, 'roles/isolated.md', '---\ntype: Role\ntitle: Test\ndescription: Test\n---\n# Test\n[Missing](missing.md)\n');
+  const report = await backend(projectPath).verify('p', true);
+  assert.match(report.resume, /0 error\(s\), 2 lint\(s\)$/);
+  assert.deepEqual(report.lints.map(entry => entry.fiche), ['roles/isolated.md', 'roles/isolated.md']);
+  assert.ok(report.lints.some(entry => entry.erreur.startsWith('Orphan concept')));
+  assert.ok(report.lints.some(entry => entry.erreur.includes("Broken link to 'missing.md'")));
+});
+
+test('ontology uses English LOF sources only on request', () => {
+  const okf = backend(dossier().projectPath);
+  const english = okf.ontology('p', true).patterns;
+  assert.equal(english.length, 6);
+  assert.match(english[0].description, /^Distinguishes legal acts/);
+  for (const pattern of english) {
+    assert.ok(pattern.title.startsWith(`LOF-${pattern.id.toUpperCase()}: `));
+    assert.ok(pattern.description);
+  }
+  assert.match(okf.ontology('p').patterns[0].description, /^Sépare/);
+});
+
+test('a proposal preserves the read folder fields until lawyer review', () => {
+  const current = [{ name: 'Pièces', explanation: 'Exemple', type: 'Actes' }];
+  saveOntology('', { arborescence: current });
+  const dossiers = [{ nom: 'Pièces', explication: 'Exemple', type: 'Actes' }];
+  proposeOntology('', { arborescence: [...dossiers, { nom: 'Baux' }] }, true, 'Add leases');
+  assert.deepEqual(readProposal()?.arborescence, [...current, { name: 'Baux', explanation: '' }]);
+  assert.equal(readProposal()?.motif, 'Add leases');
+  assert.deepEqual(readOntology('').arborescence, current);
+  proposeOntology('', { arborescence: dossiers }, true);
+  assert.equal(readProposal(), null);
+});
+
+test('agent proposal errors give an English correction', () => {
+  assert.throws(() => proposeOntology('', { arborescence: {} }, true), /Use .*arborescence.*nom/);
+  assert.throws(() => proposeOntology('', { arborescence: [{ nom: 'Exemple', extra: true }] }, true), /Remove extra from folder 1/);
+  assert.throws(() => proposeOntology('', { arborescence: [], motif: 'Example' }, true), /Remove ontology.motif/);
 });

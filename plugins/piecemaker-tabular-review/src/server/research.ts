@@ -609,6 +609,7 @@ export function createResearchReview(project: string, id: string, title: unknown
     projectPath: project,
     createdAt: now,
     updatedAt: now,
+    draftId: settings.draftId,
     provider: settings.provider,
     model: settings.model,
     concurrency: settings.concurrency,

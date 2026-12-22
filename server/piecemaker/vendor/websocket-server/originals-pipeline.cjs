@@ -247,6 +247,14 @@ function spawnTracked(job, script, args, progressScale = {}, io = {}) {
           }
           continue;
         }
+        if (line.startsWith('CONVERSION_READY:')) {
+          try {
+            io.onConversionReady?.(JSON.parse(line.slice('CONVERSION_READY:'.length)));
+          } catch (error) {
+            errorLines.push(`Invalid conversion result: ${error.message}`);
+          }
+          continue;
+        }
         if (line.startsWith('CONVERSION_FAILED:')) {
           try {
             io.onConversionFailed?.(JSON.parse(line.slice('CONVERSION_FAILED:'.length)));
@@ -341,7 +349,7 @@ function spawnTracked(job, script, args, progressScale = {}, io = {}) {
  * `onProgress`, si fourni, est appelé à chaque mise à jour de la progression
  * avec `{ phase, percent, processed, total }`.
  */
-function runManagedPythonJob({ action, script, args, onProgress, signal, input, onMapping, onOcrRequired, onConversionFailed } = {}) {
+function runManagedPythonJob({ action, script, args, onProgress, signal, input, onMapping, onOcrRequired, onConversionFailed, onConversionReady } = {}) {
   if (!['convert', 'anonymize'].includes(action)) throw new Error('Action inconnue.');
   if (!acceptingJobs) throw new Error('Le serveur est en cours d’arrêt : aucun nouveau traitement ne peut démarrer.');
   const job = {
@@ -375,7 +383,7 @@ function runManagedPythonJob({ action, script, args, onProgress, signal, input, 
     if (signal.aborted) abort();
     else signal.addEventListener('abort', abort, { once: true });
   }
-  const run = () => spawnTracked(job, script, args, {}, { input, onMapping, onOcrRequired, onConversionFailed });
+  const run = () => spawnTracked(job, script, args, {}, { input, onMapping, onOcrRequired, onConversionFailed, onConversionReady });
   const descriptor = { job, run };
   const completion = new Promise((resolve, reject) => {
     descriptor.resolve = resolve;

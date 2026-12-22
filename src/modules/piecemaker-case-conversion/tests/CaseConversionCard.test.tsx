@@ -8,6 +8,7 @@ import type { Project } from '@/shared/types';
 
 const server = vi.hoisted(() => ({
   status: null as null | { aConvertir: boolean; bilan: string; revoirMapping: boolean },
+  choice: false,
   jobs: new Map<string, { id: string; projectId: string; state: string; percent: number; error: string | null }>(),
   running: null as null | { id: string; projectId: string; state: string; percent: number; error: string | null },
   posts: [] as unknown[],
@@ -15,6 +16,9 @@ const server = vi.hoisted(() => ({
 
 vi.mock('@/piecemaker/dossier/api', () => ({
   pmGet: vi.fn(async (path: string, params: Record<string, string>) => {
+    if (path === '/knowledge/review/status') return server.choice
+      ? { status: 'choice', requestId: 'r1', message: 'Choisissez le fournisseur.' }
+      : { status: 'idle', message: '' };
     if (path === '/etapes/conversion') return server.status;
     if (path === '/knowledge/scan/job') return { job: params.id ? server.jobs.get(params.id) ?? null : server.running };
     throw new Error(path);
@@ -31,6 +35,7 @@ const project = { projectId: 'p1', fullPath: '/dossiers/dupont', displayName: 'D
 
 beforeEach(() => {
   server.status = null;
+  server.choice = false;
   server.jobs.clear();
   server.running = null;
   server.posts = [];
@@ -109,7 +114,7 @@ it('asks to review a converted case whose mapping is not validated yet, and hide
 it('opens a cached card while verification is pending and respects its dismissal', async () => {
   const cached = { aConvertir: true, bilan: '2 pièces à convertir', revoirMapping: false };
   let finish!: (value: unknown) => void;
-  vi.mocked(pmGet).mockResolvedValueOnce(cached).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  vi.mocked(pmGet).mockResolvedValueOnce(cached).mockResolvedValueOnce({ status: 'idle' }).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const { container } = render(<CaseConversionCard project={project} />);
   expect(await screen.findByText(cached.bilan)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Fermer la carte de conversion' }));
@@ -124,4 +129,22 @@ it('checks a case in the background when the cache is empty', async () => {
   expect(container.innerHTML).toBe('');
   expect(await screen.findByText(server.status.bilan)).toBeTruthy();
   expect(pmGet).toHaveBeenCalledWith('/etapes/conversion', { projectPath: project.fullPath, frais: '1' });
+});
+
+it('ouvre le mapping une seule fois pour le choix du fournisseur après conversion', async () => {
+  server.choice = true;
+  server.status = { aConvertir: false, bilan: '', revoirMapping: true };
+  const open = vi.fn();
+  window.addEventListener('piecemaker:mapping-show', open);
+  vi.useFakeTimers();
+  try {
+    render(<CaseConversionCard project={project} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_100); });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Choisissez le fournisseur.')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+    window.removeEventListener('piecemaker:mapping-show', open);
+    delete (window as Window & { __piecemakerMappingShow?: string }).__piecemakerMappingShow;
+  }
 });

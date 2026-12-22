@@ -1,3 +1,4 @@
+import { bindMappingReview } from './mapping-review.js';
 import { isPieceRow, mountIndexAnalysis } from './index-analysis.js';
 import type { IndexChronology } from './index-analysis.js';
 import { editClassification } from './classification.js';
@@ -12,7 +13,7 @@ import { partyHistoryOperations } from './party-history.js';
 import { buildCompanyValidationOperations } from './company-search.js';
 import { askConfirm, askPrompt, bindAliasEditors, deleteEntity, documentEditor, institutionalTermsEditor, modal, nodeEditor, partyTypePicker } from './editors.js';
 import { removedAliasOperations } from './exclusions.js';
-import { partyCodeChange, partyRemovalOperations } from './party-codes.js';
+import { nodeCode, partyCodeChange, partyRemovalOperations } from './party-codes.js';
 import { PLUGIN_STYLES } from './styles.js';
 import { validatedCompany, chronologyView, graphView, proposalBanner, documentResource, escapeHtml, linksMarkup, generalView, mappingView, nodeVariants, parseAliases, scanPercentLabel, scanProgress, shell } from './views.js';
 import type { BodaccScanState, Tab, ViewData } from './views.js';
@@ -302,9 +303,12 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   };
 
   const openRequestedMapping = () => {
-    if (!mappingRequested || !data || mappingRequested !== context.project?.path || root.querySelector('.pmd-modal')) return;
+    if (!mappingRequested || !data || mappingRequested !== context.project?.path) return;
+    const existing = root.querySelector('.pmd-mapping-dialog')?.closest('.pmd-modal');
+    if (!existing && root.querySelector('.pmd-modal')) return;
     mappingRequested = null;
-    openMapping();
+    if (existing) existing.dispatchEvent(new window.Event('pmd-review-request'));
+    else openMapping();
   };
 
   const openMapping = () => {
@@ -312,16 +316,25 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     const mappingData = data;
     const layer = modal(root, mappingView(mappingData, mappingValidated));
     bindAliasEditors(layer);
+    bindMappingReview(root, layer, mappingData.graph.projectId, async (date) => {
+      if (context.project?.name !== mappingData.graph.projectId) return;
+      mappingValidated = date;
+      viewCache.delete(mappingData.graph.projectId);
+      layer.remove();
+      await load();
+    });
     const operationsFromRow = (row: HTMLFormElement): KnowledgeUpdateOperation[] => {
       const node = mappingData.graph.nodes.find((candidate) => candidate.id === row.dataset.nodeId);
       if (!node) return [];
       const form = new FormData(row);
       const label = String(form.get('label') || '').trim();
-      const masked = String(form.get('masked') || '').trim();
       const aliases = parseAliases(form.get('aliases'));
       if (!label) return [];
       const mappings = mappingData.graph.mappings.filter((mapping) => mapping.nodeId === node.id);
-      const operations: KnowledgeUpdateOperation[] = [{ op: 'upsertNode', node: { id: node.id, kind: node.kind, label, aliases, data: node.data } }];
+      const masked = mappings[0]?.masked || nodeCode(node);
+      const data = node.kind === 'company' ? { ...node.data, legalForm: String(form.get('legalForm') || '').trim() } : node.data;
+      const operations: KnowledgeUpdateOperation[] = [{ op: 'upsertNode', node: { id: node.id, kind: node.kind, label, aliases, data } }];
+      if (!masked) return operations;
       for (const mapping of mappings) operations.push({ op: 'deleteMapping', mapping: { nodeId: node.id, real: mapping.real } });
       for (const real of [...new Set([label, ...aliases])]) operations.push({ op: 'upsertMapping', mapping: { nodeId: node.id, real, masked } });
       operations.push(...removedAliasOperations(node.id, [node.label, ...nodeVariants(node, mappingData.graph.mappings)], [label, ...aliases]));
@@ -812,6 +825,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     const changedTheme = next.theme !== context.theme;
     context = next;
     if (changedProject) {
+      root.querySelector('.pmd-mapping-dialog')?.closest('.pmd-modal')?.remove();
       closeIndex();
       data = null;
       proposals = undefined;

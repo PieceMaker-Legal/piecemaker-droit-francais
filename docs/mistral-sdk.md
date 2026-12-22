@@ -1,6 +1,14 @@
-# Mistral avec le SDK JavaScript
+# Mistral : Vibe pour le chat, SDK pour la connexion
 
-Le chat Mistral et les sessions de l’analyse tabulaire utilisent `@mistralai/mistralai`. Aucun processus Vibe n’est lancé pour produire leurs réponses. Python reste nécessaire aux composants de conversion, d’anonymisation et de recherche qui l’utilisent.
+Depuis le 21 décembre 2026, le chat Mistral répond de nouveau avec le CLI Vibe (`vibe -p --output streaming`, `server/modules/providers/list/mistral/mistral-runtime.provider.ts`). Mistral compte sur le quota **API** tout appel fait par un autre client que ses propres produits, même avec une clé Vibe : le runtime SDK épuisait ce quota (HTTP 402) alors que le quota **Vibe** de l'abonnement Pro restait disponible. Avec la même clé, `vibe -p` répond (essai du 21 décembre 2026, quota API épuisé).
+
+- La connexion des paramètres reste celle décrite ci-dessous. Sa clé est transmise à Vibe pour l'utilisateur du chat (`MISTRAL_API_KEY`, `VIBE_CLI_OIDC_ENABLED=0`). Sans connexion PieceMaker, Vibe utilise sa propre configuration (`vibe --setup`).
+- **Vérifier la connexion** lance un tour `vibe -p` court avec cette clé.
+- Les conversations créées avec le runtime SDK (`mistral-sdk-…`) continuent avec le SDK, que Vibe ne peut pas reprendre : elles consomment le quota API.
+- L'analyse tabulaire utilise encore le SDK, donc le quota API.
+- Vibe doit être installé sur le poste (`curl -LsSf https://mistral.ai/vibe/install.sh | bash`). Les verrous Python communs ne l'installent plus : PieceMaker le cherche dans le Python commun, puis dans `~/.piecemaker/vibe`, les dossiers uv et `~/.local/bin`.
+
+Le reste de cette page décrit le runtime SDK, encore utilisé par ces anciennes conversations et l'analyse tabulaire.
 
 ## Connexion
 

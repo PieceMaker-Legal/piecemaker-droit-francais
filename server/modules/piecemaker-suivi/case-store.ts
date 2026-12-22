@@ -7,22 +7,20 @@ type Json = Record<string, unknown>;
 
 const LEGACY_ETAPES = path.join('.piecemaker', 'etapes.json');
 
-export function roadmapOf(root: string): string | null {
-  return caseOf(root)?.roadmap ?? null;
+export function roadmapOf(root: string, readOnly = false): string | null {
+  return caseOf(root, readOnly ? { create: false } : {})?.roadmap ?? null;
 }
 
 const code = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
-export function brainSuiviFiles(root: string, withDeleted = false): string[] | null {
-  const roadmap = roadmapOf(root);
+export function brainSuiviFiles(root: string, withDeleted = false, roadmap = roadmapOf(root)): string[] | null {
   if (!roadmap) return null;
   const value = readRoadmap(roadmap);
   return [...new Set([...Object.keys(record(value.suivis)), ...(withDeleted ? Object.keys(record(value.suivisSupprimes)) : [])])];
 }
 
-export function brainSuiviCode(root: string, fichier: string): string | null | undefined {
-  const roadmap = roadmapOf(root);
+export function brainSuiviCode(root: string, fichier: string, roadmap = roadmapOf(root)): string | null | undefined {
   if (!roadmap) return undefined;
   const value = record(readRoadmap(roadmap).suivis)[fichier];
   return value === undefined ? null : code(value);

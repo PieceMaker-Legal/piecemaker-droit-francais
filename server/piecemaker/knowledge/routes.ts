@@ -37,7 +37,7 @@ export function createKnowledgeRouter(service: KnowledgeService) {
   router.post('/knowledge/update', (request, response) => respond(() => service.update(byHuman(request.body)), response));
   router.get('/knowledge/pieces', (request, response) => respond(() => service.pieces(request.query.projectId), response));
   router.post('/knowledge/rename', (request, response) => respond(() => service.rename(request.body?.projectId, request.body?.path, request.body?.name, request.body?.directory), response));
-  router.post('/knowledge/scan', (request, response) => respond(() => service.scan(request.body?.projectId, request.body?.files, request.body?.ocrMissing), response));
+  router.post('/knowledge/scan', (request, response) => respond(() => service.scan(request.body?.projectId, request.body?.files, request.body?.ocrMissing, (request as express.Request & { user?: { id?: number } }).user?.id), response));
   router.get('/knowledge/scan/job', (request, response) => respond(() => service.scanJob(request.query.id, request.query.projectId), response));
   router.post('/knowledge/scan/cancel', (request, response) => respond(() => service.cancelScan(request.body?.id, request.body?.projectId), response));
   return router;

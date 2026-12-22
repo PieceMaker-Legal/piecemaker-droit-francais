@@ -36,7 +36,7 @@ export type DescribedOperation =
       description: string;
       classification: OperationClassification;
       inputSchema: OperationInputSchema;
-      annotations: { readOnlyHint?: boolean };
+      annotations: ReturnType<typeof operationAnnotations>;
     }
   | { operation: string; disponible: false };
 
@@ -93,7 +93,6 @@ function compositeShape(operation: Operation): Record<string, z.ZodType> {
 }
 
 export function operationDescription(operation: Operation): string {
-  if (operation.id === 'features.Feature.read') return 'Read a feature or a skill reference. For Word drafting, editing, comments, choices and revisions, use name="projects", path="docx-cli/SKILL.md".';
   if (operation.origin.server === 'legifrance') return (operation.contract as LegalToolContract).description;
   if (operation.origin.server === 'fil' || operation.origin.server === 'orchestrateur') {
     return (operation.contract as RelayToolContract)[0];
@@ -115,8 +114,9 @@ export function operationInputSchema(operation: Operation): OperationInputSchema
   return zodInputSchema(compositeShape(operation));
 }
 
-export function operationAnnotations(operation: Operation): { readOnlyHint?: boolean } {
-  return operation.classification === 'read' ? { readOnlyHint: true } : {};
+export function operationAnnotations(operation: Operation): NonNullable<Tool['annotations']> {
+  if (operation.classification === 'read') return { readOnlyHint: true };
+  return operation.idempotent ? { destructiveHint: false, idempotentHint: true } : {};
 }
 
 function encodeCursor(offset: number): string {

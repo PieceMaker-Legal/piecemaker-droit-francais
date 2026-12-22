@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 
 import { WorkspaceFilesPanel } from '@/modules/piecemaker-workspace-tabs/WorkspaceFilesPanel';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', async (original) => ({ ...await original<object>(), useTranslation: () => ({ t: (key: string) => key }) }));
 const link = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 vi.mock('@/shared/api', () => ({
   authenticatedFetch: link,

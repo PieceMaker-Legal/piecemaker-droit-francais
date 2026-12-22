@@ -60,6 +60,7 @@
       "ecriture": "agent",
       "skill": "piecemaker",
       "verifier": ["memoire", "verifier", "--memoire", "{nom}"],
+      "erreur": "^(?!.*[.]md: OK$)",
       "delai": 10,
       "format": "memoire"
     },
@@ -81,6 +82,7 @@
       "ecriture": "agent",
       "skill": "piecemaker",
       "verifier": ["memoire", "verifier", "--memoire", "{nom}"],
+      "erreur": "^(?!.*[.]md: OK$)",
       "delai": 10,
       "format": "goal"
     },
@@ -99,7 +101,7 @@
       "skill": "catala",
       "verifier": ["catala", "verifier", "--programme", "{nom}"],
       "format": "catala",
-      "erreur": ": à corriger\\.",
+      "erreur": ": (?:à corriger|failed)\\.",
       "delai": 60
     },
     {
@@ -116,9 +118,10 @@
   "catalogue": [
     {
       "nom": "case",
+      "demarrage": ["features.case.check_case {}"],
       "titre": "Dossier",
       "volet": "dossier",
-      "description": "Case state, document conversion, folder tree, filing and the case database: start here with check_case.",
+      "description": "Case state, document conversion, filing documents in the folder tree, document index (build_index, read_index) and case database. Start with features.case.check_case {}.",
       "skills": [
         {
           "chemin": "vendor/skills/Skill-PieceMaker",
@@ -134,7 +137,7 @@
           "pm": [
             "check"
           ],
-          "role": "Numbered state of the case, in work order; each defect names its fix."
+          "role": "List case issues and fixes in work order. This tool takes no parameters. If the case has a brain, the tool creates synthese.mjs if missing and runs it. It then writes the summary (synthese) and its UTC timestamp (synthese.le) to the case Timeline.json file."
         },
         {
           "nom": "query_database",
@@ -142,7 +145,7 @@
             "dossier",
             "sql"
           ],
-          "role": "SQL query on the case database (masked data).",
+          "role": "Query piecemaker_nodes, piecemaker_links, piecemaker_citations, piecemaker_mappings and historique_judiciaire. dossier() returns the current case's project_id. Find documents in piecemaker_nodes WHERE project_id=dossier() AND kind='document'. In data_json, use $.path and $.doc_date. The document date format can vary. Nodes need an id. Only entity names in label and aliases_json (a JSON array) get a mask. New entities get a code for masking. ID changes appear as \"New ID\". Deleting an entity excludes its name and aliases from the case. INSERT, UPDATE and DELETE can change any case. Filter by project_id. Each write request uses one transaction. Changing a document label renames the file. Use YYYY-MM-DD_Title. Users, credentials, API and VAPID keys, Telegram bots and app settings are blocked.",
           "parametres": {
             "query": "#"
           }
@@ -153,7 +156,7 @@
             "dossier",
             "conversion"
           ],
-          "role": "Convert the documents to Markdown (all pending ones without documents).",
+          "role": "Convert and pseudonymize files as Markdown in Fichiers convertis PieceMaker. Omit documents for pending files. Return converted, alreadyReady, failedDocuments and up to 20 requested paths. After 45 seconds, check background progress without documents.",
           "parametres": {
             "documents": "#?",
             "force": "--force"
@@ -165,7 +168,7 @@
             "dossier",
             "arborescence"
           ],
-          "role": "Read the folder tree of the case."
+          "role": "Read the shared filing plan for all cases. This plan does not list folders on disk. Each folder has a name (nom), a purpose (explication) and an optional document type (type). The default type is the first-level folder name. The result includes proposition only when a change awaits the lawyer's review."
         },
         {
           "nom": "propose_folder_tree",
@@ -173,7 +176,8 @@
             "dossier",
             "arborescence"
           ],
-          "role": "Propose a folder tree to the lawyer, common to all cases: folders = [{\"nom\",\"explication\",\"type\"}].",
+          "role": "Propose a new filing plan for all cases to the lawyer. First read the plan with read_folder_tree. Give the complete list in folders. Each omitted folder is proposed for removal. A new proposal replaces the pending proposal. An identical plan clears the pending proposal. The plan in force stays the same until the lawyer saves changes. No files move, even after acceptance.",
+          "required": ["folders"],
           "parametres": {
             "folders": "--dossiers",
             "reason": "--motif"
@@ -185,7 +189,7 @@
             "dossier",
             "classer"
           ],
-          "role": "File a document in a folder of the tree; it takes the folder type.",
+          "role": "Move a document on disk. Keep its file name. Its Markdown file and database entry follow the move if present. The document takes the type of the plan folder. The tool never replaces an existing file.",
           "parametres": {
             "document": "#",
             "folder": "#"
@@ -198,7 +202,7 @@
             "index",
             "lancer"
           ],
-          "role": "Build the document index, or add the missing documents.",
+          "role": "Build the case index or complete it with new documents and rows without answers. Get the lawyer's approval first because sending each document to the AI uses tokens. The analysis runs in the background, and read_index shows progress.",
           "parametres": {
             "ai": "--ia",
             "ai_model": "--modele-ia"
@@ -211,7 +215,12 @@
             "index",
             "lire"
           ],
-          "role": "Read the document index."
+          "role": "Check analysis progress and read index counts, columns and answers for up to 50 rows per page. Filter by document or answer status and use offset for the next page.",
+          "parametres": {
+            "document": "--document",
+            "status": "--status",
+            "offset": "--offset"
+          }
         },
         {
           "nom": "add_index_columns",
@@ -220,7 +229,7 @@
             "index",
             "colonnes"
           ],
-          "role": "Add question columns to the document index.",
+          "role": "Add, edit or remove question columns in the document index. Removal deletes the answers in the column. Get the lawyer's approval before removal.",
           "parametres": {
             "questions": "--questions"
           }
@@ -231,7 +240,7 @@
             "docx",
             "note"
           ],
-          "role": "Link a Word DOCX footnote or endnote by displayed number. Provide one exact quote and either piece or legal_id. Use sheet and cell for spreadsheets.",
+          "role": "Link a Word DOCX footnote or endnote by its displayed number. Give one exact quote. Specify either piece or legal_id.",
           "keywords": "sources lier relier une note de bas de page fin à une pièce citer un article une décision extrait référence",
           "parametres": {
             "document": "#",
@@ -257,7 +266,7 @@
           "nom": "check_docx_sources",
           "readOnly": true,
           "pm": ["docx", "sources"],
-          "role": "Check Word DOCX sources. Use compact=true for counts and issues. An exact match does not establish legal relevance.",
+          "role": "Check Word DOCX sources. Read-only. Return one element per note source. A note with no source gives one element. Each element includes type, number, status, source, explanation and note_text. Set compact=true for counts and non-verified elements only. An exact match does not establish legal relevance.",
           "keywords": "vérifier les sources des notes du document contrôler citations",
           "parametres": { "document": "#", "compact": "--compact" }
         }
@@ -267,15 +276,15 @@
       "nom": "index",
       "titre": "Index",
       "volet": "index",
-      "description": "OKF bundle of the case (Context-OKF, OKF 0.3 on the Legal Ontologies Foundry, David Koepsell, CC BY 4.0): Markdown concepts written with Write and Edit, each fact qualified by a LOF pattern and quoted from a piece.",
+      "description": "OKF (Open Knowledge Format) bundle for concepts and ontology. For the document index, use the case feature. Use your file tools to write concepts in Markdown. For each fact, specify the LOF (Legal Ontologies Foundry) pattern and quote the source document. LOF by David R. Koepsell, CC BY 4.0.",
       "skills": [
         {
           "chemin": "vendor/skills/okf"
         }
       ],
       "demarrage": [
-        "Feature run index verify_index",
-        "Feature run index read_ontology"
+        "features.index.verify_index {}",
+        "features.index.read_ontology {}"
       ],
       "commandes": [
         {
@@ -284,7 +293,8 @@
             "okf",
             "verify"
           ],
-          "role": "Run the Context-OKF validator in strict mode on the case bundle: errors and lints."
+          "role": "Check OKF metadata, links, orphan concepts and case file paths. This call writes files. Each call regenerates persons/ and, if a case index exists, documents/. It can update links. Return all errors and lints with counts. Set compact=true for counts, errors grouped by message and lints by kind. Each error group shows up to 3 example files.",
+          "parametres": { "compact": "--compact" }
         },
         {
           "nom": "read_ontology",
@@ -292,7 +302,8 @@
             "okf",
             "ontologie"
           ],
-          "role": "The six Legal Ontologies Foundry patterns (ODP-001 to 006, David Koepsell, CC BY 4.0) and the folder tree (read-only)."
+          "readOnly": true,
+          "role": "Use this tool before you assign types to concepts or propose a folder tree. It lists the six Legal Ontologies Foundry patterns and the main folder types. Use features.case.read_folder_tree for the full tree."
         },
         {
           "nom": "propose_ontology",
@@ -301,7 +312,8 @@
             "ontologie",
             "proposer"
           ],
-          "role": "Propose the folder tree to the lawyer.",
+          "role": "This stores a proposal for all cases. Send the full revised list from features.case.read_folder_tree in ontology.arborescence. Each folder requires nom. Optional keys are explication and type. Use reason to explain the change. Only the lawyer can accept, edit or reject the proposal. Sending the unchanged tree clears any pending proposal.",
+          "required": ["ontology"],
           "parametres": {
             "ontology": "--json",
             "reason": "--motif"
@@ -323,8 +335,8 @@
         }
       ],
       "demarrage": [
-        "Feature run tabular_review list_reviews",
-        "Feature run tabular_review list_templates"
+        "features.tabular_review.list_reviews {}",
+        "features.tabular_review.list_templates {}"
       ],
       "parametres": {
         "file": "--fichier",
@@ -346,7 +358,9 @@
             "tabular_review",
             "lister"
           ],
-          "role": "List the reviews of the case."
+          "readOnly": true,
+          "role": "List one line per review with file, name, kind, status, rows done/total, date and a case index mark. For the case index, use features.case.read_index. For other reviews, use read_review with file. If no reviews exist, use prepare_review.",
+          "parametres": {}
         },
         {
           "nom": "list_templates",
@@ -354,7 +368,9 @@
             "tabular_review",
             "modeles"
           ],
-          "role": "List the review templates."
+          "readOnly": true,
+          "role": "List one line per template with ID, name, purpose and question count. Set template to an ID for each question’s name, instruction and format. Use the ID with prepare_review or use create_template for a new template.",
+          "parametres": { "template": "--modele" }
         },
         {
           "nom": "create_template",
@@ -362,7 +378,9 @@
             "tabular_review",
             "create_template"
           ],
-          "role": "Create a review template."
+          "role": "Save a template for all cases. Names must be unique. Comparisons ignore case. Each question needs nom and consigne. Optional format: text (default), list, date, amount, yes_no or tags. Set template to an existing ID to replace that template. Send the full question list.",
+          "parametres": { "name": "--nom", "description": "--description", "questions": "--questions", "template": "--modele" },
+          "required": ["name", "questions"]
         },
         {
           "nom": "prepare_review",
@@ -370,7 +388,19 @@
             "tabular_review",
             "preparer"
           ],
-          "role": "Prepare a review (analysis or research mode)."
+          "readOnly": false,
+          "role": "Create or update a review draft. This does not start the AI. For a new draft, set name. Both modes need questions or a template ID or name from list_templates. For analysis, set documents to folder or Markdown file paths relative to the case folder. An unknown path error lists valid folders. A folder includes all its documents. For research, set search.query and search.sources. For cassation, add search.matieres. For premiere_instance, add search.typesPremiereInstance. For codex, set ai_model. Use draft to add missing items. If you supply template or questions, they replace all draft questions. Ask the lawyer to approve, then call run_review with the draft ID.",
+          "parametres": {
+            "name": "--nom",
+            "mode": "--mode",
+            "template": "--modele",
+            "questions": "--questions",
+            "documents": "--documents",
+            "search": "--recherche",
+            "ai": "--ia",
+            "ai_model": "--modele-ia",
+            "draft": "--projet"
+          }
         },
         {
           "nom": "run_review",
@@ -378,7 +408,8 @@
             "tabular_review",
             "lancer"
           ],
-          "role": "Run a prepared review."
+          "role": "Start the AI review of a draft from prepare_review. Get the lawyer's approval first. Returns the review file, row count and AI. For research, call list_reviews after the download to get the file. Call read_review with the file to follow progress.",
+          "parametres": { "draft": "--projet" }
         },
         {
           "nom": "read_review",
@@ -386,7 +417,13 @@
             "tabular_review",
             "lire"
           ],
-          "role": "Read the answers of a review."
+          "readOnly": true,
+          "role": "Read the status, questions and rows with short answers. Get up to 50 rows per call. Use the File value from list_reviews. Use offset to read the next rows. The output gives the next offset.",
+          "parametres": {
+            "file": "--fichier",
+            "offset": "--offset"
+          },
+          "required": ["file"]
         },
         {
           "nom": "add_columns",
@@ -394,7 +431,9 @@
             "tabular_review",
             "colonnes"
           ],
-          "role": "Add question columns to a review."
+          "role": "Add, edit or remove columns. Get the lawyer's approval first. Set file to a review file from list_reviews. Send 1 to 40 questions. For a new column, set consigne. You can set nom and format. For tags, set etiquettes. To edit, set colonne to the number from read_review and include the fields to change. Existing answers stay unchanged. To remove a column and its answers, send only colonne and supprimer set to true. Returns the file and each changed column's number, name and format. Call rerun_review to fill new columns.",
+          "parametres": { "file": "--fichier", "questions": "--questions" },
+          "required": ["file", "questions"]
         },
         {
           "nom": "rerun_review",
@@ -402,7 +441,9 @@
             "tabular_review",
             "relancer"
           ],
-          "role": "Run a review again."
+          "role": "Get the lawyer's approval first. Rerun a document review. Set file to a review file from list_reviews. The tool resumes rows with empty cells, including new columns from add_columns. It adds one row for each case document that is missing from the review. It skips and counts rows with missing source documents. The review saves the selected AI and model when the run starts. The tool returns the file, added and resumed row counts, and status. Call read_review with file to follow progress.",
+          "parametres": { "file": "--fichier", "ai": "--ia", "ai_model": "--modele-ia" },
+          "required": ["file"]
         },
         {
           "nom": "verify_review",
@@ -410,7 +451,10 @@
             "tabular_review",
             "verifier"
           ],
-          "role": "Verify the quotations of a review."
+          "readOnly": true,
+          "role": "Check the quotations in a review against the current case documents. Set file to a review file from list_reviews. The tool returns counts and up to 10 quotations that it cannot find. It does not change the review.",
+          "parametres": { "file": "--fichier" },
+          "required": ["file"]
         }
       ]
     },
@@ -428,7 +472,8 @@
         }
       ],
       "demarrage": [
-        "Feature run exhibits stamp_exhibits exhibits=[...]"
+        "Get the lawyer's approval of the exhibit order. The tool writes stamped files.",
+        "features.exhibits.stamp_exhibits {\"exhibits\":[\"<path>\"]}"
       ],
       "commandes": [
         {
@@ -436,7 +481,7 @@
           "pm": [
             "bordereau"
           ],
-          "role": "Stamp the exhibits in this order: Pièces tamponnées/Pièce n°N.pdf.",
+          "role": "Get the lawyer's approval of the exhibit order first. Set exhibits to file paths relative to the case root in that order. Use PDF, PNG, JPG, JPEG, TXT, MD, MARKDOWN or LOG. With LibreOffice, you can also use XLSX, XLSM, XLS, ODS, CSV, DOCX, DOC, ODT, RTF, PPTX, PPT, ODP, HTML or HTM. The tool writes Pièces tamponnées/Pièce n°N.pdf for each exhibit and replaces files with the same number. If you submit fewer exhibits, the tool keeps and reports older Pièce n°N.pdf files above the new count.",
           "parametres": {
             "exhibits": "#"
           }
@@ -447,7 +492,7 @@
       "nom": "deadlines",
       "titre": "Suivi des dossiers",
       "volet": "suivi_dossiers",
-      "description": "Procedural events and deadlines of each act, project memories and the Matter board.",
+      "description": "Procedural events and deadlines for each act and the Suivi des dossiers board. Each goal’s memory records decisions and next steps.",
       "skills": [
         {
           "chemin": "vendor/skills/Skill-PieceMaker",
@@ -458,8 +503,8 @@
         }
       ],
       "demarrage": [
-        "Feature run deadlines verify_deadlines",
-        "FeatureData list feature=case collection=deadlines"
+        "features.deadlines.verify_deadlines {}",
+        "features.deadlines.read_board {\"path\":\"projects/cabinet/matters\"}"
       ],
       "commandes": [
         {
@@ -468,7 +513,7 @@
             "suivi_dossiers",
             "verifier"
           ],
-          "role": "Verify a deadline file and recompute the deadlines.",
+          "role": "A deadline file contains events and deadlines. This tool checks the file and recomputes the deadlines. It refreshes the Suivi des dossiers board. It writes no case file. Set deadlines to a file name, not a path. Use suivi.json for the main goal or <goal>-suivi.json for another goal. Omit deadlines to check all deadline files of the case. Fix the listed issues. If all files are valid, call read_board.",
           "parametres": {
             "deadlines": "--suivi"
           }
@@ -479,7 +524,8 @@
             "suivi_dossiers",
             "lire"
           ],
-          "role": "Read a document of the Matter board.",
+          "readOnly": true,
+          "role": "The Suivi des dossiers board shows the firm's matters and their key dates from deadline files. Each deadline file gives one matter. Read projects/cabinet for the board document. Read projects/cabinet/matters to get each matter id and name. Read projects/cabinet/matters/<id> for one matter. This tool writes nothing. Use write_board to change a board document. Use verify_deadlines to refresh dates from a deadline file.",
           "parametres": {
             "path": "#"
           }
@@ -490,7 +536,7 @@
             "suivi_dossiers",
             "ecrire"
           ],
-          "role": "Write a document of the Matter board.",
+          "role": "The Suivi des dossiers board shows the firm's matters and their key dates. Use a board document path such as projects/cabinet/notes or projects/cabinet/matters/<id>. Use an existing matter ID. Do not use a file path. Set data to a JSON object. The tool creates a new document or merges data into an existing document. Supplied fields replace their values. All other fields stay unchanged. A matter write updates the matter field in its deadline file. Changes to keyDates can mark deadlines as done. Other documents stay in the board database. Call read_board to check the document. Call verify_deadlines to check the dates again.",
           "parametres": {
             "path": "#",
             "data": "--json"
@@ -502,7 +548,8 @@
             "memoire",
             "verifier"
           ],
-          "role": "Verify the project memories.",
+          "readOnly": true,
+          "role": "A project memory records a goal’s strategy, decisions, completed work and next steps. Use goals/<goal>/Memory.md in the brain or .piecemaker/memoires/<goal>.md without a brain. This tool writes nothing. It checks for frontmatter. In the brain, it checks the 200-line limit. Without a brain, it checks that the name matches an act. Set memory to one goal name or omit it to check all memories. Fix each problem and run verify_project_memory again.",
           "parametres": {
             "memory": "--memoire"
           }
@@ -513,15 +560,15 @@
       "nom": "catala",
       "titre": "Catala",
       "volet": "catala",
-      "description": "A legal rule as a Catala program, run and proved on the case premises.",
+      "description": "The Catala program applies a legal rule to the facts of the case in each scenario. A proof checks for conflicts between rules and missing cases.",
       "skills": [
         {
           "chemin": "vendor/skills/catala"
         }
       ],
       "demarrage": [
-        "Feature run catala list_programs",
-        "Feature run catala verify_program"
+        "features.catala.show_environment {}",
+        "features.catala.list_programs {}"
       ],
       "parametres": {
         "program": "--programme",
@@ -540,7 +587,11 @@
             "catala",
             "verifier"
           ],
-          "role": "Format, type-check, test, prove and check the citations of a program."
+          "parametres": {
+            "program": "--programme",
+            "date": "--au"
+          },
+          "role": "Check the documentation and types of a Catala program. The tool formats the source files and runs Clerk tests, Python tests and proofs. It checks article validity with catleg, verifies citations and explains test scenarios. It writes reports to .piecemaker/catala/<program>/resultats/. Fix the errors and run verify_program again."
         },
         {
           "nom": "list_programs",
@@ -548,7 +599,9 @@
             "catala",
             "lister"
           ],
-          "role": "List the Catala programs of the case."
+          "readOnly": true,
+          "role": "List the Catala programs of the case and the result of their last check. Each program line shows the name, result (passed or failed) and UTC check time, or 'never checked'. The last line gives the next step.",
+          "parametres": {}
         },
         {
           "nom": "show_environment",
@@ -556,7 +609,9 @@
             "catala",
             "env"
           ],
-          "role": "Show the Catala tools installed."
+          "readOnly": true,
+          "role": "Check the Catala tools, Légifrance configuration and available programs. Use this tool before other Catala tools or when a required tool is missing.",
+          "parametres": {}
         },
         {
           "nom": "format_program",
@@ -564,7 +619,11 @@
             "catala",
             "formater"
           ],
-          "role": "Format a program."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme"
+          },
+          "role": "Run the Catala formatter to rewrite the program files in place. verify_program also formats; use this tool to format without a full check."
         },
         {
           "nom": "prove",
@@ -572,7 +631,13 @@
             "catala",
             "preuve"
           ],
-          "role": "Prove a scope with Z3."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Prove with Z3 that a scope has no conflict between rules and no missing case. Omit scope to get the scope names. The tool writes only the proof result file."
         },
         {
           "nom": "explain",
@@ -580,7 +645,13 @@
             "catala",
             "expliquer"
           ],
-          "role": "Graph of formulas and conditions for a scope without inputs."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Explain how a scope without inputs computes its result: formulas and conditions applied. Omit scope to get the scope names. The tool writes only the explanation result files."
         },
         {
           "nom": "show_exceptions",
@@ -588,7 +659,14 @@
             "catala",
             "exceptions"
           ],
-          "role": "Exception tree of a variable."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "variable": "--variable",
+            "file": "--fichier"
+          },
+          "role": "Show the exception tree of a variable: its base rule and the exceptions that override it. Omit scope or variable to list the names."
         },
         {
           "nom": "run_scenario",
@@ -596,7 +674,13 @@
             "catala",
             "executer"
           ],
-          "role": "Run a scenario and show its trace."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Run a scenario (a scope without inputs) and return its output values and a short trace. Omit scope to get the scenario names."
         },
         {
           "nom": "test_skeleton",
@@ -604,7 +688,13 @@
             "catala",
             "squelette"
           ],
-          "role": "Test skeleton, inputs at their default value."
+          "readOnly": true,
+          "parametres": {
+            "program": "--programme",
+            "scope": "--scope",
+            "file": "--fichier"
+          },
+          "role": "Return a Catala test skeleton for a scope. Inputs get a default value; inputs that have a default definition are left out. It writes no case file. Omit scope to list the names."
         },
         {
           "nom": "check_articles",
@@ -612,7 +702,13 @@
             "catala",
             "catleg"
           ],
-          "role": "Check that the cited articles are in force at a date."
+          "idempotent": true,
+          "parametres": {
+            "program": "--programme",
+            "file": "--fichier",
+            "date": "--au"
+          },
+          "role": "Check that the articles cited in a Catala program are in force at a date, against Légifrance. Needs Légifrance credentials. Writes resultats/catleg.json."
         },
         {
           "nom": "add_section",
@@ -620,7 +716,14 @@
             "catala",
             "section"
           ],
-          "role": "Add a section with a verified excerpt and the official text."
+          "parametres": {
+            "program": "--programme",
+            "file": "--fichier",
+            "source": "--source",
+            "excerpt": "--extrait",
+            "title": "--titre"
+          },
+          "role": "Add a section to a Catala file: the official text of a Légifrance or Judilibre source, with a verified word-for-word excerpt. Write the catala block under it next."
         }
       ]
     },
@@ -628,9 +731,9 @@
       "nom": "projects",
       "titre": "Projets",
       "volet": null,
-      "description": "For Word, read docx-cli first. Use features.case.link_note_source, features.case.link_note_sources and features.case.check_docx_sources for citations.",
+      "description": "Draft and edit Word documents for the case. First call features.Feature.read {\"name\":\"projects\",\"path\":\"docx-cli/SKILL.md\"}. Use features.case.link_note_source, features.case.link_note_sources and features.case.check_docx_sources for citations.",
       "keywords": "word docx docx-cli document fichier rédaction rédiger un acte créer lire modifier éditer ajouter un commentaire commentaires propositions choix révision révisions suivi des modifications répondre affiner annuler modèle style draft edit comment proposal review tracked changes",
-      "demarrage": ["Feature read projects path=docx-cli/SKILL.md"],
+      "demarrage": ["features.Feature.read {\"name\":\"projects\",\"path\":\"docx-cli/SKILL.md\"}"],
       "skills": [
         {
           "chemin": "vendor/skills/docx-cli"

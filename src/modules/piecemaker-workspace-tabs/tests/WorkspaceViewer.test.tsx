@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import { requestWorkspacePanel, withWorkspacePanels } from '@/modules/piecemaker-workspace-tabs';
@@ -31,6 +31,12 @@ const Workspace = withWorkspacePanels((props) => {
   </div>;
 });
 
+async function renderBody(ui: ReactElement) {
+  const view = render(ui);
+  await waitFor(() => expect(view.container.querySelector('.piecemaker-workspace-panels')).toBeTruthy(), { timeout: 5000 });
+  return view;
+}
+
 function Harness() {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
   const props: ComponentProps<typeof Workspace> = {
@@ -40,17 +46,17 @@ function Harness() {
   return <Workspace {...props} />;
 }
 
-it('met en plein écran le document de la colonne visionneuse puis le réduit', () => {
-  render(<Harness />);
-  fireEvent.click(screen.getByRole('button', { name: 'Agrandir le document' }));
+it('met en plein écran le document de la colonne visionneuse puis le réduit', async () => {
+  await renderBody(<Harness />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Agrandir le document' }));
   expect(screen.getByTestId('main').closest('[hidden]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Réduire le document' }));
   expect(screen.getByTestId('main').closest('[hidden]')).toBeNull();
 });
 
-it('garde le document agrandi quand le volet Fichiers s’ouvre et l’accueille', () => {
-  render(<Harness />);
-  fireEvent.click(screen.getByRole('button', { name: 'Agrandir le document' }));
+it('garde le document agrandi quand le volet Fichiers s’ouvre et l’accueille', async () => {
+  await renderBody(<Harness />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Agrandir le document' }));
   fireEvent.click(screen.getByRole('button', { name: 'files', hidden: true }));
   expect(screen.getByTestId('main').closest('[hidden]')).toBeTruthy();
   expect(globalThis.document.querySelector('.piecemaker-files-panel')?.hasAttribute('hidden')).toBe(false);
@@ -58,8 +64,8 @@ it('garde le document agrandi quand le volet Fichiers s’ouvre et l’accueille
   expect(screen.getByTestId('main').closest('[hidden]')).toBeNull();
 });
 
-it('affiche le fichier demandé depuis le chat même quand la galerie est active', () => {
-  render(<Harness />);
+it('affiche le fichier demandé depuis le chat même quand la galerie est active', async () => {
+  await renderBody(<Harness />);
   act(() => requestWorkspacePanel('ide'));
   const gallery = screen.getByRole('button', { name: 'Artefacts du dossier' });
   expect(gallery.getAttribute('aria-pressed')).toBe('true');

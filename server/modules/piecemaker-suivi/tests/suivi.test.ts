@@ -493,17 +493,106 @@ test('avec un brain, le suivi vit dans le Timeline.json de son goal et le tablea
   db.prepare("INSERT INTO piecemaker_nodes VALUES ('p1', 'entity:1', 'company', 'Société Exemple SAS', '{\"partySide\":\"client\"}'), ('p1', 'entity:2', 'person', 'Jean Dupont', '{\"partySide\":\"adversaire\"}'), ('p1', 'entity:3', 'person', 'Témoin non qualifié', '{}')").run();
   const service = createSuiviService(() => db, connectors);
   const board = createBoardService(() => db, service);
+  await assert.rejects(service.command(root, { language: 'en' }), /check_case.*brain case folder.*goals\/<goal>\/Timeline.json.*verify_deadlines without deadlines/);
+  assert.ok(fs.existsSync(path.join(root, '.piecemaker', 'appel-suivi.json')));
   const snapshot = await service.read(root, 'appel-suivi.json');
   assert.ok(snapshot.echeances.length > 0);
   const timeline = path.join(brain, 'projects', 'Dossier Dupont', 'goals', 'appel', 'Timeline.json');
-  assert.ok(JSON.parse(fs.readFileSync(timeline, 'utf8')).echeances);
+  const before = fs.readFileSync(timeline, 'utf8');
+  assert.ok(JSON.parse(before).echeances);
+  assert.match(await service.command(root, { language: 'en' }), /appel-suivi.json.*Interjeter appel.*read_board/s);
+  assert.equal(fs.readFileSync(timeline, 'utf8'), before);
   assert.ok(fs.existsSync(path.join(root, '.piecemaker', 'appel-suivi.json.migre')));
   const matterPath = `projects/cabinet/matters/${dossierMatterId(root, 'appel-suivi.json')}`;
   const matter = (await board.current()).docs[matterPath] as { client?: string; parties?: Array<Record<string, string>> };
   assert.equal(matter.client, 'Société Exemple SAS');
   assert.deepEqual(matter.parties, [{ name: 'Jean Dupont', role: 'adverse', entityType: 'person' }, { name: 'Société Exemple SAS', role: 'client', entityType: 'organisation' }]);
-  await board.write('update', matterPath, { client: 'Autre', summary: 'Appel du jugement.' });
+  const result = await board.command({ commande: 'ecrire', language: 'en', chemin: matterPath, donnees: { client: 'Autre', summary: 'Appel du jugement.' } });
+  assert.equal(result, `Written: ${matterPath}. Updated the matter in its deadline file Timeline.json.`);
   const written = JSON.parse(fs.readFileSync(timeline, 'utf8')).matter;
   assert.equal(written.summary, 'Appel du jugement.');
   assert.equal(written.client, undefined);
+  fs.writeFileSync(timeline, '[]');
+  await assert.rejects(board.command({ commande: 'ecrire', language: 'en', chemin: matterPath, donnees: {} }), /Timeline.json.*valid JSON object/);
+});
+
+test('verify_deadlines rejects paths with one correction', async () => {
+  const { root, service } = boardFixture();
+  for (const suivi of ['goals/x/Timeline.json', '../x.json', '/tmp/suivi.json', 'C:\\goal\\suivi.json']) {
+    await assert.rejects(service.command(root, { language: 'en', suivi }), {
+      message: 'Set deadlines to a deadline file name, not a path: suivi.json or <goal>-suivi.json. Omit it to check all deadline files of the case.',
+    });
+  }
+});
+
+test('verify_deadlines distinguishes missing local files and unknown names', async () => {
+  const { root, file, service } = boardFixture();
+  const check = () => service.command(root, { language: 'en', suivi: 'autre-suivi.json' });
+  await assert.rejects(check(), /Write .piecemaker\/<goal>-suivi.json in the case folder.*without deadlines/);
+  fs.writeFileSync(file, '{}');
+  fs.writeFileSync(path.join(root, '.piecemaker', 'appel-suivi.json'), '{}');
+  await assert.rejects(check(), /suivi.json, appel-suivi.json/);
+});
+
+test('verify_deadlines checks all files and keeps the French labels and stored diagnostics', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-26T12:00:00Z') });
+  const { root, file, service } = boardFixture();
+  fs.writeFileSync(file, toJson(CONTENTIEUX));
+  fs.writeFileSync(path.join(root, '.piecemaker', 'appel-suivi.json'), '{"evenements":{"avis":{"date":"2026-02-30"}}}');
+  const output = await service.command(root, { language: 'en' });
+  assert.match(output, /suivi.json.*14\/10\/2026.*signification_du_jugement.*16\/11\/2026 — Interjeter appel.*appel-suivi.json.*Error at evenements.avis.date.*YYYY-MM-DD.*Fix the listed issues/s);
+  assert.doesNotMatch(output, /read_board|attendue/);
+  assert.match((await service.read(root, 'appel-suivi.json')).issues[0].text, /attendue/);
+  assert.match(await service.command(root, { language: 'en', suivi: 'suivi.json' }), /All checks passed. Call read_board/);
+});
+
+test('read_board rejects file paths before reading and lists matter IDs for unknown paths', async () => {
+  const { board, file, matterPath, db } = boardFixture();
+  const read = (chemin: string) => board.command({ commande: 'lire', language: 'en', chemin });
+  fs.writeFileSync(file, '{}');
+  const id = path.basename(matterPath);
+  const matter = JSON.parse(await read(matterPath));
+  assert.equal(matter._id, id);
+  assert.deepEqual(JSON.parse(await read('projects/cabinet/matters')), { [id]: matter });
+  for (const key of ['x', 'constructor', 'suivi.json', 'appel-suivi.json', 'projects/cabinet/matters/unknown']) {
+    await assert.rejects(read(key), new RegExp(`projects/cabinet.*projects/cabinet/matters.*projects/cabinet/matters/<id>.*${id}`));
+  }
+  db.close();
+  for (const key of ['/etc/hosts', '../x', 'a..b', 'a\\b']) {
+    await assert.rejects(read(key), { message: 'Set path to a board path, for example projects/cabinet/matters. Do not use a file path.' });
+  }
+});
+
+test('write_board reports only the file name for a matter and merges board documents', async () => {
+  const { board, matterPath, file, raw } = boardFixture();
+  const write = (chemin: string, donnees: object) => board.command({ commande: 'ecrire', language: 'en', chemin, donnees });
+  fs.writeFileSync(file, '{}');
+  assert.equal(await write(matterPath, { name: 'Exemple' }), `Written: ${matterPath}. Updated the matter in its deadline file suivi.json.`);
+  assert.equal(raw().matter.name, 'Exemple');
+  const notes = 'projects/cabinet/notes';
+  assert.equal(await write(notes, { a: 1, b: 2 }), `Written: ${notes}.`);
+  await write(notes, { b: 3 });
+  assert.deepEqual(await board.read(notes), { a: 1, b: 3 });
+});
+
+test('write_board rejects file paths before it reads the board', async () => {
+  const { board, db } = boardFixture();
+  db.close();
+  for (const chemin of ['', '/etc/hosts', '../x', 'a\\b']) {
+    await assert.rejects(board.command({ commande: 'ecrire', language: 'en', chemin, donnees: {} }), {
+      message: 'Set path to a board path, for example projects/cabinet/notes or projects/cabinet/matters/<id>. Do not use a file path.',
+    });
+  }
+});
+
+test('write_board explains how to fix matter errors and keeps UI errors in French', async () => {
+  const { board, matterPath, file } = boardFixture();
+  const write = (chemin: string) => board.command({ commande: 'ecrire', language: 'en', chemin, donnees: {} });
+  await assert.rejects(write('projects/cabinet/matters/unknown'), /existing matter ID.*read_board/);
+  await assert.rejects(write(matterPath), /Restore suivi.json/);
+  fs.writeFileSync(file, '{');
+  await assert.rejects(write(matterPath), /Fix.*suivi.json/);
+  await assert.rejects(board.write('update', matterPath, {}), /illisible/);
+  await assert.rejects(board.write('update', 'projects/cabinet/notes', {}), /Document absent/);
+  await assert.rejects(board.write('update', 'projects/cabinet/notes', {}, undefined, true), /Document not found.*read_board/);
 });

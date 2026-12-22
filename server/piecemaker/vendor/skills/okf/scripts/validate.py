@@ -45,6 +45,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 from okf_common import (
     FRONTMATTER_RE,
@@ -179,6 +180,12 @@ def lof_structure_lints(root, data_by_rel, paths_by_rel):
     return lints
 
 
+def decoded_path(target):
+    part = path_part(target)
+    decoded = unquote(part)
+    return decoded if decoded.isprintable() else part
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Validate an Open Knowledge Format (OKF) bundle."
@@ -189,6 +196,7 @@ def main(argv=None):
         action="store_true",
         help="also run producer-quality lint checks and fail (exit 1) on any lints",
     )
+    parser.add_argument("--agent", action="store_true", help="Decode URL paths before link checks.")
     args = parser.parse_args(argv)
 
     if yaml is None:
@@ -272,7 +280,7 @@ def main(argv=None):
             for target in extract_links(text):
                 if is_external(target) or target.startswith("#"):
                     continue
-                part = path_part(target)
+                part = decoded_path(target) if args.agent else path_part(target)
                 if part.endswith(".md"):
                     link_destinations.add(resolve_link(part, md, root).resolve())
 
@@ -298,12 +306,14 @@ def main(argv=None):
                 for target in extract_links(text):
                     if is_external(target) or target.startswith("#"):
                         continue
-                    part = path_part(target)
+                    part = decoded_path(target) if args.agent else path_part(target)
                     if part.endswith(".md"):
                         # P0.2: resolve the same way the orphan set does so both
                         # passes agree on case-insensitive filesystems / with '..'.
                         if not resolve_link(part, md, root).resolve().exists():
-                            lints.append((rel, f"broken link to '{target}'"))
+                            label = part.removesuffix(".md") if part.endswith(".md.md") else part
+                            message = f"Broken link to '{label}'. Correct the target or remove the link."
+                            lints.append((rel, message if args.agent else f"broken link to '{target}'"))
                     elif part and not part.endswith("/") and (
                         part.startswith("/") or part.startswith("./") or part.startswith("../")
                     ):
@@ -315,7 +325,8 @@ def main(argv=None):
 
             if md.name not in RESERVED and md.resolve() not in link_destinations:
                 lints.append(
-                    (rel, "orphan concept: not reachable from any index.md or linked by any concept")
+                    (rel, "Orphan concept. Link to it from index.md or another concept." if args.agent
+                     else "orphan concept: not reachable from any index.md or linked by any concept")
                 )
 
         if not (root / "index.md").exists():

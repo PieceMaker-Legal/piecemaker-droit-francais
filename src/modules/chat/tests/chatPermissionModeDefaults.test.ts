@@ -28,6 +28,9 @@ vi.mock('@/shared/api', () => ({
       sessionActiveModel: () => okJson({ success: true, data: null }),
       setSessionActiveModel: () => okJson({ success: true, data: null }),
       setSessionActiveEffort: () => okJson({ success: true, data: null }),
+      setSessionActivePermissionMode: () => okJson({ success: true, data: null }),
+      projectSelection: () => okJson({ success: true, data: null }),
+      refreshModels: () => okJson({ success: true, data: null }),
       createModel: () => okJson({ success: true, data: null }),
       updateModel: () => okJson({ success: true, data: null }),
       removeModel: () => okJson({ success: true, data: null }),
@@ -101,14 +104,19 @@ test('a mode picked before the first send is bound to the new session id', async
   assert.equal(result.current.permissionMode, 'acceptEdits');
 
   act(() => {
-    result.current.bindNewChatPermissionMode('codex-new');
+    result.current.seedSessionSelection({
+      provider: 'codex',
+      sessionId: 'codex-new',
+      selection: { permissionMode: 'acceptEdits' },
+      projectPath: null,
+      newSessionTrigger: undefined,
+    });
   });
   rerender({ selectedSession: sessionOf('codex-new') });
 
   await waitFor(() => {
     assert.equal(result.current.permissionMode, 'acceptEdits');
   });
-  assert.equal(localStorage.getItem('permissionMode-codex-new'), 'acceptEdits');
 
   rerender({ selectedSession: null });
   await waitFor(() => {
@@ -164,14 +172,19 @@ test('an explicit Claude pick outranks skipPermissions and binds to the session'
   assert.equal(result.current.permissionMode, 'acceptEdits');
 
   act(() => {
-    result.current.bindNewChatPermissionMode('claude-new');
+    result.current.seedSessionSelection({
+      provider: 'claude',
+      sessionId: 'claude-new',
+      selection: { permissionMode: 'acceptEdits' },
+      projectPath: null,
+      newSessionTrigger: undefined,
+    });
   });
   rerender({ selectedSession: sessionOf('claude-new', 'claude') });
 
   await waitFor(() => {
     assert.equal(result.current.permissionMode, 'acceptEdits');
   });
-  assert.equal(localStorage.getItem('permissionMode-claude-new'), 'acceptEdits');
 });
 
 test('a fork keeps the permission mode chosen for the session it was forked from', async () => {

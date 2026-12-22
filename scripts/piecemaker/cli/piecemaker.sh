@@ -4,7 +4,7 @@ set -eu
 APP_DIR="${PIECEMAKER_APP_DIR:-$HOME/Documents/GitHub/piecemaker-droit-francais}"
 APP_REMOTE="https://github.com/PieceMaker-Legal/piecemaker-droit-francais.git"
 ENTRY="scripts/piecemaker/cli/piecemaker.mjs"
-MINIMUM_MAJOR=20
+MINIMUM_MAJOR=24
 
 node_major() {
   "$1" -e 'process.stdout.write(String(process.versions.node.split(".")[0]))' 2>/dev/null || echo 0

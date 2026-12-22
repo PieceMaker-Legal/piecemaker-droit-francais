@@ -31,7 +31,7 @@ import { GIT_REPO_ROOT, HOME_DIR, REPO_ROOT, commandExists, findPython } from '.
 import { COMMANDS } from '../lib/commandes.mjs';
 import { loadConfig, readEnv, markStep, loadState, CONFIG_FILE } from '../lib/state.mjs';
 import { scheduleStepResume, selectStepsToResume } from '../lib/resume-steps.mjs';
-import { adoptRunningServerPort, appServerPort, localServerReachable, readLocalScanJob, renameLocalPiece, startLocalScan } from '../lib/conversion-client.mjs';
+import { adoptRunningServerPort, appServerPort, localServerReachable, publicConversionResult, readLocalScanJob, renameLocalPiece, startLocalScan } from '../lib/conversion-client.mjs';
 import { checkForUpdate, updateRepository } from '../lib/service.mjs';
 
 const require = createRequire(import.meta.url);
@@ -389,22 +389,6 @@ function resolveConversionFiles(originals, requests, caseRoot) {
     }
   }
   return selected;
-}
-
-function publicConversionResult(job) {
-  const result = job?.result || {};
-  return {
-    id: job?.id || null,
-    state: job?.state || 'error',
-    phase: job?.phase || null,
-    processed: Number(job?.processed) || 0,
-    total: Number(job?.total) || 0,
-    result: {
-      documents: Number(result.documents) || 0,
-      ...(Number.isFinite(result.nodes) ? { nodes: result.nodes } : {}),
-      ...(Number.isFinite(result.edges) ? { edges: result.edges } : {}),
-    },
-  };
 }
 
 async function waitForConversionJob({ folder, id }, { json = false } = {}) {

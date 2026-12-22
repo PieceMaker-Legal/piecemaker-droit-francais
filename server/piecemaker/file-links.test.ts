@@ -157,7 +157,7 @@ test('ouvre et enregistre un fichier hors dossier, laisse le reste à file-tree'
 
 test('server/index.ts monte le routeur hors dossier avant file-tree (exception CloudCLI)', async () => {
   const source = await readFile(path.join(import.meta.dirname, '..', 'index.ts'), 'utf8');
-  const external = source.indexOf("app.use('/api/file-tree', authenticateToken, createExternalFileRouter());");
-  const upstream = source.indexOf("app.use('/api/file-tree', authenticateToken, fileTreeRoutes);");
+  const external = source.indexOf("app.use('/api/file-tree', authenticateToken, parseAuthenticatedBody, createExternalFileRouter());");
+  const upstream = source.indexOf("app.use('/api/file-tree', authenticateToken, parseAuthenticatedBody, fileTreeRoutes);");
   assert.ok(external >= 0 && upstream > external);
 });

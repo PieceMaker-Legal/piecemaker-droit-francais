@@ -12,7 +12,7 @@ import { isLegalDate } from './legal-period.js';
 import type { SourceConnectors, SourceInfo } from './sources.js';
 import { describeRappels, localToday } from './suivi-rappels.js';
 import { brainSuiviCode, brainSuiviFiles, roadmapOf } from './case-store.js';
-import { describeSuivi, SUIVI_LEGACY_FILE, SUIVI_NAME, suiviPath, verifySuivi } from './suivi.js';
+import { describeDeadlineFile, describeSuivi, SUIVI_LEGACY_FILE, SUIVI_NAME, suiviPath, verifySuivi } from './suivi.js';
 import type { SuiviMark } from './suivi.js';
 
 const empty = (): SuiviSnapshot => ({ revision: 0, updatedAt: null, code: '', hash: null, evenements: [], echeances: [], issues: [] });
@@ -61,11 +61,11 @@ export function createSuiviService(getDatabase: () => Database.Database, connect
     return db;
   };
   const projects = () => database().prepare('SELECT project_id, project_path, custom_project_name FROM projects WHERE isArchived IS NULL OR isArchived = 0').all() as Array<{ project_id: string; project_path: string; custom_project_name: string | null }>;
-  const projectId = (cwd: string) => {
-    if (!cwd) throw new TypeError('Dossier requis.');
+  const projectId = (cwd: string, english = false) => {
+    if (!cwd) throw new TypeError(english ? 'Specify the case folder.' : 'Dossier requis.');
     const resolved = path.resolve(cwd);
     const project = projects().filter((entry) => resolved === path.resolve(entry.project_path) || resolved.startsWith(`${path.resolve(entry.project_path)}${path.sep}`)).sort((a, b) => b.project_path.length - a.project_path.length)[0];
-    if (!project) throw new TypeError('Dossier non enregistré.');
+    if (!project) throw new TypeError(english ? 'Register the case folder first.' : 'Dossier non enregistré.');
     return { id: project.project_id, root: project.project_path };
   };
   const marks = (id: string, fichier: string) => new Map((database().prepare('SELECT echeance, date, piece, at FROM pm_suivi_faits WHERE project_id=? AND fichier=?').all(id, fichier) as Array<SuiviMark & { echeance: string }>).map(({ echeance, ...mark }) => [echeance, mark]));
@@ -74,16 +74,16 @@ export function createSuiviService(getDatabase: () => Database.Database, connect
     return row ? { ...empty(), ...JSON.parse(row.snapshot_json) as SuiviSnapshot } : empty();
   };
   const readOrNull = (file: string) => readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-  const files = async (root: string, withDeleted = false) => {
-    const fromBrain = brainSuiviFiles(root, withDeleted);
+  const files = async (root: string, withDeleted = false, roadmap = roadmapOf(root)) => {
+    const fromBrain = brainSuiviFiles(root, withDeleted, roadmap);
     if (fromBrain) return fromBrain.sort((a, b) => Number(b === SUIVI_NAME) - Number(a === SUIVI_NAME) || a.localeCompare(b));
     const entries = await readdir(path.join(root, '.piecemaker')).catch(() => [] as string[]);
     const found = entries.flatMap((entry) => { const match = SUIVI_FILES.exec(entry); return match && (withDeleted || !match[2]) ? [match[1]] : []; });
     if (entries.includes(path.basename(SUIVI_LEGACY_FILE))) found.push(SUIVI_NAME);
     return [...new Set(found)].sort((a, b) => Number(b === SUIVI_NAME) - Number(a === SUIVI_NAME) || a.localeCompare(b));
   };
-  const fileOf = async (root: string, fichier: string) => {
-    const fromBrain = brainSuiviCode(root, fichier);
+  const fileOf = async (root: string, fichier: string, readOnly = false) => {
+    const fromBrain = brainSuiviCode(root, fichier, roadmapOf(root, readOnly));
     if (fromBrain !== undefined) return fromBrain;
     const code = await readOrNull(path.join(root, suiviPath(fichier)));
     if (code !== null) return code;
@@ -92,8 +92,9 @@ export function createSuiviService(getDatabase: () => Database.Database, connect
     const legacy = await readOrNull(path.join(root, SUIVI_LEGACY_FILE));
     if (legacy === null) return null;
     let parsed;
-    try { parsed = parse(legacy, { version: '1.2', uniqueKeys: true }) as Record<string, unknown> | null; } catch (error) { throw new TypeError(`${SUIVI_LEGACY_FILE} illisible, migration impossible : ${error instanceof Error ? error.message : 'erreur de lecture'}`); }
+    try { parsed = parse(legacy, { version: '1.2', uniqueKeys: true }) as Record<string, unknown> | null; } catch (error) { throw new TypeError(readOnly ? 'Cannot read .piecemaker/suivi.yaml. Fix the YAML syntax.' : `${SUIVI_LEGACY_FILE} illisible, migration impossible : ${error instanceof Error ? error.message : 'erreur de lecture'}`); }
     const migrated = `${JSON.stringify({ matter: {}, evenements: parsed?.evenements ?? {}, echeances: parsed?.echeances ?? {} }, null, 2)}\n`;
+    if (readOnly) return migrated;
     await writeFile(path.join(root, `${principal}.tmp`), migrated);
     await rename(path.join(root, `${principal}.tmp`), path.join(root, principal));
     await rename(path.join(root, SUIVI_LEGACY_FILE), path.join(root, `${SUIVI_LEGACY_FILE}.migre`));
@@ -103,12 +104,12 @@ export function createSuiviService(getDatabase: () => Database.Database, connect
   const sources = new Map<string, Promise<SourceInfo | null | undefined>>();
   const cached: SourceConnectors = { ...connectors, source: (cwd, id) => { const key = `${cwd}\0${id}`; if (!sources.has(key)) sources.set(key, connectors.source(cwd, id)); return sources.get(key)!; } };
 
-  const verify = async (cwd: string, fresh = true, fichier = SUIVI_NAME): Promise<SuiviSnapshot> => {
+  const verify = async (cwd: string, fresh = true, fichier = SUIVI_NAME, readOnly = false): Promise<SuiviSnapshot> => {
     const { id, root } = projectId(cwd);
     if (fresh) for (const key of sources.keys()) if (key.startsWith(`${root}\0`)) sources.delete(key);
-    const code = await fileOf(root, fichier);
-    if (code === null) throw new TypeError(MISSING);
-    const result = await verifySuivi({ code, cwd: root, connectors: cached, marks: marks(id, fichier), premise: connectors.premise ? (title) => connectors.premise!(root, title) : undefined, referenced: Boolean(roadmapOf(root)) });
+    const code = await fileOf(root, fichier, readOnly);
+    if (code === null) throw new TypeError(readOnly ? `Cannot find ${fichier}. Run verify_deadlines again.` : MISSING);
+    const result = await verifySuivi({ code, cwd: root, connectors: cached, marks: marks(id, fichier), premise: connectors.premise ? (title) => connectors.premise!(root, title) : undefined, referenced: Boolean(roadmapOf(root, readOnly)) });
     const previous = stored(id, fichier);
     const snapshot: SuiviSnapshot = { revision: previous.revision + 1, updatedAt: new Date().toISOString(), code, hash: hashOf(code), ...result };
     database().prepare('INSERT INTO pm_suivi VALUES(?,?,?,?,?) ON CONFLICT(project_id, fichier) DO UPDATE SET revision=excluded.revision, code=excluded.code, snapshot_json=excluded.snapshot_json').run(id, fichier, snapshot.revision, code, JSON.stringify(snapshot));
@@ -168,7 +169,36 @@ export function createSuiviService(getDatabase: () => Database.Database, connect
     async rappels(jours = 7) {
       return describeRappels(await all(), localToday(), jours);
     },
-    async command(cwd: string, input: { commande?: unknown; suivi?: unknown }): Promise<string> {
+    async command(cwd: string, input: { commande?: unknown; suivi?: unknown; language?: unknown }): Promise<string> {
+      if (input.language === 'en' && (input.commande === undefined || input.commande === 'verifier')) {
+        const { root } = projectId(cwd, true);
+        if (input.suivi !== undefined) suiviPath(input.suivi, 'en');
+        const roadmap = roadmapOf(root, true);
+        let names;
+        try { names = await files(root, false, roadmap); } catch (error) {
+          if (!roadmap || !(error instanceof SyntaxError || error instanceof TypeError)) throw error;
+          throw new TypeError('Check that Roadmap.json and each goals/<goal>/Timeline.json contain a valid JSON object. Then run verify_deadlines again.');
+        }
+        if (!names.length) {
+          const instruction = roadmap
+            ? 'Use check_case to find the brain case folder. Write goals/<goal>/Timeline.json in that folder.'
+            : 'Write .piecemaker/<goal>-suivi.json in the case folder.';
+          throw new TypeError(`No deadline file found. ${instruction} Then call verify_deadlines without deadlines.`);
+        }
+        if (typeof input.suivi === 'string') {
+          if (!names.includes(input.suivi)) throw new TypeError(`Unknown deadline file. Set deadlines to one of these names: ${names.join(', ')}.`);
+          names = [input.suivi];
+        }
+        const lines = [];
+        let issues = false;
+        for (const name of names) {
+          const snapshot = await verify(root, true, name, true);
+          lines.push(describeDeadlineFile(name, snapshot));
+          issues ||= snapshot.issues.length > 0;
+        }
+        lines.push(issues ? 'Fix the listed issues. Then run verify_deadlines again.' : 'All checks passed. Call read_board.');
+        return lines.join('\n');
+      }
       if (input.commande !== undefined && input.commande !== 'verifier') throw new TypeError('Commande : verifier.');
       const fichier = await target(projectId(cwd).root, input.suivi);
       const snapshot = await verify(cwd, true, fichier);

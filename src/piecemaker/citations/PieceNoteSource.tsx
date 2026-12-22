@@ -1,5 +1,7 @@
+import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
+import { resolvePieceRef } from '@/piecemaker/chat/fileRef';
 import { Button } from '@/shared/ui';
 import { PdfPassageViewer } from '@/piecemaker/citations/PdfPassageViewer';
 
@@ -16,12 +18,33 @@ function quoteExcerpt(result: PieceNoteSourceResult) {
   return <>{result.excerpt.slice(0, start)}<mark>{quote}</mark>{result.excerpt.slice(start + quote.length)}</>;
 }
 
-export function PieceNoteSource({ projectId, result, onClose }: Props) {
-  if (result.source.kind === 'pdf' && result.status === 'verified' && result.source.reference) {
+export function PieceNoteSource(props: Props) {
+  return <PieceReader key={JSON.stringify([props.projectId, props.result.source.id, props.result.status])} {...props} />;
+}
+
+function PieceReader({ projectId, result, onClose }: Props) {
+  const { source, status } = result;
+  const path = source.documentPath ?? source.reference;
+  const quote = source.quotes[0]?.quote;
+  const converted = status === 'verified' && quote && /\.md$/i.test(path);
+  const [original, setOriginal] = useState<string | null>();
+  const showExcerpt = useCallback(() => setOriginal(null), []);
+  useEffect(() => {
+    if (!converted) return;
+    let active = true;
+    void resolvePieceRef(path, projectId).then((file) => {
+      if (active) setOriginal(file && /\.pdf$/i.test(file) ? file : null);
+    });
+    return () => { active = false; };
+  }, [converted, path, projectId]);
+  if (converted && original === undefined) return <p role="status" className="p-4 text-sm">Recherche du PDF original…</p>;
+  const pdf = source.kind === 'pdf' ? path : original;
+  if (pdf && status === 'verified' && quote) {
     return <PdfPassageViewer
-      file={{ name: result.source.reference.split('/').at(-1) ?? result.source.reference, path: result.source.reference }}
+      file={{ name: pdf.split(/[\\/]/).at(-1) ?? pdf, path: pdf }}
       projectId={projectId}
-      passage={{ quote: result.source.quotes[0].quote, page: result.locations[0].page, nonce: 0 }}
+      passage={{ quote, page: result.locations[0]?.page, nonce: 0 }}
+      onUnavailable={converted ? showExcerpt : undefined}
       isSidebar
       onClose={onClose}
     />;

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 
 import express from 'express';
 
-import { createKnowledgeLocalRouter } from '../local-routes.js';
+import { createKnowledgeLocalRouter, parseLocalJson } from '../local-routes.js';
 import { CONVERSION_RUNNING } from '../service.js';
 import type { createKnowledgeService } from '../service.js';
 
@@ -37,6 +38,11 @@ function harness() {
     },
     async rename(projectId: string, piecePath: unknown, name: unknown, directory?: unknown) {
       calls.rename.push([projectId, piecePath, name, directory]);
+      if (piecePath === 'Old/Note.pdf') {
+        throw Object.assign(new TypeError('Pièce introuvable dans le dossier : Old/Note.pdf'), {
+          alternatives: ['A/Note.pdf', 'B/Note.pdf'],
+        });
+      }
       if (name === 'occupé') throw new Error(CONVERSION_RUNNING);
       if (name === 'invalide') throw new TypeError('Le nom doit commencer par une date.');
       return { previous: piecePath, current: `${name}.pdf`, markdown: `Fichiers convertis PieceMaker/${name}.md` };
@@ -56,9 +62,12 @@ function harness() {
     },
   };
   const app = express();
-  app.use(express.json());
-  app.use('/api/piecemaker/local', createKnowledgeLocalRouter(() => service, projects, () => sqlTool));
-  return { app, calls };
+  const router = express.Router();
+  router.use(parseLocalJson);
+  router.post('/probe', (request, response) => response.json(request.read()?.toString()));
+  router.use(createKnowledgeLocalRouter(() => service, projects, () => sqlTool));
+  app.use('/api/piecemaker/local', router);
+  return { app, calls, router };
 }
 
 async function withServer(app: express.Express, run: (base: string) => Promise<void>) {
@@ -180,6 +189,43 @@ test('POST /rename distingue un nom refusé (400) d’une conversion en cours (4
     assert.equal((await post('invalide')).status, 400);
     assert.equal((await post('occupé')).status, 409);
   });
+});
+
+function post(url: string, body: object, remoteAddress = '127.0.0.1', type = 'application/json') {
+  const json = JSON.stringify(body);
+  const request = Object.assign(Readable.from([Buffer.from(json)]), {
+    method: 'POST', url, socket: { remoteAddress },
+    headers: { host: 'localhost', 'content-type': type, 'content-length': String(Buffer.byteLength(json)) },
+  }) as unknown as express.Request;
+  const { router } = harness();
+  return new Promise((resolve, reject) => {
+    const response = { status() { return this; }, json: resolve } as unknown as express.Response;
+    router(request, response, error => error ? reject(error) : reject(new Error('Route introuvable.')));
+  });
+}
+
+test('POST /rename traduit uniquement sur demande et indique les chemins possibles', async () => {
+  const body = { folder: '/dossiers/alpha', path: 'Old/Note.pdf', directory: 'Plan' };
+  assert.deepEqual(await post('/rename', body), { error: 'Pièce introuvable dans le dossier : Old/Note.pdf' });
+  assert.deepEqual(await post('/rename', { ...body, language: 'en' }), {
+    error: 'File not found: Old/Note.pdf. Use a path relative to the case folder.\nFiles with the same name:\nA/Note.pdf\nB/Note.pdf',
+  });
+});
+
+test('lit le JSON local avant la route SQL', async () => {
+  assert.deepEqual(await post('/sql', { requete: 'SELECT 1' }), { resultat: 'label\nPERSONNE_1' });
+});
+
+test('ne lit ni le JSON distant ni les fichiers locaux', async () => {
+  const payload = { query: 'SELECT 1' };
+  assert.equal(await post('/probe', payload, '192.0.2.1'), JSON.stringify(payload));
+  for (const type of ['application/octet-stream', 'multipart/form-data']) {
+    assert.equal(await post('/probe', payload, '127.0.0.1', type), JSON.stringify(payload));
+  }
+});
+
+test('utilise le nom public du paramètre SQL dans les erreurs', async () => {
+  assert.deepEqual(await post('/sql', {}), { erreur: 'query is required.' });
 });
 
 test('POST /sql transmet la requête et le dossier courant à l’outil', async () => {

@@ -7,7 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import express from 'express';
 import type { Router } from 'express';
 
-import { getConnection, initializeDatabase, projectsDb, sessionsDb, userPreferencesDb } from '@/modules/database/index.js';
+import { createMappingReview } from '@/modules/piecemaker-mapping-review/index.js';
+import { getConnection, getDatabasePath, initializeDatabase, projectsDb, sessionsDb, userPreferencesDb } from '@/modules/database/index.js';
 import { desktopAuthRoutes } from '@/modules/desktop-auth/index.js';
 import { createNotificationEvent, notifyUserIfEnabled } from '@/modules/notifications/index.js';
 import { createDocxNoteCitationsLocalRouter, createDocxNoteCitationsRouter, createDocxReviewRouter } from '@/modules/piecemaker-docx/index.js';
@@ -48,7 +49,7 @@ import { installPmCommand } from './pm-command.js';
 import { installDocxCommand } from './docx-command.js';
 import { createTimesheetBackend } from './timesheet/index.js';
 import { createCompanySearchRouter } from './company-search.js';
-import { isLoopback } from './knowledge/local-routes.js';
+import { isLoopback, parseLocalJson } from './knowledge/local-routes.js';
 import { createSourceConnectors } from './source-connectors.js';
 import { createCatalaCitation } from './catala-citation.js';
 import { premiseDate } from './okf/index.js';
@@ -167,6 +168,9 @@ const brain = createBrain({
 });
 try { brain.ensureConfigured(); } catch (error) { console.warn('[piecemaker] Brain :', error); }
 const providerStatuses = createOrchestratorProviderStatuses(providerAuthService.getProviderAuthStatus, mistralSdkAuth.status);
+const modelCatalog = (provider: RunnableProvider, userId: number | null, refresh?: boolean) => provider === 'mistral'
+  ? mistralCatalog(userId, refresh)
+  : providerModelsService.getProviderModels(provider);
 const providerLimits = createProviderLimits({ connected: providerStatuses });
 function tokenCount(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -279,9 +283,7 @@ const orchestrator = createOrchestratorService({
       disallowedTools: Array.isArray(disallowedTools) ? disallowedTools.filter(tool => typeof tool === 'string') : [],
     };
   },
-  modelCatalog: (provider, userId, refresh) => provider === 'mistral'
-    ? mistralCatalog(userId, refresh)
-    : providerModelsService.getProviderModels(provider),
+  modelCatalog,
   openSession: (provider, root, title, hidden) => sessionsService.createAppSession(provider, root, title, hidden).sessionId,
   runTurn: async (sessionId, userId, content, options) => {
     const { provider } = options;
@@ -376,7 +378,23 @@ installProviderUpdates(providerRuntimeService, getApplicationDataRoot(), provide
 });
 const refreshModels = installModelDiscovery(providerRegistry);
 const timesheet = createTimesheetBackend(piecemakerHome());
-const knowledge = createKnowledgeBackend(applicationRoot);
+const localOwner = () => {
+  const users = getConnection().prepare('SELECT id FROM users WHERE is_active = 1 LIMIT 2').all() as { id: number }[];
+  return users.length === 1 ? users[0].id : null;
+};
+const knowledge = createKnowledgeBackend(applicationRoot, {
+  before: id => mappingReview.restore(id),
+  completed(id, userId) {
+    const user = userId ?? localOwner();
+    if (user) void mappingReview.schedule(id, user, true);
+  },
+});
+const mappingReview = createMappingReview({
+  service: knowledge.getService, providers: providerStatuses, catalog: modelCatalog, proxyOrigin,
+  applicationRoot, databasePath: getDatabasePath(), database: getConnection(), project: id => projectsDb.getProjectById(id)?.project_path,
+  validated: async projectPath => Boolean((await etapes.lire(projectPath)).mappingValide),
+  validate: projectPath => etapes.dossier({ projectPath, mappingValide: true }),
+});
 const remoteRouter = startRemoteAccess(applicationRoot);
 installCustomFiles(applicationRoot, piecemakerHome()).catch(() => undefined);
 try {
@@ -406,10 +424,19 @@ const catalaCitations = createCatalaCitation(sourceConnectors, citations);
 const workflowsFile = path.join(piecemakerHome(), 'workflows.json');
 const pmScriptPath = fileURLToPath(pmScript);
 const localRouter = express.Router();
+localRouter.use(parseLocalJson);
 localRouter.use(desktopAuthRoutes());
 localRouter.use(createMistralTabularBridge({ ensureProxy, runInProject: (id, run) => anonymizer.runInProject(id, run) }));
 localRouter.use(createArtifactFrameRouter());
 localRouter.use(knowledge.localRouter);
+localRouter.post('/review-mapping', (request, response) => {
+  if (!isLoopback(request)) return response.sendStatus(403);
+  const id = typeof request.body?.folder === 'string' && projectsDb.getProjectPath(request.body.folder)?.project_id;
+  const user = localOwner();
+  if (!id || !user) return response.status(400).json({ error: 'Dossier inconnu ou compte local ambigu.' });
+  void mappingReview.schedule(id, user);
+  return response.status(202).json({ message: 'Revue demandée. Consultez le mapping dans Dossier pour le choix du fournisseur et la validation.' });
+});
 localRouter.use(createOrchestratorLocalRouter(orchestrator, isLoopback));
 localRouter.use(createSuiviLocalRouter(suivi, isLoopback, board));
 localRouter.use(createSessionDossierRouter(sessionsDb, isLoopback));
@@ -418,19 +445,20 @@ localRouter.use(createWorkflowsLocalRouter(projectsDb, isLoopback, workflowsFile
 localRouter.use(createOpenPanelRequestsRouter());
 localRouter.use(createCatalaUpdatedRouter(isLoopback, () => projectsDb.getProjectPaths().map((row) => row.project_path), createCatalaCitationCheck(catalaScriptPath(applicationRoot), catalaCitations)));
 localRouter.use(vendor.createPieceMakerStampingLocalRouter(isLoopback));
-localRouter.use(createTabularReviewLocalRouter({
-  proxyOrigin: () => {
-    const status = anonymizer.status() as { enabled?: boolean; listening?: boolean; origin?: string | null };
-    return status.enabled && status.listening && status.origin ? status.origin : null;
-  },
-}));
+function proxyOrigin() {
+  const status = anonymizer.status() as { enabled?: boolean; listening?: boolean; origin?: string | null };
+  return status.enabled && status.listening && status.origin ? status.origin : null;
+}
+localRouter.use(createTabularReviewLocalRouter({ proxyOrigin }));
 
 export function createPieceMakerLocalRouter() {
   return localRouter;
 }
 
 export function createPieceMakerRouter(options: { getRuntimeStatus?: () => PieceMakerRuntimeStatus } = {}) {
-  const router = vendor.createPieceMakerRouter({ ...options, anonymizer, publishProjects });
+  const router = express.Router();
+  router.use(express.json({ limit: '64mb' }));
+  router.use(vendor.createPieceMakerRouter({ ...options, anonymizer, publishProjects }));
   router.use(createCitationsRouter(citations, (id) => {
     if (id.startsWith('catala:')) return projectsDb.getProjectPaths().some((row) => row.project_path === id.slice('catala:'.length));
     try { sessionsService.getSessionDetailsById(id); return true; } catch { return false; }
@@ -439,13 +467,21 @@ export function createPieceMakerRouter(options: { getRuntimeStatus?: () => Piece
   router.use('/catala', createCatalaRouter(catalaScriptPath(applicationRoot), {}, catalaCitations));
   router.use('/orchestrateur', createOrchestratorRouter(orchestrator, projectsDb, brain));
   router.use('/legal-okf', express.json({ limit: '2mb' }), createLegalOkfRouter({ home: piecemakerHome(), brainRoot: brain.root }));
-  router.use('/etapes', createEtapesRouter(etapes, taches));
+  router.use('/etapes', createEtapesRouter({ ...etapes, async dossier(body) {
+    const result = await etapes.dossier(body);
+    if (body.mappingValide === true && typeof body.projectPath === 'string') {
+      const id = projectsDb.getProjectPath(body.projectPath)?.project_id;
+      if (id) mappingReview.remember(id);
+    }
+    return result;
+  } }, taches));
   router.use('/suivi/board', createBoardRouter(board));
   router.use('/suivi', createSuiviRouter(suivi));
   router.use(createTelegramRouter());
   router.use('/hermes', createHermesRouter(hermes.ensure));
   router.use('/library', library.router);
   router.use(knowledge.router);
+  router.use('/knowledge/review', mappingReview.router);
   router.use(createCompanySearchRouter());
   router.use(createBodaccSearchRouter());
   router.use(createDocxDocumentRouter());

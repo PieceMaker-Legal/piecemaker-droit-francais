@@ -14,7 +14,7 @@ import { CaseFolders, CaseGoals } from '@/modules/piecemaker-workspace-tabs/agen
 import { Library } from '@/modules/piecemaker-workspace-tabs/agent/Library';
 import { Section } from '@/modules/piecemaker-workspace-tabs/agent/AgentSection';
 import { age, bytes, DELIVERABLE_LABELS, PROVIDER_LABELS, THREAD_STATE_COLORS, THREAD_STATE_LABELS } from '@/modules/piecemaker-workspace-tabs/agent/agentFormat';
-import { ProjectArtifactDialog, ProjectCustomView } from '@/modules/piecemaker-artifacts';
+import { ProjectArtifactCards, ProjectArtifactDialog, ProjectCustomView } from '@/modules/piecemaker-artifacts';
 import { useSubagent } from '@/modules/piecemaker-workspace-tabs/agent/subagent';
 import { useAgentState } from '@/modules/piecemaker-workspace-tabs/agent/useAgentState';
 import type { AgentActions } from '@/modules/piecemaker-workspace-tabs/agent/useAgentState';
@@ -360,6 +360,7 @@ export function AgentPanel({ projectPath, projectId, panelActions, onShowSetting
     {tab !== 'custom' && state && <>
       {searching && tab === 'threads' && <div className="border-b border-border px-4 py-2"><input autoFocus aria-label="Rechercher un fil" className={inputClass} placeholder="Rechercher un fil" value={query} onChange={(event) => setQuery(event.target.value)} /></div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === 'threads' && <ProjectArtifactCards project={projectPath} projectId={projectId} artifacts={state.artifacts} onOpen={onOpenArtifact} />}
         {tab === 'threads' && <Threads state={state} act={act} query={query} filter={filter} onOpen={setOpenThreadId} />}
         {tab === 'context' && <Context state={state} act={act} projectPath={projectPath} onTab={onTab} onOpenArtifact={onOpenArtifact} />}
         {tab === 'settings' && <>

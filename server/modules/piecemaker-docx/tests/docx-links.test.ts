@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 
 import JSZip from 'jszip';
 
-import { summarizeDocxSources, linkDocxNoteSources, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
+import { createDocxNoteCitationsLocalRouter, summarizeDocxSources, linkDocxNoteSources, readDocxNoteCitations, resolveDocxNoteSource } from '@/modules/piecemaker-docx/index.js';
 
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
@@ -58,6 +58,16 @@ test('lie un extrait Excel à la feuille et à la cellule indiquées', async (t)
   workbook.file('xl/worksheets/sheet1.xml', '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="4"><c r="C4" t="inlineStr"><is><t>valeur fictive</t></is></c></row></sheetData></worksheet>');
   await writeFile(path.join(root, 'tableau-fictif.xlsx'), await workbook.generateAsync({ type: 'nodebuffer' }));
 
+  const link = { note: 1, piece: 'tableau-fictif.xlsx', sheet: 'Données fictives', cell: 'C4', quote: 'autre' };
+  for (const [change, english] of [
+    [{ sheet: 'Absent' }, 'sheet was not found.'],
+    [{ cell: 'C5' }, 'cell is empty.'],
+    [{ cell: '???' }, 'cell address is invalid. Use the A1 format.'],
+    [{ cell: 'C4:C5' }, 'cell address is invalid. Use the A1 format.'],
+    [{}, 'The cell value differs from quote.'],
+  ] as const) {
+    await assert.rejects(linkDocxNoteSources(root, 'acte.docx', [{ ...link, ...change }], undefined, false, true), { english });
+  }
   const [linked] = await linkDocxNoteSources(root, 'acte.docx', [
     { note: 1, piece: 'tableau-fictif.xlsx', sheet: 'Données fictives', cell: 'C4', quote: 'valeur fictive' },
   ]);
@@ -126,6 +136,9 @@ test('préciser le contexte lève une ambiguïté sans laisser les anciennes occ
   const link = { note: 1, piece: 'source.txt', quote: 'passage fictif' };
   const [first] = await linkDocxNoteSources(root, 'acte.docx', [link]);
   assert.equal(first.status, 'ambiguous');
+  const [miss] = await linkDocxNoteSources(root, 'acte.docx', [{ ...link, context: 'absent' }], undefined, false, true);
+  assert.equal('contextMiss' in miss && miss.contextMiss, true);
+  assert.equal(miss.sources[0].quotes.length, 2);
   const [refined] = await linkDocxNoteSources(root, 'acte.docx', [{ ...link, context: 'Autre passage' }]);
   assert.equal(refined.status, 'verified');
   assert.equal(refined.sources.length, 1);
@@ -147,4 +160,90 @@ test('plusieurs extraits d’un article ne demandent qu’une lecture et une rel
   const [repeated] = await linkDocxNoteSources(root, 'acte.docx', links, read);
   assert.equal(repeated.sources.length, 1);
   assert.equal(repeated.sources[0].quotes.length, 2);
+});
+
+function post(root: string, input: object) {
+  const router = createDocxNoteCitationsLocalRouter({ getProjectPath: () => ({ project_path: root }) }, () => true, async (_, id) => {
+    if (id.endsWith('003')) throw new Error('Failure in ' + root);
+    return null;
+  });
+  const body = { language: 'en', document: 'acte.docx', note: 1, extrait: 'quote', ...input };
+  return new Promise<unknown>((resolve, reject) => {
+    router({ method: 'POST', url: '/docx-note-citations', headers: {}, body } as never,
+      { status() { return this; }, json: resolve } as never, reject);
+  });
+}
+
+test('never returns system errors or absolute paths for missing or unreadable sources', async t => {
+  const root = await project(t);
+  for (const input of [{ piece: 'docs/absent.docx' }, { piece: 'absent.xlsx', feuille: 'A', cellule: 'B2' }]) {
+    assert.deepEqual(await post(root, input), { error: 'piece was not found in the case folder: ' + input.piece });
+  }
+  await writeFile(path.join(root, 'bad.xlsx'), 'invalid');
+  assert.deepEqual(await post(root, { piece: 'bad.xlsx', feuille: 'A', cellule: 'B2' }), { error: 'Cannot save the link.' });
+  assert.deepEqual(await post(root, { juridique: 'LEGIARTI000000000003' }), { error: 'Cannot save the link.' });
+});
+
+test('only explicit English requests change the route language', async t => {
+  const root = await project(t);
+  assert.deepEqual(await post(root, { language: undefined }), { error: 'Indiquez une seule source : legal_id ou piece.' });
+  assert.deepEqual(await post(root, {}), { error: 'Specify piece or legal_id.' });
+});
+
+test('only batch errors identify the original zero-based index', async t => {
+  const root = await project(t);
+  const link = { note: 1, piece: 'source.txt', quote: 'quote' };
+  await writeFile(path.join(root, link.piece), link.quote);
+  assert.deepEqual(await post(root, { links: [link, link, { ...link, note: 2 }] }), { error: 'links[2]: footnote 2 was not found in document. Nothing was saved.' });
+  assert.deepEqual(await post(root, { piece: link.piece, note: 2 }), { error: 'footnote 2 was not found in document.' });
+});
+
+test('reports the field outside the case without disclosing its path', async t => {
+  const root = await project(t);
+  const piece = '../../Absent.docx';
+  assert.deepEqual(await post(root, { piece }), { error: 'piece must be in the case folder.' });
+  assert.deepEqual(await post(root, { piece: '../Absent.xlsx', feuille: 'A', cellule: 'B2' }), { error: 'piece must be in the case folder.' });
+  assert.deepEqual(await post(root, { links: [{ note: 1, piece, quote: 'quote' }] }), { error: 'links[0]: piece must be in the case folder. Nothing was saved.' });
+  assert.deepEqual(await post(root, { document: piece }), { error: 'document must be in the case folder.' });
+});
+
+test('distinguishes a missing document from a non-DOCX document', async t => {
+  const root = await project(t);
+  await writeFile(path.join(root, 'file.txt'), 'text');
+  assert.deepEqual(await post(root, { document: 'file.txt' }), { error: 'document must be a DOCX file.' });
+  assert.deepEqual(await post(root, { document: 'missing.docx' }), { error: 'document was not found in the case folder: missing.docx' });
+});
+
+test('distinguishes unsupported files, missing spreadsheet coordinates and absent quotes', async t => {
+  const root = await project(t);
+  await writeFile(path.join(root, 'file.txt'), 'text');
+  assert.match(JSON.stringify(await post(root, { piece: 'file.pptx' })), /PDF, DOCX, TXT, MD, CSV, JSON or XLSX/);
+  assert.deepEqual(await post(root, { piece: 'file.xlsx' }), { error: 'Specify sheet and cell for an .xlsx piece.' });
+  assert.deepEqual(await post(root, { piece: 'file.txt' }), { error: 'Quote not found. Copy quote word for word from the source.' });
+});
+
+test('asks the agent to check an unknown official ID', async t => {
+  assert.deepEqual(await post(await project(t), { juridique: 'LEGIARTI000000000001' }), { error: 'No official text was found for this legal_id. Check the ID.' });
+});
+
+test('reports unchanged only when the saved source is identical', async t => {
+  const root = await project(t);
+  await writeFile(path.join(root, 'file.txt'), 'quote');
+  for (const unchanged of [false, true]) {
+    const { resultat } = await post(root, { piece: 'file.txt' }) as { resultat: { unchanged: boolean; source: { reference: string }; sources: unknown[] } };
+    assert.equal(resultat.unchanged, unchanged);
+    assert.equal(resultat.source.reference, 'file.txt');
+    assert.equal(resultat.sources.length, 1);
+  }
+});
+
+test('English results distinguish a date replacement from a repeat on the same note', async t => {
+  const root = await project(t);
+  const read = legalSource('Texte fictif.', { from: '2016-10-01', to: '2025-01-01' });
+  const link = { note: 1, legal_id: 'LEGIARTI000000000001', quote: 'Texte fictif', date: '2010-01-01' };
+  const updated = { ...link, date: '2020-01-01' };
+  const results = await linkDocxNoteSources(root, 'acte.docx', [link, updated, updated], read, true, true);
+  assert.deepEqual(results.map(item => [item.replaced, item.unchanged]), [[false, false], [true, false], [false, true]]);
+  const [single] = await linkDocxNoteSources(root, 'acte.docx', [link], read, false, true);
+  assert.equal(single.replaced, true);
 });

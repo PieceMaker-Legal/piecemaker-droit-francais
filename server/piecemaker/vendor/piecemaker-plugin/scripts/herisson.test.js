@@ -17,6 +17,29 @@ function fakePm(stdout = '') {
   return { calls, run: async (args, cwd, timeoutMs) => { calls.push({ args: args.join(' '), cwd, timeoutMs }); return { code: 0, stdout, stderr: '' }; } };
 }
 
+test('pmArgv vérifie les paramètres obligatoires du registre', async () => {
+  const { CATALOGUE, pmArgv } = await loadFeatures();
+  const values = { folders: [], ontology: { arborescence: [] }, file: 'Example.json', name: 'Example', questions: [{ consigne: 'Summarize.' }] };
+  for (const feature of CATALOGUE) {
+    for (const command of feature.commandes ?? []) {
+      if (!command.required?.length) continue;
+      const args = Object.fromEntries(command.required.map(key => [key, values[key]]));
+      assert.doesNotThrow(() => pmArgv(feature.nom, command.nom, args));
+      for (const key of command.required) {
+        for (const value of [undefined, null, '', '  ']) {
+          assert.throws(() => pmArgv(feature.nom, command.nom, { ...args, [key]: value }), {
+            code: 'invalid_argument',
+            message: `${command.nom}: missing parameter(s) ${key}. Parameters: ${Object.keys(command.parametres).join(', ')}.`,
+          });
+        }
+      }
+    }
+  }
+  assert.throws(() => pmArgv('tabular_review', 'add_columns'), {
+    message: 'add_columns: missing parameter(s) file, questions. Parameters: file, questions.',
+  });
+});
+
 test('le registre classe chaque fichier dans sa feature', async () => {
   const { featureOf } = await loadFeatures();
   const of = (relative) => featureOf(path.join(root, '.piecemaker', relative));

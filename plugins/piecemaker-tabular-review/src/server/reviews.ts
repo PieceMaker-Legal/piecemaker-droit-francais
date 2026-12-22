@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import type { Cell, Provider, Review, ReviewDetail, ReviewDocument, ReviewRow, ReviewStatus, ReviewSummary, RowRequest, Template } from '../shared.js';
 import { DOCS_FOLDER, emptyColumns, hasActions, isCaseIndex, lastSearchDate, reviewCategory, withIndexName } from '../shared.js';
-import { resolveMarkdownDocument } from './documents.js';
+import { listMarkdownDocuments, resolveMarkdownDocument } from './documents.js';
 import { assertReviewFile, docsDirectory, documentPath, isInside, reviewDirectory, toPosix, UserError, writeFileAtomic } from './paths.js';
 import { HostIndexConflict, hostIndexOrigin, readHostIndex, removeHostIndex, writeHostIndex } from './host-index.js';
 import type { HostIndex } from './host-index.js';
@@ -14,6 +14,7 @@ const MAX_ROWS = 500;
 const MAX_DOCUMENTS_PER_ROW = 50;
 
 export type ReviewSettings = {
+  draftId?: string;
   provider: Provider;
   model: string;
   concurrency: number;
@@ -70,6 +71,21 @@ function copyDocument(project: string, source: string, copies: Map<string, Revie
   };
   copies.set(source, document);
   return document;
+}
+
+export function restoreMissingCopies(project: string, rows: ReviewRow[]) {
+  const copies = new Map<string, ReviewDocument>();
+  let sources: Map<string, string> | undefined;
+  for (const row of rows) {
+    for (const document of row.documents) {
+      if (fs.existsSync(documentPath(project, document.copy))) continue;
+      sources ??= new Map(listMarkdownDocuments(project).map(({ path }) => [path.normalize('NFC'), path]));
+      const source = sources.get(document.source.normalize('NFC'));
+      if (!source) continue;
+      const { copy, chars } = copyDocument(project, resolveMarkdownDocument(project, source), copies);
+      Object.assign(document, { copy, chars });
+    }
+  }
 }
 
 /** Le Case index tenu par l'hôte (SQLite), s'il porte ce nom de fichier. */
@@ -148,6 +164,7 @@ export async function createReview(project: string, template: Template, title: s
     projectPath: project,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
+    draftId: settings.draftId,
     provider: settings.provider,
     model: settings.model,
     concurrency: settings.concurrency,
@@ -212,10 +229,10 @@ export async function appendRows(project: string, file: string, rows: RowRequest
     const category = reviewCategory(review);
     if (category === 'recherche-juridique') throw new UserError('Une recherche juridique ne reçoit pas de documents.');
     const sorting = category === 'tri-pieces';
-    const known = new Set(review.rows.map((row) => row.piece));
-    const documentsKey = (documents: string[]) => JSON.stringify([...documents].sort());
+    const known = new Set(review.rows.map((row) => row.piece?.normalize('NFC')));
+    const documentsKey = (documents: string[]) => JSON.stringify(documents.map((source) => source.normalize('NFC')).sort());
     const knownDocuments = new Set(review.rows.map((row) => documentsKey(row.documents.map((document) => document.source))));
-    const fresh = buildRows(project, sorting ? rows.filter((row) => !known.has(row.piece)) : rows.filter((row) => !knownDocuments.has(documentsKey(row.documents))), sorting);
+    const fresh = buildRows(project, sorting ? rows.filter((row) => !known.has(row.piece?.normalize('NFC'))) : rows.filter((row) => !knownDocuments.has(documentsKey(row.documents))), sorting);
     if (review.rows.length + fresh.length > MAX_ROWS) throw new UserError(`Une analyse tabulaire contient au plus ${MAX_ROWS} lignes.`);
     review.rows.push(...fresh);
     added = fresh.map((row) => row.id);
@@ -316,6 +333,7 @@ export async function listReviews(projects: string[], isRunning: (project: strin
         const review = index?.fichier === file ? withIndexName(index.review) : readReviewFile(project, file);
         if (review.version !== 1 || !Array.isArray(review.rows)) continue;
         summaries.push({
+          draftId: review.draftId,
           project,
           file,
           title: review.title,

@@ -7,7 +7,10 @@ import test from 'node:test';
 
 import JSZip from 'jszip';
 
-import { checkDocxSources, readDocxNoteCitationOverview, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
+import { createDocxNoteCitationsLocalRouter, checkDocxSources, readDocxNoteCitationOverview, writeDocxNoteCitations } from '@/modules/piecemaker-docx/index.js';
+
+import { checkAgentSources } from '../docx-sources-check.service.js';
+import { resolveLegalNoteSource } from '../legal-note-source.js';
 
 const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const reference = (id: number) => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
@@ -122,4 +125,75 @@ test('ouvre le document et le registre une seule fois pendant une vérification'
     { titre: 'autre.txt', statut: 'rouge', explication: '« texte fictif » — source modifiée ou extrait introuvable', cible: 'Deuxième passage fictif.' },
     { titre: 'note 4', statut: 'rouge', explication: 'Source non liée.', cible: 'Troisième passage.' },
   ]);
+});
+
+async function agentDocument(t: test.TestContext) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pm-check-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const zip = new JSZip();
+  zip.file('word/document.xml', `<w:document xmlns:w="${ns}"><w:body><w:p><w:r><w:t>Body</w:t></w:r>${reference(7)}<w:r><w:endnoteReference w:id="9"/></w:r></w:p></w:body></w:document>`);
+  zip.file('word/footnotes.xml', `<w:footnotes xmlns:w="${ns}">${footnote(7)}</w:footnotes>`);
+  zip.file('word/endnotes.xml', `<w:endnotes xmlns:w="${ns}">${footnote(9).replaceAll('footnote', 'endnote')}</w:endnotes>`);
+  await writeFile(path.join(root, 'test.docx'), await zip.generateAsync({ type: 'nodebuffer' }));
+  return root;
+}
+
+test('numbers footnotes and endnotes separately in full output', async (t) => {
+  const root = await agentDocument(t);
+  const result = await checkAgentSources(root, 'test.docx', false);
+  assert.deepEqual(result.elements, ['footnote', 'endnote'].map((type, i) => ({
+    type, number: 1, source: '', status: 'error', note_text: i ? 'note 9' : 'note 7',
+    explanation: 'No source linked. Use link_note_source.',
+  })));
+});
+
+test('gives the date boundary and the number of matches with next actions', async (t) => {
+  const root = await agentDocument(t);
+  const source = (text: string, requestedDate?: string) => resolveLegalNoteSource({
+    kind: 'article', id: 'LEGIARTI000000000001', title: 'Example', text, quotes: [{ quote: 'Example' }],
+    completeness: 'complete', validFrom: '2020-01-01', validTo: '2024-01-01', requestedDate,
+  }).source;
+  await writeDocxNoteCitations(root, 'test.docx', 'endnote', 9, [source('Example Example')]);
+  for (const [date, limit] of [['2010-01-01', 'Start date: 2020-01-01'], ['2024-01-01', 'End date: 2024-01-01']]) {
+    await writeDocxNoteCitations(root, 'test.docx', 'footnote', 7, [source('Example', date)]);
+    const { summary } = await checkAgentSources(root, 'test.docx', true);
+    assert.deepEqual(summary?.counts, { verified: 0, warning: 1, error: 1 });
+    assert.equal(summary?.issues[0].explanation, `The text was not in force on ${date}. ${limit}. Check the date or the source.`);
+    assert.equal(summary?.issues[1].explanation, 'The quote matches 2 places. Link again with context.');
+  }
+});
+
+test('distinguishes document errors without exposing absolute paths', async (t) => {
+  const root = await agentDocument(t);
+  await writeFile(path.join(root, 'Example.xlsx'), '');
+  const router = createDocxNoteCitationsLocalRouter({ getProjectPath: () => ({ project_path: root }) }, () => true);
+  for (const [document, error] of [
+    ['Example.xlsx', 'document must be a DOCX file.'],
+    ['missing.docx', 'document was not found in the case folder: missing.docx'],
+    ['../outside.docx', 'document must be in the case folder.'],
+  ]) {
+    const body = { document, language: 'en', folder: root };
+    const result = await new Promise((resolve, reject) => {
+      router({ method: 'POST', url: '/docx-sources', headers: {}, body } as never,
+        { status() { return this; }, json: resolve } as never, reject);
+    });
+    assert.deepEqual(result, { error });
+  }
+});
+
+test('keeps and counts both verified sources of one footnote', async (t) => {
+  const root = await agentDocument(t);
+  const sources = ['First decision', 'Second decision'].map((title, index) => resolveLegalNoteSource({
+    kind: 'case', id: `JURITEXT00000000000${index + 1}`, title, text: title, quotes: [{ quote: title }], completeness: 'complete',
+  }).source);
+  await writeDocxNoteCitations(root, 'test.docx', 'footnote', 7, sources);
+  const { elements } = await checkAgentSources(root, 'test.docx', false);
+  assert.ok(elements);
+  assert.deepEqual(elements.map(({ type, number, source, status }) => [type, number, source, status]), [
+    ['footnote', 1, 'First decision', 'verified'],
+    ['footnote', 1, 'Second decision', 'verified'],
+    ['endnote', 1, '', 'error'],
+  ]);
+  const { summary } = await checkAgentSources(root, 'test.docx', true);
+  assert.deepEqual(summary, { counts: { verified: 2, warning: 0, error: 1 }, issues: [elements[2]] });
 });

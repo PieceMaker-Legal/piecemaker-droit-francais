@@ -1,8 +1,8 @@
-# Template « document »
+# document template
 
-Une note mise en page (A4 à l'impression). Pour un acte destiné au client ou à la juridiction, produisez un `.docx` avec le skill docx-cli : un artifact sert à lire et à faire circuler, pas à déposer.
+Use this template for a formatted note. It prints on A4 paper. Use an artifact for reading and sharing. For a legal document for a client or a court, use the docx-cli skill to create a `.docx` file.
 
-- Remplissez l'en-tête (`.meta`) : dossier, date, auteur.
-- Une section `<section>` par partie, un `<h2>` par section.
-- Citez les pièces par leur numéro de bordereau et les textes par leur référence Légifrance.
-- Gardez la feuille `@media print`.
+- Put the case, date and author in the header (`.meta`).
+- Use one `<section>` for each part and one `<h2>` for each section.
+- Cite exhibits by their number in the exhibit list. Cite legal texts by their Légifrance reference.
+- Keep the `@media print` style sheet.

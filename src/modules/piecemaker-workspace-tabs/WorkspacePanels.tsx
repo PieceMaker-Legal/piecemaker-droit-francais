@@ -19,6 +19,7 @@ import type { WorkspaceFilesSlots } from '@/modules/piecemaker-workspace-tabs/Wo
 import { AgentSessionContext, CloseWorkspacePanelContext, WorkspacePanelsContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspacePanelsContext';
 import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspaceViewerContext';
 import { useAutoPanel } from '@/modules/piecemaker-workspace-tabs/useAutoPanel';
+import type { NestedProps, WorkspaceProps } from '@/modules/piecemaker-workspace-tabs/withWorkspacePanels';
 import { useReloadPlugins } from '@/modules/piecemaker-workspace-tabs/useReloadPlugins';
 import { useOptionalProjectCommandState } from '@/piecemaker/projectState';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
@@ -26,30 +27,11 @@ import { IdeTab } from '@/piecemaker/editor-tabs/IdeTab';
 import { IdeWebPanel, WebTab } from '@/piecemaker/editor-tabs/IdeWeb';
 import { useIdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
 import { useSelectedProvider } from '@/shared/selectedProvider';
-import type { AppTab, Project, ProjectSession, SettingsMainTab } from '@/shared/types';
+import type { AppTab } from '@/shared/types';
 import { Card, LLMProviderLogo } from '@/shared/ui';
 import '@/modules/piecemaker-workspace-tabs/workspacePanels.css';
 
 const SecondChat = lazy(() => import('@/modules/piecemaker-workspace-tabs/SecondChat'));
-
-type WorkspaceProps = {
-  newSessionTrigger?: number;
-  activeTab: AppTab;
-  setActiveTab: Dispatch<SetStateAction<AppTab>>;
-  selectedProject: Project | null;
-  selectedSession: ProjectSession | null;
-  isMobile: boolean;
-  isLoading: boolean;
-  onShowSettings: (tab?: SettingsMainTab) => void;
-  onProjectSelect: (project: Project) => void;
-  onProjectsRefresh: () => void;
-  onMenuClick?: () => void;
-};
-
-type NestedProps = {
-  nested?: boolean;
-  onPanelsChange?: (open: boolean) => void;
-};
 
 type WorkspaceColumn = {
   id: AppTab | 'viewer';
@@ -74,8 +56,9 @@ function useChatTools(ide: boolean, projectId: string | undefined, reviewEnabled
   return { target, setTarget, web, capture, review, reviewOpen };
 }
 
-export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: ComponentType<Props>) {
-  return function WorkspacePanels(props: Props & NestedProps) {
+type BodyProps = WorkspaceProps & NestedProps & { Workspace: ComponentType<any> };
+
+export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
     const { activeTab, setActiveTab } = props;
     const { t } = useTranslation();
     const { plugins, loading: pluginsLoading, pluginsError } = useReloadPlugins();
@@ -462,6 +445,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                         {tab === 'agent' ? <AgentPanel key={props.selectedProject!.fullPath} projectId={props.selectedProject!.projectId} projectPath={props.selectedProject!.fullPath} panelActions={panelActions} onShowSettings={props.onShowSettings} /> : <>
                           <header className="piecemaker-workspace-panel-header">
                             <span className="truncate text-sm font-medium">{label}</span>
+                            {plugin && <div className="piecemaker-workspace-panel-header-slot" />}
                             {panelActions}
                           </header>
                           <div className="piecemaker-workspace-panel-content">
@@ -487,6 +471,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
               <NestedWorkspaceContext.Provider value={true}>
                 <WorkspacePanels key={subagent.current.thread.id} {...({
                   ...props,
+                  Workspace,
                   nested: true,
                   selectedProject: subagent.current.project,
                   selectedSession: subagent.current.session,
@@ -495,7 +480,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                   onMenuClick: () => undefined,
                   onNavigateToSession: subagent.followSession,
                   onPanelsChange: setSubagentFull,
-                } as Props & NestedProps)} />
+                } as BodyProps)} />
               </NestedWorkspaceContext.Provider>
             </div>
           </section>}
@@ -506,5 +491,4 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       </WorkspacePanelsContext.Provider>
       </WorkspaceViewerContext.Provider>
     );
-  };
 }

@@ -73,3 +73,20 @@ test('a repeated click reuses the pending login and an unsuccessful start stays 
   assert.equal(failed.status(1).authenticated, false);
   assert.equal(failed.status(1).loginState, 'error');
 });
+
+test('the connection check runs Vibe with the stored key and reports its refusal', async () => {
+  const credentials = credentialStore();
+  credentials.createCredential(1, 'Compte Mistral', 'mistral_sdk', 'fictitious-private-key');
+  const keys: string[] = [];
+  const service = createMistralSdkAuthService(credentials, async () => 'unused', async apiKey => {
+    keys.push(apiKey);
+    return { ok: true, output: 'Connexion Mistral réussie.' };
+  });
+  assert.deepEqual(await service.checkConnection(1), { ok: true, response: 'Connexion Mistral réussie.' });
+  assert.deepEqual(keys, ['fictitious-private-key']);
+  assert.equal(service.apiKey(1), 'fictitious-private-key');
+  assert.equal(service.apiKey(2), null);
+  await assert.rejects(service.checkConnection(2), /Connectez-vous/);
+  const refused = createMistralSdkAuthService(credentials, async () => 'unused', async () => ({ ok: false, output: 'HTTP 402' }));
+  await assert.rejects(refused.checkConnection(1), /HTTP 402/);
+});

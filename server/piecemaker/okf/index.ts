@@ -9,7 +9,7 @@ import type { KnowledgeSnapshot } from '../../../plugins/piecemaker-dossier/src/
 import { REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/shared.js';
 
 import { DOCUMENT, bundleRoot, linksOf, parseConcept, pieceOf, readBundle, readTypes, resourceError, resourceOf, text, typeOf } from './bundle.js';
-import { writeDocuments } from './documents.js';
+import { DOCUMENTS, GENERATED_BY, writeDocuments } from './documents.js';
 import { PERSONS, writePersons } from './persons.js';
 import { readArborescence } from './sealed.js';
 import { graphTypesOf, ontologyFile, readOntology, saveOntology } from './ontology.js';
@@ -62,46 +62,64 @@ export function createOkfBackend(options: OkfOptions) {
   };
 
   /** persons/ et documents/ sont régénérés à chaque lecture : la base et le Case index font foi. */
-  const regenerate = (projectId: string, projectPath: string, snapshot: KnowledgeSnapshot): void => {
+  const regenerate = (projectId: string, projectPath: string, snapshot: KnowledgeSnapshot): boolean => {
     writePersons(projectPath, snapshot);
-    writeDocuments(projectPath, options.indexStore ? loadIndex(options.indexStore, projectId, projectPath)?.review : null, graphTypesOf(projectPath));
+    const review = options.indexStore ? loadIndex(options.indexStore, projectId, projectPath)?.review : null;
+    writeDocuments(projectPath, review, graphTypesOf(projectPath));
+    return Boolean(review);
   };
 
-  const verify = (projectId: string): Promise<OkfReport> => {
+  const verify = (projectId: string, english = false): Promise<OkfReport> => {
     const projectPath = projectPathOf(projectId);
-    regenerate(projectId, projectPath, options.snapshot(projectId));
+    const generatedDocuments = regenerate(projectId, projectPath, options.snapshot(projectId));
     const root = bundleRoot(projectPath);
-    if (!fs.existsSync(path.join(root, 'index.md'))) return Promise.resolve({ erreurs: [{ fiche: 'index.md', erreur: 'bundle OKF du dossier absent : créez .piecemaker/okf/index.md (skill okf)' }], lints: [], resume: '' });
+    if (!fs.existsSync(path.join(root, 'index.md'))) return Promise.resolve({ erreurs: [{ fiche: 'index.md', erreur: english ? 'Create .piecemaker/okf/index.md. See the okf skill.' : 'bundle OKF du dossier absent : créez .piecemaker/okf/index.md (skill okf)' }], lints: [], resume: '' });
     return new Promise((resolve, reject) => {
-      execFile(options.python(), ['-E', '-s', path.join(options.skillRoot, 'scripts', 'validate.py'), root, '--strict'], { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+      execFile(options.python(), ['-E', '-s', path.join(options.skillRoot, 'scripts', 'validate.py'), root, '--strict', ...(english ? ['--agent'] : [])], { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
         const report = parseValidation(stdout);
         const folders = readArborescence();
         const pieceTypes = graphTypesOf(projectPath);
+        const pieces = new Map<string, string>();
+        const excluded = new Set<string>(generatedDocuments ? [`${DOCUMENTS}/index.md`] : []);
         for (const concept of readBundle(projectPath)) {
           const resource = text(concept.frontmatter.resource);
-          const message = resource ? resourceError(projectPath, resource, folders, pieceTypes) : null;
-          if (message) report.erreurs.push({ fiche: concept.id.slice(1), erreur: message });
+          const id = concept.id.slice(1);
+          const generated = concept.frontmatter.generated;
+          if (id.startsWith(`${DOCUMENTS}/`) && generated && typeof generated === 'object' && 'by' in generated && generated.by === GENERATED_BY) excluded.add(id);
+          if (english && resource) pieces.set(id, pieceOf(resource));
+          const message = resource ? resourceError(projectPath, resource, folders, pieceTypes, english) : null;
+          if (message) report.erreurs.push({ fiche: id, erreur: message });
         }
-        if (error && !report.resume) reject(new Error(`validateur OKF indisponible : ${(stderr || error.message).trim()}`));
+        if (english) {
+          const visible = ({ fiche }: OkfFinding) => !fiche.startsWith(`${PERSONS}/`) && !excluded.has(fiche.normalize('NFC'));
+          report.erreurs = report.erreurs.filter(visible);
+          report.lints = report.lints.filter(visible);
+          for (const finding of [...report.erreurs, ...report.lints]) {
+            finding.fiche = pieces.get(finding.fiche.normalize('NFC')) || finding.fiche;
+          }
+          report.resume = report.resume.replace(/\d+ error.*$/, `${report.erreurs.length} error(s), ${report.lints.length} lint(s)`);
+        }
+        if (error && !report.resume) reject(new Error(english ? 'OKF validation failed. Check Python and PyYAML.' : `validateur OKF indisponible : ${(stderr || error.message).trim()}`));
         else resolve(report);
       });
     });
   };
 
-  const patterns = () => {
-    const folder = path.join(options.skillRoot, 'contexte', 'patterns');
-    return fs.readdirSync(folder).filter((name) => /^odp-\d+\.md$/.test(name)).sort().map((name) => {
+  const patterns = (english: boolean) => {
+    const folder = path.join(options.skillRoot, 'contexte', english ? 'assets' : 'patterns');
+    const pattern = english ? /^lof-(odp-\d+)-source\.md$/ : /^(odp-\d+)\.md$/;
+    return fs.readdirSync(folder).filter((name) => pattern.test(name)).sort().map((name) => {
       const { frontmatter, body } = parseConcept(fs.readFileSync(path.join(folder, name), 'utf8'));
-      return { id: name.replace(/\.md$/, ''), title: text(frontmatter.title), description: text(frontmatter.description), body: body.trim() };
+      return { id: name.replace(pattern, '$1'), title: text(frontmatter.title), description: text(frontmatter.description), body: body.trim() };
     });
   };
 
-  const ontology = (projectId: string) => {
+  const ontology = (projectId: string, english = false) => {
     const projectPath = projectPathOf(projectId);
-    return { ...readOntology(projectPath), patterns: patterns(), types: readTypes(projectPath), fichier: ontologyFile(), proposition: readProposal() };
+    return { ...readOntology(projectPath, english), patterns: patterns(english), types: readTypes(projectPath), fichier: ontologyFile(), proposition: readProposal() };
   };
 
-  const propose = (projectId: string, body: { ontologie?: unknown }) => proposeOntology(projectPathOf(projectId), body.ontologie);
+  const propose = (projectId: string, body: Record<string, unknown>) => proposeOntology(projectPathOf(projectId), body.ontologie, body.language === 'en', body.reason);
 
   const saveOntologyOf = (projectId: string, value: unknown) => {
     saveOntology(projectPathOf(projectId), value);
@@ -159,7 +177,7 @@ export function createOkfBackend(options: OkfOptions) {
   router.delete('/okf/ontologie/proposition', (request, response) => respond(() => { projectPathOf(String(request.query.projectId || '')); dropProposal(); return ontology(String(request.query.projectId || '')); }, response));
   router.get('/okf/verify', (request, response) => respond(() => verify(String(request.query.projectId || '')), response));
 
-  const actions: Record<string, (projectId: string, body: Record<string, unknown>) => unknown> = { verify, read, ontologie: ontology, proposer: (projectId, body) => propose(projectId, body) };
+  const actions: Record<string, (projectId: string, body: Record<string, unknown>) => unknown> = { verify: (projectId, body) => verify(projectId, body.language === 'en'), read, ontologie: (projectId, body) => ontology(projectId, body.language === 'en'), proposer: (projectId, body) => propose(projectId, body) };
   const localRouter = express.Router();
   localRouter.post('/okf', express.json(), (request, response) => {
     if (!options.isLoopback(request)) {
