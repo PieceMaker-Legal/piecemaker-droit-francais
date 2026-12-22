@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { catalaRecipe } from './catala.mjs';
-import { catalaBuildFingerprint, patchZ3MkUtil, pinArchive } from './catala-archive.mjs';
+import { catalaBuildFingerprint, patchZ3MkUtil, pinArchive, readPatch } from './catala-archive.mjs';
 
 function release() {
   const receipts = {};
   const assets = ['macos', 'windows'].map((platform, index) => {
     const sha256 = String(index + 1).repeat(64);
-    receipts[platform] = { platform, sha256, buildFingerprint: catalaBuildFingerprint(), checks: Object.fromEntries(['version', 'typecheck', 'interpret', 'clerkTest', 'python', 'format', 'proof', 'lsp', 'dap'].map((key) => [key, 'ok'])) };
+    receipts[platform] = { platform, sha256, buildFingerprint: catalaBuildFingerprint(), checks: Object.fromEntries(['version', 'typecheck', 'interpret', 'clerkTest', 'python', 'format', 'proof', 'explain', 'lsp', 'dap'].map((key) => [key, 'ok'])) };
     return { name: `piecemaker-catala-${platform}.tar.gz`, digest: `sha256:${sha256}`, size: 100 };
   });
   return { assets, receipts };
@@ -35,4 +35,11 @@ test('Z3 passes MinGW static runtime flags to flexlink through -Wl', () => {
   assert.match(patched, /'-Wl,' \+ x if x\.startswith\('-static-lib'\) else x/);
   assert.throws(() => patchZ3MkUtil('a\n'), /introuvable/);
   assert.throws(() => patchZ3MkUtil(line + line), /ambiguë/);
+});
+
+test('the patches applied to the pinned sources match the recipe', () => {
+  for (const patch of Object.values(catalaRecipe.build.patches)) {
+    assert.match(readPatch(patch), /^diff --git /);
+    assert.throws(() => readPatch({ ...patch, sha256: 'f'.repeat(64) }), /empreinte/);
+  }
 });

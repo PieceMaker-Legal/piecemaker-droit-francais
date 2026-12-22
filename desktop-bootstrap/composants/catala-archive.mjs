@@ -66,7 +66,7 @@ export function pinArchive(recipe, tag, assets, receipts) {
     const sha256 = found?.digest?.replace(/^sha256:/, '');
     if (!found || !/^[0-9a-f]{64}$/.test(sha256 || '')) throw new Error(`${asset} absent de la release ${tag} ou sans empreinte SHA-256.`);
     const receipt = receipts?.[platformKey];
-    if (!receipt || receipt.sha256 !== sha256 || receipt.buildFingerprint !== catalaBuildFingerprint(recipe) || receipt.platform !== platformKey || !['version', 'typecheck', 'interpret', 'clerkTest', 'python', 'format', 'proof', 'lsp', 'dap'].every((key) => receipt.checks?.[key])) throw new Error(`Archive ${platformKey} sans contrôle complet correspondant à la recette.`);
+    if (!receipt || receipt.sha256 !== sha256 || receipt.buildFingerprint !== catalaBuildFingerprint(recipe) || receipt.platform !== platformKey || !['version', 'typecheck', 'interpret', 'clerkTest', 'python', 'format', 'proof', 'explain', 'lsp', 'dap'].every((key) => receipt.checks?.[key])) throw new Error(`Archive ${platformKey} sans contrôle complet correspondant à la recette.`);
     archive[platformKey] = { asset, sha256, size: found.size, verification: receipt };
   }
   return { ...recipe, archive };
@@ -294,8 +294,24 @@ function pinZ3ForFlexlink(opam, z3) {
   opam('pin', 'add', '--no-action', '--yes', '--kind=path', z3, source);
 }
 
+export function readPatch({ file, sha256 }, directory = path.dirname(fileURLToPath(import.meta.url))) {
+  const text = fs.readFileSync(path.join(directory, file), 'utf8').replaceAll('\r\n', '\n');
+  if (crypto.createHash('sha256').update(text).digest('hex') !== sha256) throw new Error(`${file} : empreinte différente de la recette.`);
+  return text;
+}
+
+function pinPatched(opam, name, version, patch) {
+  const source = path.join(os.tmpdir(), `piecemaker-${name}-source`);
+  fs.rmSync(source, { recursive: true, force: true });
+  opam('source', name, `--dir=${source}`);
+  const file = path.join(os.tmpdir(), `piecemaker-${name}.patch`);
+  fs.writeFileSync(file, readPatch(patch));
+  run('git', ['-c', 'core.autocrlf=false', 'apply', '--verbose', file], { cwd: source, stdio: 'inherit' });
+  opam('pin', 'add', '--no-action', '--yes', '--kind=path', `${name}.${version}`, source);
+}
+
 function opamInstall({ platformKey, topiary, recipe = catalaRecipe }) {
-  const { compiler, pins, windowsPins, packages } = recipe.build;
+  const { compiler, pins, windowsPins, packages, patches } = recipe.build;
   const env = { ...process.env, OPAMYES: '1', OPAMCONFIRMLEVEL: 'unsafe-yes', OPAMCOLOR: 'never' };
   if (platformKey === 'windows') {
     const root = opamVar('root');
@@ -314,6 +330,7 @@ function opamInstall({ platformKey, topiary, recipe = catalaRecipe }) {
   if (opamVar('ocaml:version') !== compiler.replace('ocaml-base-compiler.', '')) throw new Error(`Le switch opam doit utiliser ${compiler}.`);
   const opam = (...args) => run('opam', args, { env, stdio: 'inherit' });
   for (const [name, url] of Object.entries({ ...(platformKey === 'windows' ? windowsPins : {}), ...pins })) opam('pin', 'add', '--no-action', '--yes', name, url);
+  for (const [name, patch] of Object.entries(patches)) pinPatched(opam, name, recipe[name].version, patch);
   let list = packages;
   if (platformKey === 'windows') {
     opam('install', '--yes', 'conf-pkg-config');
@@ -378,6 +395,49 @@ champ d'application Prime:
   étiquette base définition montant égal à 100 €
   exception base définition montant sous condition faute_grave conséquence égal à 0 €
   exception base définition montant sous condition cadre conséquence égal à 200 €
+\`\`\`
+`;
+
+const EXPLAIN = `> Module Motif
+
+\`\`\`catala-metadata
+déclaration énumération Réponse:
+  -- Oui contenu entier
+  -- Non
+
+déclaration champ d'application Indemnite:
+  contexte faute_grave condition
+  interne base contenu entier
+  interne réponse contenu Réponse
+  résultat due contenu booléen
+\`\`\`
+
+\`\`\`catala
+champ d'application Indemnite:
+  définition base égal à 1
+  définition réponse égal à Oui contenu (base + 1)
+  exception définition réponse sous condition faute_grave conséquence égal à Non
+  définition due égal à réponse = Oui contenu 2
+\`\`\`
+`;
+
+const EXPLAIN_TEST = `> Usage de Motif
+
+\`\`\`catala
+#[test]
+déclaration champ d'application SansFaute:
+  résultat calcul champ d'application Motif.Indemnite
+
+champ d'application SansFaute:
+  assertion calcul.due
+
+#[test]
+déclaration champ d'application FauteExclue:
+  résultat calcul champ d'application Motif.Indemnite
+
+champ d'application FauteExclue:
+  règle calcul.faute_grave non rempli
+  assertion calcul.due
 \`\`\`
 `;
 
@@ -465,6 +525,17 @@ export async function smokeCatalaPack(packFile, work) {
   if (positiveRun.error || positiveRun.status !== 0 || !positive.includes('This verification condition was generated') || !positive.includes('No errors found') || /\[WARNING\]|\[ERROR\]/.test(positive)) throw new Error(`Preuve positive invalide : ${positive.slice(-1500)}`);
   if (proof.error || proof.status !== 0 || !proofText.includes('At least two exceptions overlap') || proofText.includes('[ERROR]')) throw new Error(`La preuve n'a pas détecté le conflit : ${proofText.slice(-1500)}`);
   results.proof = 'programme valide et conflit détecté';
+  const explained = path.join(work, 'Motif');
+  fs.rmSync(explained, { recursive: true, force: true });
+  fs.mkdirSync(explained, { recursive: true });
+  fs.writeFileSync(path.join(explained, 'clerk.toml'), '[project]\nname = "motif"\n');
+  fs.writeFileSync(path.join(explained, 'motif.catala_fr'), EXPLAIN);
+  fs.writeFileSync(path.join(explained, 'test_motif.catala_fr'), EXPLAIN_TEST);
+  for (const scope of ['SansFaute', 'FauteExclue']) {
+    const graph = tool('catala', ['explain', '--color=never', '--whole-program', '--conditions', '--dot', '-I', '.', 'test_motif.catala_fr', '-s', scope, '-o', '-'], explained);
+    if (!/^digraph\s/.test(graph.trim())) throw new Error(`catala explain n'a pas produit de graphe pour ${scope}.`);
+  }
+  results.explain = 'condition par défaut et égalité entre énumérations expliquées';
   const lsp = await talk(pack.bin['catala-lsp'], env, [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { processId: null, rootUri: null, capabilities: {} } }], /"capabilities"/);
   results.lsp = lsp.includes('"capabilities"') ? 'initialize ok' : lsp;
   const dap = await talk(pack.bin['catala-dap'], env, [{ seq: 1, type: 'request', command: 'initialize', arguments: { adapterID: 'catala', clientID: 'piecemaker' } }], /"command"\s*:\s*"initialize"/);

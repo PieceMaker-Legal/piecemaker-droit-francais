@@ -1,0 +1,51 @@
+diff --git a/compiler/plugins/explain.ml b/compiler/plugins/explain.ml
+index cd7a5889..53a4efdd 100644
+--- a/compiler/plugins/explain.ml
++++ b/compiler/plugins/explain.ml
+@@ -332,10 +332,16 @@ let rec lazy_eval : decl_ctx -> Env.t -> laziness_level -> expr -> expr * Env.t
+           lazy_eval ctx env { llevel with eval_match = true } e
+         | _ -> (EAppOp { op = op, opos; args; tys }, m), env)
+       | _ -> (
++        let arg_level =
++          match op with
++          | Op.Eq when llevel.eval_op ->
++            { llevel with eval_struct = true }
++          | _ -> llevel
++        in
+         let env, args =
+           List.fold_left_map
+             (fun env e ->
+-              let e, env = lazy_eval ctx env llevel e in
++              let e, env = lazy_eval ctx env arg_level e in
+               env, e)
+             env args
+         in
+@@ -454,8 +460,7 @@ let rec lazy_eval : decl_ctx -> Env.t -> laziness_level -> expr -> expr * Env.t
+           | e -> Some e)
+         excepts
+     in
+-    match excs with
+-    | [] -> (
++    let eval_base () =
+       match eval_to_value env just with
+       | (ELit (LBool true), _), _ ->
+         let condition = just, env in
+@@ -463,10 +468,15 @@ let rec lazy_eval : decl_ctx -> Env.t -> laziness_level -> expr -> expr * Env.t
+         add_condition ~condition e, env
+       | (ELit (LBool false), _), _ -> (EEmpty, m), env
+       (* Note: conditions for empty are skipped *)
+-      | e, _ -> error e "Invalid exception justification %a" Expr.format e)
+-    | [(e, env)] ->
++      | e, _ -> error e "Invalid exception justification %a" Expr.format e
++    in
++    match excs with
++    | [] -> eval_base ()
++    | [(e, env)] -> (
+       log "@[<hov 5>EVAL %a@]" Expr.format e;
+-      lazy_eval ctx env llevel e
++      match eval_to_value env e with
++      | (EEmpty, _), _ -> eval_base ()
++      | _ -> lazy_eval ctx env llevel e)
+     | _ :: _ :: _ ->
+       Message.error ~pos:(Expr.mark_pos m)
+         ~extra_pos:(List.map (fun (e, _) -> "", Expr.pos e) excs)
