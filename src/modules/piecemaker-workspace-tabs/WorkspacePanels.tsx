@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { BrowserUsePanel, useBrowserUseEnabled } from '@/modules/browser-use';
 import { GitPanel } from '@/modules/git-panel';
-import { PluginTabContent, usePlugins } from '@/modules/plugins';
+import { PluginTabContent } from '@/modules/plugins';
 import { AgentPanel } from '@/modules/piecemaker-workspace-tabs/agent/AgentPanel';
 import { openAgentOutput } from '@/modules/piecemaker-workspace-tabs/agent/openAgentOutput';
 import { NestedWorkspaceContext, SubagentContext, useSubagentHost } from '@/modules/piecemaker-workspace-tabs/agent/subagent';
@@ -19,6 +19,7 @@ import type { WorkspaceFilesSlots } from '@/modules/piecemaker-workspace-tabs/Wo
 import { AgentSessionContext, CloseWorkspacePanelContext, WorkspacePanelsContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspacePanelsContext';
 import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspaceViewerContext';
 import { useAutoPanel } from '@/modules/piecemaker-workspace-tabs/useAutoPanel';
+import { useReloadPlugins } from '@/modules/piecemaker-workspace-tabs/useReloadPlugins';
 import { useOptionalProjectCommandState } from '@/piecemaker/projectState';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import { IdeTab } from '@/piecemaker/editor-tabs/IdeTab';
@@ -77,7 +78,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
   return function WorkspacePanels(props: Props & NestedProps) {
     const { activeTab, setActiveTab } = props;
     const { t } = useTranslation();
-    const { plugins } = usePlugins();
+    const { plugins, loading: pluginsLoading, pluginsError } = useReloadPlugins();
     const browserEnabled = useBrowserUseEnabled();
     const command = useOptionalProjectCommandState();
     const [parallelProject, setParallelProject] = useState<string | null>(null);
@@ -455,7 +456,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
                       {tab === 'files' ? <WorkspaceFilesPanel label={ide ? 'IDE' : label} selectedProject={props.selectedProject} documentOpen={viewerOpen} expanded={expandedTab === tab} hidden={hidden} style={style} onSlots={setFilesSlots} onToggleExpand={toggleFilesExpand} onClose={() => close(tab)}>
                         {ide && (plugins.some((item) => item.name === 'piecemaker-artifacts' && item.enabled)
                           ? <PluginTabContent pluginName="piecemaker-artifacts" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />
-                          : <p className="p-3 text-sm text-muted-foreground">Activez le module Artefacts pour afficher les artefacts du dossier.</p>)}
+                          : <p className="p-3 text-sm text-muted-foreground">{pluginsLoading ? 'Chargement des modules…' : pluginsError ? 'La liste des modules est indisponible pour le moment.' : 'Activez le module Artefacts pour afficher les artefacts du dossier.'}</p>)}
                       </WorkspaceFilesPanel>
                       : <Card className="piecemaker-workspace-panel" hidden={hidden} style={style}>
                         {tab === 'agent' ? <AgentPanel key={props.selectedProject!.fullPath} projectId={props.selectedProject!.projectId} projectPath={props.selectedProject!.fullPath} panelActions={panelActions} onShowSettings={props.onShowSettings} /> : <>
