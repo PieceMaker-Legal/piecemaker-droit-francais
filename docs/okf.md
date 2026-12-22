@@ -1,8 +1,8 @@
 # Index OKF du dossier
 
-L'index suit le principe de Harvey Graph : pour chaque pièce, les parties, les clauses, les événements et les renvois, chacun avec son extrait littéral, puis les liens entre pièces. Il dit où chercher ; la pièce fait foi. Le format reste l'Open Knowledge Format 0.3.
+L'index relève, pour chaque pièce, les parties, les clauses, les événements et les renvois, chacun avec son extrait littéral, puis les liens entre pièces. Il dit où chercher ; la pièce fait foi. Le format reste l'Open Knowledge Format 0.3.
 
-Harvey ne publie ni la liste complète de ses liens, ni ses consignes d'extraction, ni son mode de contrôle. Les genres, les limites de longueur et la règle de la version qui fait foi sont donc des choix de PieceMaker.
+Les genres, les limites de longueur et la règle de la version qui fait foi sont des choix de PieceMaker.
 
 ## Contenu de `.piecemaker/okf/`
 
