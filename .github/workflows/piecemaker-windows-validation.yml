@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 22
+          node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --test server/piecemaker/vendor/installer/lib/libreoffice.test.mjs desktop-bootstrap/lib/node-shim.test.mjs
       - run: node scripts/piecemaker/verify-office.mjs
@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 22
+          node-version: 24
       - name: Configure temporary build directories
         shell: bash
         run: node --input-type=module -e 'import fs from "node:fs";import path from "node:path";for(const [key,name] of Object.entries({PIECEMAKER_HOME:"preview-components",PIECEMAKER_PREBUILT_ASSET_DIR:"preview-assets",PIECEMAKER_TEST_OUTPUT:"PieceMaker-Validation"})){fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${path.join(process.env.RUNNER_TEMP,name)}\n`);}'

@@ -78,7 +78,7 @@
 
 #### npm
 
-Попробовать CloudCLI UI можно сразу через **npx** (требуется **Node.js** v22+):
+Попробовать CloudCLI UI можно сразу через **npx** (требуется **Node.js** v24+):
 
 ```bash
 npx @cloudcli-ai/cloudcli

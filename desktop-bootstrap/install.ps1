@@ -4,8 +4,8 @@ $ErrorActionPreference = 'Stop'
 
 $repo = if ($env:PIECEMAKER_REPO) { $env:PIECEMAKER_REPO } else { 'PieceMaker-Legal/piecemaker-droit-francais' }
 $bootstrapHome = if ($env:PIECEMAKER_BOOTSTRAP_HOME) { $env:PIECEMAKER_BOOTSTRAP_HOME } else { Join-Path $env:USERPROFILE '.piecemaker\bootstrap' }
-$nodeChannel = if ($env:PIECEMAKER_NODE_CHANNEL) { $env:PIECEMAKER_NODE_CHANNEL } else { 'latest-v22.x' }
-$minNodeMajor = 22
+$nodeChannel = if ($env:PIECEMAKER_NODE_CHANNEL) { $env:PIECEMAKER_NODE_CHANNEL } else { 'latest-v24.x' }
+$minNodeMajor = 24
 
 function Say([string] $message) { Write-Host "== $message" -ForegroundColor Cyan }
 function Fail([string] $message) { Write-Host "!! $message" -ForegroundColor Red; throw $message }

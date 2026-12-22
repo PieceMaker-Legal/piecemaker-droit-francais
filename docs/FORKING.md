@@ -78,7 +78,7 @@ Replace the assets in `public/` and `electron/assets/` before distribution. Run 
 
 ## 3. Develop and build the PWA
 
-Install Node.js 22 and dependencies:
+Install Node.js 24 and dependencies:
 
 ```bash
 npm ci

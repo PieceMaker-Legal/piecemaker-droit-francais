@@ -2,7 +2,7 @@
  * Step 01 — system prerequisites.
  *
  * Read-only probe of the toolchain the rest of the installer depends on:
- * Node >= 18 (this process already proves Node exists, only the version is
+ * Node >= 24 (this process already proves Node exists, only the version is
  * checked), npm, git, Python >= 3.10 (via findPython()), LibreOffice
  * (conversion des pièces Excel/Word en PDF avant tamponnage) et pandoc/typst
  * (facultatifs, voie génération — chronologie/historique). Disk space is
@@ -23,7 +23,7 @@ export const meta = {
   description: 'Vérifie Node.js, npm, git et Python avant toute installation',
 };
 
-const MIN_NODE = '18.0.0';
+const MIN_NODE = '24.0.0';
 
 function probe(ctx) {
   const nodeVersion = process.version;

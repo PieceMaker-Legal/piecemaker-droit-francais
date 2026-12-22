@@ -1,6 +1,6 @@
 ## Essai du SDK Mistral avec connexion au compte
 
-Cet essai indépendant utilise `@mistralai/mistralai` sous Node 22 ou supérieur.
+Cet essai indépendant utilise `@mistralai/mistralai` sous Node 24 ou supérieur.
 Il ne lance pas Vibe et ne modifie pas ses fichiers, sa configuration ou ses identifiants.
 
 Sur Windows, extraire entièrement l’artefact `Mistral-SDK-Windows-x64`, puis
