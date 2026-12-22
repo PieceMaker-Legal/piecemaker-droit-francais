@@ -2073,6 +2073,7 @@ export type { DocxEditAnnotation, DocxReview } from '@piecemaker/docx-review';
 
 export type ArtifactSummary = {
   id: string;
+  format?: 'docx' | 'file';
   url: string;
   title: string;
   description: string;
@@ -2083,6 +2084,7 @@ export type ArtifactSummary = {
 };
 
 export type ArtifactDetail = ArtifactSummary & {
+  created_at?: string;
   format?: 'docx';
   document_path?: string | null;
   versions: { version: number; label: string | null; published_at: string }[];

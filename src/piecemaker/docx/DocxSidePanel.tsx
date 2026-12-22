@@ -1,4 +1,4 @@
-import { BookOpen, LayoutDashboard, ListTree, MessageSquareText, Plus, Scale, Workflow, type LucideIcon } from 'lucide-react';
+import { BookOpen, LayoutDashboard, ListTree, MessageSquareText, Plus, Scale, Table2, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -10,10 +10,11 @@ import { ActionMenu, LLMProviderLogo } from '@/shared/ui';
 
 export type DocxPanelTab = 'outline' | 'chat' | 'comments' | 'fiche' | 'sources' | 'workflows' | 'custom';
 
-type OptionalTab = Exclude<DocxPanelTab, 'chat'>;
+type OptionalTab = Exclude<DocxPanelTab, 'chat'> | 'review';
 
 /** The tabs the "+" button offers; the chat is always there, leftmost. */
 const TABS: { id: OptionalTab; label: string; icon?: LucideIcon; menuIcon: LucideIcon; plugin?: string }[] = [
+  { id: 'review', label: 'Tabular Review', plugin: 'piecemaker-tabular-review', menuIcon: Table2 },
   { id: 'comments', label: 'Commentaires', icon: MessageSquareText, menuIcon: MessageSquareText },
   { id: 'outline', label: 'Plan', icon: ListTree, menuIcon: ListTree },
   { id: 'fiche', label: 'Parties', plugin: 'piecemaker-dossier', menuIcon: Scale },
@@ -48,25 +49,26 @@ export function DocxSidePanel({ tab, ide, provider, onTab, counts, children }: {
   useEffect(() => writePinned(pinned), [pinned]);
   // A tab opened by the document itself (a comment answered, a source clicked)
   // becomes a fixed tab, as if it had been picked from the "+" menu.
-  if (tab !== 'chat' && !pinned.includes(tab)) setPinned([...pinned, tab]);
+  if (selected !== 'chat' && selected !== 'web' && !pinned.includes(selected)) setPinned([...pinned, selected]);
+  const select = (id: OptionalTab) => id === 'review' ? review?.select() : onTab(id);
   const open = (id: OptionalTab) => {
     if (!pinned.includes(id)) setPinned([...pinned, id]);
-    onTab(id);
+    select(id);
   };
   const close = (id: OptionalTab) => {
     setPinned(pinned.filter((entry) => entry !== id));
-    if (tab === id) onTab('chat');
+    if (selected === id) onTab('chat');
   };
-  const available = TABS.filter(({ id }) => !pinned.includes(id) && id !== tab);
+  const tabs = TABS.filter(({ id }) => id !== 'review' || review);
+  const available = tabs.filter(({ id }) => !pinned.includes(id));
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" data-docx-side-panel data-tab={selected}>
       <div className="flex shrink-0 items-center gap-0.5 border-b border-border px-1.5 py-1">
         <div role="tablist" aria-label="Volet du document" className="flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
           <IdeTab label="Chat" logo={<LLMProviderLogo provider={provider} className="h-3.5 w-3.5" />} selected={selected === 'chat'} onSelect={() => onTab('chat')} />
-          {review?.tab}
           {web && <WebTab web={web} />}
-          {TABS.filter(({ id }) => pinned.includes(id) || id === tab).map(({ id, label, icon, plugin }) => (
-            <IdeTab key={id} label={label} icon={icon} plugin={plugin} selected={selected === id} count={counts[id]} onSelect={() => onTab(id)} onClose={() => close(id)} />
+          {tabs.filter(({ id }) => pinned.includes(id)).map(({ id, label, icon, plugin }) => (
+            <IdeTab key={id} label={label} icon={icon} plugin={plugin} selected={selected === id} count={id === 'review' ? undefined : counts[id]} onSelect={() => select(id)} onClose={() => close(id)} />
           ))}
         </div>
         {available.length > 0 && <ActionMenu
@@ -79,8 +81,8 @@ export function DocxSidePanel({ tab, ide, provider, onTab, counts, children }: {
           triggerClassName="h-8 w-8 shrink-0 text-muted-foreground"
           items={available.map(({ id, label, menuIcon }) => ({
             key: id,
-            label: counts[id] ? `${label} (${counts[id]})` : label,
-            description: id === 'custom' ? 'Affiche l’artefact enregistré comme vue du projet' : undefined,
+            label: id !== 'review' && counts[id] ? `${label} (${counts[id]})` : label,
+            description: id === 'custom' ? 'Affiche l’artefact de votre choix' : undefined,
             icon: menuIcon,
             onSelect: () => open(id),
           }))}

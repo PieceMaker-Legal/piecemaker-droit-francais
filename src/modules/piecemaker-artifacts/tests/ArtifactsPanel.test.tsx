@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { SessionArtifacts } from '@/modules/piecemaker-artifacts';
-import { ProjectArtifact, ProjectCustomView } from '@/modules/piecemaker-artifacts/ArtifactsPanel';
+import { ProjectArtifact, ProjectChosenView, ProjectCustomView } from '@/modules/piecemaker-artifacts/ArtifactsPanel';
 import { ThemeProvider } from '@/shared/context/ThemeContext';
 import type { ArtifactThread } from '@/shared/types';
 import { mount, unmount } from '@/../plugins/piecemaker-artifacts/src/index';
@@ -100,6 +100,29 @@ test('the Agent view loads the latest version and waits for its ready signal', a
     data: { channel: 'piecemaker-artifact', op: 'ready' },
   }));
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+});
+
+test('the Word panel shows the chosen HTML artifact and remembers the choice', async () => {
+  const project = '/dossiers/choix-fictif';
+  const page = { id: 'tableau-fictif', title: 'Tableau fictif', version: 1, url: 'piecemaker://artifact/tableau-fictif', data_stamp: 0, created_at: '2026-01-01' };
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    const { pathname } = new URL(input, 'http://localhost');
+    if (pathname.endsWith('/vue-personnalisee')) return Response.json({ error: 'absent', code: 'not_found' }, { status: 404 });
+    if (pathname.endsWith('/artifacts')) return Response.json([page, { ...page, id: 'note-word', title: 'Note Word', format: 'docx' }]);
+    if (pathname.endsWith('/tableau-fictif')) return Response.json({ ...page, versions: [{ version: 1, published_at: '2026-01-01' }] });
+    if (pathname.endsWith('/frame')) return Response.json({ src: '/frame-tableau' });
+    return Response.json([]);
+  }));
+  const view = <ThemeProvider><ProjectChosenView project={project} /></ThemeProvider>;
+  const { unmount: close } = render(view);
+  await screen.findByRole('option', { name: 'Tableau fictif' });
+  expect(screen.queryByRole('option', { name: 'Note Word' })).toBeNull();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Artefact affiché' }), { target: { value: page.id } });
+  await screen.findByTitle('Tableau fictif');
+  close();
+  render(view);
+  await screen.findByTitle('Tableau fictif');
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Artefact affiché' }).value).toBe(page.id);
 });
 
 test('the original gallery opens HTML and Word artifacts from the thread', async () => {

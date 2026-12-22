@@ -42,7 +42,7 @@ import { useSelectedProvider } from '@/shared/selectedProvider';
 import type { CodeEditorFile } from '@/shared/types';
 
 // Imported lazily: the artifacts panel itself opens .docx artifacts with this viewer.
-const ProjectCustomView = lazy(() => import('@/modules/piecemaker-artifacts/ArtifactsPanel').then((module) => ({ default: module.ProjectCustomView })));
+const ProjectChosenView = lazy(() => import('@/modules/piecemaker-artifacts/ArtifactsPanel').then((module) => ({ default: module.ProjectChosenView })));
 
 const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const VERSION_POLL_MS = 1000;
@@ -957,7 +957,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (!loaded) return null;
     if (tab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} demande={demandeChat} onDemandeEnvoyee={() => setDemandeChat(null)} /> : null;
     if (tab === 'outline') return <div ref={outlineHostRef} className="h-full" />;
-    if (tab === 'custom') return projectPath ? <Suspense fallback={null}><ProjectCustomView key={projectPath} project={projectPath} /></Suspense> : null;
+    if (tab === 'custom') return projectPath ? <Suspense fallback={null}><ProjectChosenView key={projectPath} project={projectPath} /></Suspense> : null;
     const pending = review?.annotations.filter((edit) => edit.status === 'pending') ?? [];
     const revisionIds = new Set(pending.flatMap((edit) => [edit.del_w_id, edit.ins_w_id]));
     const native = trackedChanges.filter((entry) => entry.part !== BODY_PART || ![entry.revisionId, ...(entry.coalescedRevisionIds ?? [])].some((id) => revisionIds.has(String(id))));

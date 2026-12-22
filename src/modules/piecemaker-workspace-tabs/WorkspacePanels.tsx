@@ -63,11 +63,12 @@ function useChatTools(ide: boolean, projectId: string | undefined, reviewEnabled
   const [reviewOpen, setReviewOpen] = useState<boolean | null>(null);
   if (!reviewEnabled && reviewOpen !== null) setReviewOpen(null);
   const reviewActive = Boolean(reviewEnabled && reviewOpen && !web?.active);
+  const selectReview = () => { web?.select(false); setReviewOpen(true); };
   const review = reviewEnabled ? {
     active: reviewActive,
+    select: selectReview,
     close: () => { if (reviewOpen) setReviewOpen(false); },
-    tab: <IdeTab label="Tabular Review" plugin="piecemaker-tabular-review" selected={reviewActive}
-      onSelect={() => { web?.select(false); setReviewOpen(true); }} />,
+    tab: <IdeTab label="Tabular Review" plugin="piecemaker-tabular-review" selected={reviewActive} onSelect={selectReview} />,
   } : undefined;
   return { target, setTarget, web, capture, review, reviewOpen };
 }

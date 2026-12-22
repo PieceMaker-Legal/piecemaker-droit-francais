@@ -3,7 +3,7 @@ import { createContext, type ReactNode } from 'react';
 import type { IdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
 
 export type IdeChat = {
-  review?: { active: boolean; tab: ReactNode; close: () => void };
+  review?: { active: boolean; tab: ReactNode; select: () => void; close: () => void };
   web?: IdeWeb | null;
   target: HTMLElement | null;
   sessionId: string | null;

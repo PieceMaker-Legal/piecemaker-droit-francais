@@ -16,6 +16,7 @@ async function artifactRequest<T>(projectPath: string, route = '', body?: unknow
 }
 
 export const artifactsApi = {
+  list: (project: string) => artifactRequest<ArtifactSummary[]>(project),
   forSession: (project: string, sessionId: string) => artifactRequest<ArtifactSummary[]>(project, `/session/${encodeURIComponent(sessionId)}`),
   detail: (project: string, id: string) => artifactRequest<ArtifactDetail>(project, `/${encodeURIComponent(id)}`),
   customView: (project: string) => artifactRequest<ArtifactDetail & { created_at: string }>(project, '/vue-personnalisee').catch((error: Error & { code?: string }) => {

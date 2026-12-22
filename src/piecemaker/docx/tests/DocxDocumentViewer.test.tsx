@@ -946,7 +946,7 @@ test('affiche les outils Word dans la colonne IDE sans créer un autre chat', as
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   const target = document.createElement('div');
   const web = { url: new URL('https://example.org/'), active: false, select: vi.fn(), close: vi.fn() };
-  const review = { active: false, close: vi.fn(), tab: <button role="tab">Tabular Review</button> };
+  const review = { active: false, select: vi.fn(), close: vi.fn(), tab: null };
   const viewer = (visible: boolean) => (
     <IdeContext.Provider value={{ visible, target, web, review, projectId: 'project-1', sessionId: 'session-1', setPath: vi.fn() }}>
       <DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={vi.fn()} />
@@ -964,8 +964,14 @@ test('affiche les outils Word dans la colonne IDE sans créer un autre chat', as
   const webTab = tools.getByRole('tab', { name: 'Web' });
   const order = tools.getAllByRole('tab');
   const chatIndex = order.indexOf(tools.getByRole('tab', { name: 'Chat' }));
-  assert.equal(order.indexOf(tools.getByRole('tab', { name: 'Tabular Review' })), chatIndex + 1);
-  assert.equal(order.indexOf(webTab), chatIndex + 2);
+  assert.equal(order.indexOf(webTab), chatIndex + 1);
+  assert.equal(tools.queryByRole('tab', { name: 'Tabular Review' }), null);
+  fireEvent.click(tools.getByRole('button', { name: 'Ajouter un onglet' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Tabular Review' }));
+  assert.equal(review.select.mock.calls.length, 1);
+  assert.ok(tools.getByRole('tab', { name: 'Tabular Review' }));
+  fireEvent.click(tools.getByRole('button', { name: 'Fermer l’onglet Tabular Review' }));
+  assert.equal(tools.queryByRole('tab', { name: 'Tabular Review' }), null);
   fireEvent.click(webTab);
   assert.deepEqual(web.select.mock.calls, [[true]]);
   assert.equal(tools.queryByText('nouveau chat'), null);

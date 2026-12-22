@@ -66,14 +66,39 @@ function ReviewedPage({ project, detail, version, reviewing }: {
   );
 }
 
-export function ProjectCustomView({ project }: { project: string }) {
-  const load = useCallback(() => artifactsApi.customView(project), [project]);
+export function ProjectCustomView({ project, artifactId }: { project: string; artifactId?: string }) {
+  const load = useCallback((): Promise<ArtifactDetail | null> => artifactId ? artifactsApi.detail(project, artifactId) : artifactsApi.customView(project), [artifactId, project]);
   const { value, error, refresh } = useArtifactResource(load, true);
   return <div className="flex h-full min-h-0 flex-col" role="tabpanel" aria-label="Vue personnalisée">
     {error && <ArtifactState error={error} retry={() => void refresh()} />}
     {!error && value === undefined && <ArtifactState />}
     {!error && value === null && <ArtifactState empty="Demandez à l’agent de créer la vue personnalisée avec Artifact save_view." />}
-    {value && <ReviewedPage key={`${value.created_at}:${value.version}`} project={project} detail={value} version={value.version} reviewing={false} />}
+    {value && <ReviewedPage key={`${value.id}:${value.created_at}:${value.version}`} project={project} detail={value} version={value.version} reviewing={false} />}
+  </div>;
+}
+
+const CHOSEN_VIEW_KEY = 'piecemaker-custom-view:';
+
+export function ProjectChosenView({ project }: { project: string }) {
+  const [chosen, setChosen] = useState(() => localStorage.getItem(CHOSEN_VIEW_KEY + project) ?? '');
+  const load = useCallback(() => artifactsApi.list(project), [project]);
+  const { value: artifacts, error, refresh } = useArtifactResource(load, true);
+  const pages = artifacts?.filter(({ format }) => !format) ?? [];
+  const choose = (id: string) => {
+    setChosen(id);
+    localStorage.setItem(CHOSEN_VIEW_KEY + project, id);
+  };
+  return <div className="flex h-full min-h-0 flex-col">
+    <div className="border-b border-border p-2">
+      <select aria-label="Artefact affiché" value={chosen} onChange={(event) => choose(event.target.value)}
+        className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+        <option value="">Vue du projet (créée par l’agent)</option>
+        {chosen && !pages.some(({ id }) => id === chosen) && <option value={chosen}>{artifacts ? 'Artefact introuvable' : 'Chargement…'}</option>}
+        {pages.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+      </select>
+    </div>
+    {error && <ArtifactState error={error} retry={() => void refresh()} />}
+    <div className="min-h-0 flex-1"><ProjectCustomView key={chosen} project={project} artifactId={chosen || undefined} /></div>
   </div>;
 }
 
