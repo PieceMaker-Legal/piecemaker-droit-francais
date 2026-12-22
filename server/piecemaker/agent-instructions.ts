@@ -58,6 +58,7 @@ const PREVIOUS_DELEGATION_LINE = '- Index des pièces → sous-agent index-maker
 const CATALA_DELEGATION_LINE = '- Index des pièces → sous-agent index-maker ; programme Catala d’un acte → sous-agent reasoning-maker, puis premise-maker pour ses prémisses ; question de droit → sous-agent research-maker ; examen complet d’un point de droit dans la jurisprudence → sous-agent deep-research-maker. Lis leur compte rendu et la vérification qui le suit ; relance le sous-agent si une erreur subsiste. Sans sous-agent activé, fais-le toi-même avec le skill.';
 const MAKERS_DELEGATION_LINE = '- Index des pièces → sous-agent index-maker ; prémisses d’un programme Catala → sous-agent premise-maker ; question de droit → sous-agent research-maker ; examen complet d’un point de droit dans la jurisprudence → sous-agent deep-research-maker. Lis leur compte rendu et la vérification qui le suit ; relance le sous-agent si une erreur subsiste. Sans sous-agent activé, fais-le toi-même avec le skill.';
 const DELEGATION_LINE = '- Question de droit → sous-agent research-maker. Lis son compte rendu et la vérification qui le suit ; relance-le si une erreur subsiste. Sans sous-agent activé, fais-le toi-même avec les outils MCP legifrance.';
+const INDEX_LINE = '- Question qui croise plusieurs pièces (version applicable, avenants, contradictions, chronologie) ou fait à retrouver dans un gros dossier → lis d’abord .piecemaker/okf/dossier.md s’il existe, puis rouvre la pièce avant de la citer. Pièce déjà connue → ouvre-la directement.';
 const SKILL_PIECEMAKER_LINE = '- Pièces, index, chronologie, base du dossier, conversion, volets, bordereau, tabular review, échéances, raisonnement → skill piecemaker';
 const FEATURE_REASONING_LINE = '- Pièces, index, chronologie, base du dossier, conversion, volets, bordereau, tabular review, échéances, raisonnement → outil Feature : quickstart, puis lis les pages qu’il indique';
 const PIECEMAKER_LINE = '- Pièces, index, chronologie, base du dossier, conversion, volets, bordereau, tabular review, échéances → outil Feature : quickstart, puis lis les pages qu’il indique';
@@ -72,6 +73,7 @@ const TOOLS_RULE_LINES = [
   '- Page à regarder ou à utiliser (synthèse visuelle, tableau de bord, suivi, présentation) → outil Artifact : quickstart, puis skill creation-artifacts',
   '- Instruction, gabarit ou skill personnels → skill ajout-de-fonctionnalites',
   '- Textes, jurisprudence, BODACC → outils MCP legifrance, sans skill',
+  INDEX_LINE,
   DELEGATION_LINE,
   HELP_LINE,
 ];
@@ -123,18 +125,18 @@ const withToolsRule = (content: string) => {
   return content.endsWith('\n') ? content + rule + lineEnd : content + lineEnd + rule;
 };
 
-const withDelegationRule = (content: string) => {
+const withToolLine = (content: string, toolLine: string) => {
   const lines = content.split('\n');
   const bare = lines.map((line) => line.replace(/\r$/, ''));
   const anchor = bare.indexOf(HELP_LINE);
-  if (!bare.includes(TEMPLATE_HEADER) || bare.includes(DELEGATION_LINE) || anchor < 0) return content;
-  lines.splice(anchor, 0, DELEGATION_LINE + (lines[anchor].endsWith('\r') ? '\r' : ''));
+  if (!bare.includes(TEMPLATE_HEADER) || bare.includes(toolLine) || anchor < 0) return content;
+  lines.splice(anchor, 0, toolLine + (lines[anchor].endsWith('\r') ? '\r' : ''));
   return lines.join('\n');
 };
 
 const refreshRules = async (agentsPath: string) => {
   const content = await readFile(agentsPath, 'utf8');
-  const next = withDelegationRule(withToolsRule(content.split('\n').map((line) => {
+  const next = [INDEX_LINE, DELEGATION_LINE].reduce(withToolLine, withToolsRule(content.split('\n').map((line) => {
     const updated = RULE_UPDATES.get(line.replace(/\r$/, ''));
     const current = updated ?? line.replace(/\r$/, '');
     const ending = line.endsWith('\r') ? '\r' : '';

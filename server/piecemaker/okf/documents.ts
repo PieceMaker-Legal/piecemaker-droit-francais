@@ -112,7 +112,7 @@ export function renderDocument(document: IndexDocument): string {
 }
 
 export function renderDocuments(documents: IndexDocument[]): Map<string, string> {
-  const line = (document: IndexDocument): string => `- [${document.title.replace(/[[\]]/g, '')}](${encodeURI(document.file)})${[document.date, document.nature].filter(Boolean).length ? ` — ${[document.date, document.nature].filter(Boolean).join(' · ')}` : ''}`;
+  const line = (document: IndexDocument): string => `- [${document.title.replace(/[[\]]/g, '')}](${encodeURI(document.file)}) — ${[document.date, document.nature, `\`${document.resource}\``].filter(Boolean).join(' · ')}`;
   const index = [
     '# Documents',
     'Fiches générées depuis le Case index, une par pièce d’un dossier de type pièces. Ne les modifiez pas ici : corrigez le Case index (`pm dossier case-index`).',

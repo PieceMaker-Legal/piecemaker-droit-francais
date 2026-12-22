@@ -119,6 +119,14 @@ test('drops raisonnement from the Feature line of a previous template', () => wi
   assert.equal(await read(root, 'AGENTS.md'), `${template}\n`);
 }));
 
+test('adds the case index line once to an AGENTS.md written from a previous template', () => withProject(async (root) => {
+  const previous = agentInstructionsTemplate().split('\n').filter((line) => !line.includes('okf/dossier.md')).join('\n');
+  await writeFile(path.join(root, 'AGENTS.md'), previous);
+  await ensureAgentInstructionFiles(root, SHARED);
+  await ensureAgentInstructionFiles(root, SHARED);
+  assert.equal((await read(root, 'AGENTS.md')).split('okf/dossier.md').length, 2);
+}));
+
 test('adds the tools rule once to an AGENTS.md written from the template and keeps custom lines', () => withProject(async (root) => {
   const template = agentInstructionsTemplate();
   const withoutToolsRule = template.slice(0, template.indexOf('\n6° Outils:'));
