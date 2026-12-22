@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { DocxEditor, type DocxEditorRef } from '@eigenpal/docx-editor-react';
 import { parseDocx, type Document as DocxModel } from '@eigenpal/docx-editor-core';
 import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
@@ -37,7 +37,12 @@ import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
 import { DocxParties } from '@/piecemaker/docx/DocxParties';
 import { DocxProposalsTab } from '@/piecemaker/docx/DocxProposalsTab';
 import { DocxWorkflowsTab } from '@/piecemaker/docx/DocxWorkflowsTab';
+import { useOptionalProjectMainState } from '@/piecemaker/projectState';
+import { useSelectedProvider } from '@/shared/selectedProvider';
 import type { CodeEditorFile } from '@/shared/types';
+
+// Imported lazily: the artifacts panel itself opens .docx artifacts with this viewer.
+const ProjectCustomView = lazy(() => import('@/modules/piecemaker-artifacts/ArtifactsPanel').then((module) => ({ default: module.ProjectCustomView })));
 
 const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const VERSION_POLL_MS = 1000;
@@ -280,9 +285,12 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const ide = useContext(IdeContext);
+  const main = useOptionalProjectMainState();
+  const selectedProvider = useSelectedProvider();
+  const projectPath = main?.selectedProject?.projectId === projectId ? main?.selectedProject?.fullPath : undefined;
   const [localOpen, setPanelOpen] = useState(true);
   const panelOpen = ide ? ide.visible : localOpen;
-  const [localTab, setLocalTab] = useState<DocxPanelTab>('comments');
+  const [localTab, setLocalTab] = useState<DocxPanelTab>('chat');
   const [ideTab, setIdeTab] = useState<DocxPanelTab>('chat');
   const [parallelTab, setParallelTab] = useState<DocxPanelTab>('chat');
   const panelTab = ide ? ideTab : localTab;
@@ -949,6 +957,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     if (!loaded) return null;
     if (tab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} demande={demandeChat} onDemandeEnvoyee={() => setDemandeChat(null)} /> : null;
     if (tab === 'outline') return <div ref={outlineHostRef} className="h-full" />;
+    if (tab === 'custom') return projectPath ? <Suspense fallback={null}><ProjectCustomView key={projectPath} project={projectPath} /></Suspense> : null;
     const pending = review?.annotations.filter((edit) => edit.status === 'pending') ?? [];
     const revisionIds = new Set(pending.flatMap((edit) => [edit.del_w_id, edit.ins_w_id]));
     const native = trackedChanges.filter((entry) => entry.part !== BODY_PART || ![entry.revisionId, ...(entry.coalescedRevisionIds ?? [])].some((id) => revisionIds.has(String(id))));
@@ -1057,7 +1066,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const renderPanel = (second = false) => {
     const currentTab = second ? parallelTab : panelTab;
     return (
-      <DocxSidePanel ide={second ? ide?.parallel : ide} tab={currentTab} onTab={(tab) => {
+      <DocxSidePanel ide={second ? ide?.parallel : ide} tab={currentTab} provider={(!second && main?.selectedSession?.__provider) || selectedProvider} onTab={(tab) => {
         if (tab === 'sources' || tab === 'fiche') setIdentityLookup({ projectId, filePath: file.path, target: null });
         openPanel(tab, second);
       }} counts={{ comments: commentCount }}>

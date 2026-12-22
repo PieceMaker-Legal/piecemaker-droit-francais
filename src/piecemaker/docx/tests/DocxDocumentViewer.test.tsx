@@ -174,6 +174,7 @@ beforeEach(() => {
   vi.mocked(documentTargetFromEvent).mockReturnValue(undefined);
   scrollToChangeId.mockImplementation(() => true);
   footerViews.clear();
+  localStorage.setItem('piecemaker-docx-panel-tabs', JSON.stringify(['comments', 'outline', 'fiche', 'sources', 'workflows']));
 });
 
 afterEach(() => {
@@ -340,7 +341,7 @@ test('keeps paragraph borders inside their paginated fragment', () => {
   assert.match(css, /\.paged-editor__pages \.layout-paragraph-border\s*\{\s*top:\s*0 !important;\s*bottom:\s*0 !important;/);
 });
 
-test('shows the number of comment threads on the comments tab, active by default', async () => {
+test('shows the number of comment threads on the comments tab, the chat being active by default', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
 
   render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
@@ -351,7 +352,29 @@ test('shows the number of comment threads on the comments tab, active by default
   const commentsTab = screen.getByRole('tab', { name: /Commentaires/ });
   assert.equal(commentsTab.textContent, '2');
   assert.equal(commentsTab.getAttribute('aria-label'), 'Commentaires 2');
-  assert.equal(commentsTab.getAttribute('aria-selected'), 'true');
+  assert.equal(commentsTab.getAttribute('aria-selected'), 'false');
+  assert.equal(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
+});
+
+test('the panel starts with the chat alone; the + button pins a tab, which can be closed', async () => {
+  localStorage.removeItem('piecemaker-docx-panel-tabs');
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
+  render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
+
+  const tablist = await screen.findByRole('tablist', { name: 'Volet du document' });
+  assert.deepEqual(within(tablist).getAllByRole('tab').map((tab) => tab.getAttribute('aria-label')), ['Chat']);
+  assert.equal(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ajouter un onglet' }));
+  assert.ok(screen.getByRole('menuitem', { name: /Vue personnalisée/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Plan' }));
+  assert.equal(screen.getByRole('tab', { name: 'Plan' }).getAttribute('aria-selected'), 'true');
+  assert.deepEqual(JSON.parse(localStorage.getItem('piecemaker-docx-panel-tabs')!), ['outline']);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Fermer l’onglet Plan' }));
+  assert.equal(screen.queryByRole('tab', { name: 'Plan' }), null);
+  assert.equal(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected'), 'true');
+  assert.deepEqual(JSON.parse(localStorage.getItem('piecemaker-docx-panel-tabs')!), []);
 });
 
 test('only the panel button, then close, sit at the end of the formatting bar', async () => {
@@ -525,7 +548,7 @@ test('the panel opens on the stacked comment list and a click goes to the commen
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   render(<DocxDocumentViewer file={{ name: 'sample.docx', path: '/case/sample.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
   Element.prototype.scrollIntoView = vi.fn();
-  await screen.findByRole('tab', { name: /Commentaires/, selected: true });
+  fireEvent.click(await screen.findByRole('tab', { name: /Commentaires/ }));
   fireEvent.click(screen.getByRole('button', { name: 'emit-comments' }));
   const threads = screen.getAllByTitle('Voir dans le document');
   assert.equal(threads.length, 2);
@@ -761,7 +784,7 @@ test('sends the text selected in the document to the panel chat', async () => {
   window.addEventListener('piecemaker:chat-pick', onPick);
   try {
     render(<DocxDocumentViewer file={{ name: 'note.docx', path: '/case/note.docx' }} projectId="project-1" isSidebar onClose={() => undefined} />);
-    await screen.findByRole('tab', { name: /Commentaires/, selected: true });
+    fireEvent.click(await screen.findByRole('tab', { name: /Commentaires/ }));
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
     selectedText.value = 'Jean Dupont cède ses parts à Société Exemple SAS.';
     fireEvent.mouseUp(screen.getByTestId('eigenpal-body-view'));
