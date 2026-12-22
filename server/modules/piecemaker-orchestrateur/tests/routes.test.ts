@@ -143,3 +143,22 @@ test('L’état de l’agent central donne l’identifiant du projet de chaque f
   assert.equal(result.status, 200);
   assert.deepEqual(result.value.projectIds, { [dupont]: 'p-dupont' });
 });
+
+test('L’état de l’agent central lit la liste des projets une seule fois pour tous les dossiers', async () => {
+  const central = '/dossier-fictif/central';
+  const dossiers = Array.from({ length: 50 }, (_, index) => ({ path: `/dossier-fictif/affaire-${index}` }));
+  const state = async () => ({ central: true, dossiers, threads: [] });
+  const service = { state, isCentral: (project: string) => project === central } as unknown as Parameters<typeof createOrchestratorRouter>[0];
+  const getProjectPaths = mock.fn(() => [
+    ...dossiers.map((dossier, index) => ({ project_id: `p${index}`, project_path: dossier.path })),
+    { project_id: 'doublon', project_path: dossiers[0].path },
+  ]);
+  const router = createOrchestratorRouter(service, { getProjectPaths });
+  const value = await new Promise<{ projectIds: Record<string, string> }>((resolve, reject) => {
+    const req = { method: 'GET', url: '/state', query: { project: central }, headers: {}, user: { id: 7 } };
+    const res = { status() { return res; }, json: resolve };
+    router(req as unknown as express.Request, res as unknown as express.Response, error => reject(error ?? new Error('Route absente.')));
+  });
+  assert.deepEqual(value.projectIds, Object.fromEntries(dossiers.map((dossier, index) => [dossier.path, `p${index}`])));
+  assert.ok(getProjectPaths.mock.callCount() <= 2);
+});

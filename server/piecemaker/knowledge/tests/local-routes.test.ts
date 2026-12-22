@@ -312,3 +312,19 @@ test('GET /pieces renvoie les pièces du dossier et leur état de conversion', a
     assert.deepEqual(await response.json(), { pieces: [{ path: 'project-alpha/01.pdf', status: 'pending', markdown: null, conversionFailure: null }] });
   });
 });
+
+test('une page web étrangère au poste est refusée, l’interface locale est acceptée', async () => {
+  const { app, calls } = harness();
+  await withServer(app, async (base) => {
+    const sql = (origin: string) => fetch(`${base}/sql`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin },
+      body: JSON.stringify({ requete: 'SELECT 1' }),
+    });
+    for (const origin of ['https://exemple.test', 'http://localhost.exemple.test', 'null']) {
+      assert.equal((await sql(origin)).status, 403);
+    }
+    assert.equal(calls.sql.length, 0);
+    assert.equal((await sql('http://localhost:5173')).status, 200);
+  });
+});

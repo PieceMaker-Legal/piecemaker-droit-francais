@@ -65,7 +65,8 @@ export function createOrchestratorRouter(service: Service, projects: Projects, b
     const state = await service.state(root, user?.id ?? null);
     if (!state.central) return state;
     const folders = new Set([...state.dossiers.map(dossier => dossier.path), ...state.threads.map(thread => thread.projectPath)]);
-    return { ...state, projectIds: Object.fromEntries([...folders].map(folder => [folder, projectId(folder)])) };
+    const ids = new Map(projects.getProjectPaths().slice().reverse().map(row => [real(row.project_path), row.project_id]));
+    return { ...state, projectIds: Object.fromEntries([...folders].map(folder => [folder, ids.get(real(folder)) ?? null])) };
   }));
   router.get('/session', route(root => ({ sessionId: service.sessionId(root) })));
   router.post('/session', route((root, { user }) => service.session(root, user?.id ?? null)));
