@@ -505,6 +505,32 @@ test('ArtifactData keeps a versioned database per artifact', async () => {
   assert.match((await call('ArtifactData', { action: 'get', url: 'piecemaker://artifact/absent-000000', collection: 'items', doc_id: 'kbis' })).text, /No artifact found at/);
 });
 
+test('ArtifactComments.annotate points to the artifact list for an unknown artifact', async () => {
+  const { call } = await connect();
+  assert.deepEqual(await call('ArtifactComments', { action: 'annotate', url: 'piecemaker://artifact/missing' }), {
+    error: true, text: 'not_found: No artifact found at piecemaker://artifact/missing. Call artifacts.Artifact.list to see the artifact links.',
+  });
+});
+
+for (const source of ['example.docx', 'example.pdf', 'custom view']) {
+  test(`ArtifactComments.annotate rejects ${source} before display`, async () => {
+    const { call, write, calls } = await connect();
+    let url;
+    if (source === 'custom view') {
+      write('page.html', PAGE);
+      url = urlIn((await call('Artifact', { action: 'save_view', file_path: 'page.html' })).text);
+    } else {
+      write(source, 'Example');
+      write('.piecemaker/artifacts/items/example/artifact.json', JSON.stringify({ id: 'example', document: source }));
+      url = 'piecemaker://artifact/example';
+    }
+    assert.deepEqual(await call('ArtifactComments', { action: 'annotate', url }), {
+      error: true, text: 'This artifact has no comments pane. Call artifacts.Artifact.open to show it.',
+    });
+    assert.deepEqual(calls, []);
+  });
+}
+
 test('ArtifactComments opens the requested version and reads and answers saved review threads', async () => {
   const { call, write, calls, root } = await connect();
   write('page.html', PAGE);
@@ -514,7 +540,9 @@ test('ArtifactComments opens the requested version and reads and answers saved r
   await call('Artifact', { url, file_path: 'page.html' });
 
   const annotate = await call('ArtifactComments', { action: 'annotate', url, ver: 1 });
-  assert.equal(annotate.error, false, annotate.text);
+  assert.deepEqual(annotate, {
+    error: false, text: `Comments pane opened for ${url} (version 1). After the lawyer comments, call artifacts.ArtifactComments.read to read the feedback.`,
+  });
   assert.deepEqual(calls[0].slice(0, 4), ['tab', 'afficher', 'artifacts', `${id}@v1`]);
   assert.equal((await call('ArtifactComments', { action: 'annotate', url, ver: 99 })).error, true);
   assert.equal(calls.length, 1);
@@ -661,9 +689,11 @@ test('open reports an unconfirmed display without CLI output', async () => {
   const { call, write } = await connect({ pmResult: { code: 1, stderr: 'Affichage non confirmé.' } });
   write('page.html', PAGE);
   const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
-  assert.deepEqual(await call('Artifact', { action: 'open', url }), {
+  const expected = {
     error: true, text: `not_confirmed: The PieceMaker app did not confirm the display of ${url}. No app window is open on this case. Ask the lawyer to open the case in the app. Then call again.`,
-  });
+  };
+  assert.deepEqual(await call('Artifact', { action: 'open', url }), expected);
+  assert.deepEqual(await call('ArtifactComments', { action: 'annotate', url }), expected);
 });
 
 test('open shows the Artifacts tab on the artifact, pin and delete', async () => {

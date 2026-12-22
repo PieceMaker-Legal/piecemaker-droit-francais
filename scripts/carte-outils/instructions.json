@@ -1714,7 +1714,7 @@
     {
       "id": "mcp-artifacts--open-error",
       "titre": "Affichage non confirmé",
-      "quand": "Lors de l’appel à artifacts.Artifact.open.",
+      "quand": "Lors de l’appel à artifacts.Artifact.open ou artifacts.ArtifactComments.annotate.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -2284,7 +2284,7 @@
     {
       "id": "mcp-artifacts--publish-url",
       "titre": "Lien inconnu",
-      "quand": "Quand read, list, publish, save_view, delete, open, pin, unpin, une action d’ArtifactData ou ArtifactComments.read, reply ou resolve vise un artefact inconnu.",
+      "quand": "Quand read, list, publish, save_view, delete, open, pin, unpin, une action d’ArtifactData ou une action d’ArtifactComments vise un artefact inconnu.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -2740,7 +2740,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "Read the lawyer's feedback with ArtifactComments read."
+      "ancre": "Comments pane opened for"
     },
     {
       "id": "mcp-artifacts--description-de-l-outil-artifactdata",
@@ -2935,6 +2935,36 @@
       "guillemet": "'",
       "rang": 1,
       "ancre": "Thread id, from artifacts.ArtifactComments.read."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-annotate-description",
+      "titre": "Description (ArtifactComments.annotate)",
+      "quand": "Schéma d’ArtifactComments.annotate.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Show a version of an artifact page with its comments pane in the PieceMaker app so the lawyer can comment on it."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-annotate-ver",
+      "titre": "Paramètre ver (ArtifactComments.annotate)",
+      "quand": "Schéma d’ArtifactComments.annotate.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The version to show. Omit ver to show the live version."
+    },
+    {
+      "id": "mcp-artifacts--artifactcomments-annotate-no-pane",
+      "titre": "Volet indisponible (ArtifactComments.annotate)",
+      "quand": "Erreur pour un fichier ou la vue personnalisée.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "This artifact has no comments pane. Call artifacts.Artifact.open to show it."
     },
     {
       "id": "mcp-artifacts--artifactcomments-read-sans-fil",

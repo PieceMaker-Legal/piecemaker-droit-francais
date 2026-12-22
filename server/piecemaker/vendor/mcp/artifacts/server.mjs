@@ -22,6 +22,7 @@ const artifactListHint = ' Call artifacts.Artifact.list to see the artifact link
 const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false, checkListCursor: true, dataTool: 'artifacts.ArtifactData' };
 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
+const displayNotConfirmed = (url) => text(`not_confirmed: The PieceMaker app did not confirm the display of ${url}. No app window is open on this case. Ask the lawyer to open the case in the app. Then call again.`, true);
 function failure(error) {
   const message = error.code === 'invalid_argument'
     ? `Invalid arguments. ${/^(file_path|path|url):/.test(error.message) ? error.message : error.message.charAt(0).toUpperCase() + error.message.slice(1)}`
@@ -149,7 +150,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         const url = urlOf(id);
         if (isCustomView(artifacts.load(id))) return text(`Shown in the "Agent" panel ("Vue personnalisée"): ${url}.`);
         const result = await pm(caseArgs(['tab', 'afficher', 'artifacts', id]), root);
-        if (result.code !== 0) return text(`not_confirmed: The PieceMaker app did not confirm the display of ${url}. No app window is open on this case. Ask the lawyer to open the case in the app. Then call again.`, true);
+        if (result.code !== 0) return displayNotConfirmed(url);
         return text(`Shown in the Artifacts tab: ${url}.`);
       }
       const customView = action === 'save_view';
@@ -274,12 +275,12 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         return missingThread(threads);
       }
       if (action === 'annotate') {
-        if (isCustomView(artifacts.load(id))) return text('Preview: Agent › Vue personnalisée');
+        const meta = artifacts.load(id);
+        if (meta.document || isCustomView(meta)) return text('This artifact has no comments pane. Call artifacts.Artifact.open to show it.', true);
         const page = artifacts.read({ url: id, ver });
         const result = await pm(caseArgs(['tab', 'afficher', 'artifacts', `${id}@v${page.version}`]), root);
-        const output = [result.stdout, result.stderr].map((part) => String(part || '').trim()).filter(Boolean).join('\n');
-        if (result.code !== 0) return text(output || `exit code ${result.code}`, true);
-        return text(`Comments opened in PieceMaker for ${urlOf(id)} (version ${page.version}). Read the lawyer's feedback with ArtifactComments read.\n${output}`.trim());
+        if (result.code !== 0) return displayNotConfirmed(urlOf(id));
+        return text(`Comments pane opened for ${urlOf(id)} (version ${page.version}). After the lawyer comments, call artifacts.ArtifactComments.read to read the feedback.`);
       }
       required(threadId, 'thread_id', action);
       if (action === 'reply') {
@@ -295,7 +296,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         throw error;
       }
     } catch (error) {
-      if (action !== 'annotate' && error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
+      if (error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
       return failure(error);
     }
   });
