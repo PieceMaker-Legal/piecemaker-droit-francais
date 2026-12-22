@@ -4,7 +4,7 @@
 2. Décomposez la réponse en qualifications, conditions et exceptions nommées. Gardez les liens dans les expressions Catala.
 3. Une entrée est un fait typé (date, montant, durée, texte d’une clause), jamais une question. La règle le qualifie.
 4. Rattachez chaque règle à son texte, avec une citation exacte. Rattachez chaque fait à une ou plusieurs pièces, chacune avec sa citation exacte.
-5. Établissez chaque fait par les pièces. Un fait que les pièces ne prouvent pas est écarté, faute de preuve, au détriment de la partie qui le supporte (art. 1353 C. civ.). Ne le laissez pas inconnu.
+5. Établissez chaque fait par les pièces. Un fait déterminant que les pièces ne tranchent pas reste `Inconnu` : signalez-le comme à établir. La charge de la preuve (art. 1353 C. civ. ou texte spécial) est une conséquence distincte : une définition titrée et sourcée dit qui supporte le doute (`format.md`, « Fait que les pièces ne tranchent pas »).
 6. Une notion à apprécier (délai raisonnable, faute grave) est une définition argumentée, sourcée par le texte ou la jurisprudence, pas une entrée.
 7. Écrivez un scénario `#[test]` du dossier, avec les faits établis. Ajoutez un scénario seulement quand un fait contesté change l’issue.
 8. Ajoutez des assertions aux résultats attendus. Un test réussi peut confirmer une conclusion négative.
@@ -21,7 +21,7 @@ Un fait est un `contexte` du champ (`format.md`, « Faits du dossier »). Dans l
 
 Les liens fictifs de l’exemple ne constituent pas des références vérifiées. Gardez les étiquettes et exceptions dans Catala.
 
-Juste au-dessus de la ligne qui fixe un fait, écrivez une ligne par pièce : `## [Contrat](../../../pieces/contrat.md) « Le prix est de 12 000 €. »`. Le parcours montre ces pièces sous le fait ; `pm catala verifier` contrôle l'extrait.
+Dans le bloc ` ```catala ` du test, juste au-dessus de la ligne qui fixe un fait, écrivez une ligne par pièce : `## [Contrat](../../../pieces/contrat.md) « Le prix est de 12 000 €. »`. Le parcours montre ces pièces sous le fait ; `pm catala verifier` contrôle l'extrait.
 
 Le volet montre un parcours lu de haut en bas : la prétention, une étape numérotée par condition directe, puis la conclusion. L’étape dépliée montre la règle, les faits, les pièces et les conditions suivantes.
 Une étape non remplie arrête le parcours. Un « selon » ou une alternative ouvre des voies côte à côte ; la voie du scénario est mise en évidence.
