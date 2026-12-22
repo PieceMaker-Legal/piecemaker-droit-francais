@@ -3,13 +3,14 @@ import { requestJson } from '../../../src/shared/authToken.js';
 import type { DocumentType } from './document-types.js';
 
 export type OkfRelation = { relation: string; target: string; piece?: string; citation: string; origin: string; at?: string; value?: string };
-export type OkfFiche = { id: string; type: string; title: string; titleCitation?: string; description: string; resource: string; date: string; nature?: string; icon?: string; side?: string; lof?: string; generated?: { by: string; at: string }; relations: OkfRelation[] };
+export type OkfFait = { genre: string; texte: string; citation: string };
+export type OkfFiche = { id: string; type: string; title: string; titleCitation?: string; description: string; resource: string; date: string; nature?: string; icon?: string; side?: string; lof?: string; faits?: OkfFait[]; generated?: { by: string; at: string }; relations: OkfRelation[] };
 export type OkfRelationLabel = { name: string; label: string; inverse: string; kind?: 'objprop' | 'dataprop' };
 export type OkfIndex = { types: string[]; typesGraphe: string[]; fiches: OkfFiche[]; ontologie?: OkfRelationLabel[]; classes?: string[]; documentTypes?: DocumentType[] };
 export type PendingProposals = { arborescence: number };
 
 export const isDocument = (fiche: Pick<OkfFiche, 'lof'>): boolean => fiche.lof === 'Document';
-export const isParty = (fiche: Pick<OkfFiche, 'lof'>): boolean => fiche.lof === 'Rôle';
+export const isParty = (fiche: Pick<OkfFiche, 'lof'>): boolean => ['Rôle', 'Personne', 'Organisation'].includes(fiche.lof || '');
 export const isEntity = (fiche: Pick<OkfFiche, 'lof'>): boolean => !isDocument(fiche) && !isParty(fiche);
 
 export function relationLabel(index: OkfIndex | null, name: string, incoming = false): string {

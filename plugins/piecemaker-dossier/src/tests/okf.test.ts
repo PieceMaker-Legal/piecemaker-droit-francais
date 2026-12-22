@@ -177,4 +177,15 @@ describe('fiches LOF de l’index OKF', () => {
     expect(html).toContain('Concepts');
     expect(html).toContain('data-open-fiche="/_lof/creance.md"');
   });
+
+  it('montre les faits d’un document et traite une personne comme une partie', () => {
+    const index = { ...lofIndex, fiches: [
+      { ...fiche('Pièces/Avenant.pdf', 'Pièces', 'Avenant'), faits: [{ genre: 'clause', texte: 'prix : 1.200 €', citation: 'Le prix est porté à 1.200 euros' }] },
+      { ...fiche('persons/x', 'Personne', 'Jean Dupont'), resource: '', lof: 'Personne' },
+    ] };
+    const html = ficheCardMarkup(index, '/Pièces/Avenant.pdf.md');
+    expect(html).toContain('clause : prix : 1.200 €');
+    expect(html).toContain('« Le prix est porté à 1.200 euros »');
+    expect(entities(index)).toEqual([]);
+  });
 });

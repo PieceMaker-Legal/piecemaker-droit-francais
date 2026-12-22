@@ -1,10 +1,10 @@
 # Bundle OKF (`pm okf`)
 
-Le bundle OKF du dossier suit Context-OKF : Open Knowledge Format 0.3 sur le socle de la Legal Ontologies Foundry (LOF) de David R. Koepsell, sous licence CC BY 4.0. Il vit dans `.piecemaker/okf/` et fait autorité sur les concepts et leurs liens.
+`.piecemaker/okf/` tient une fiche courte par pièce (`faits/`) et une vue du dossier (`dossier.md`), générée par le serveur.
 
 ## Écrire
 
-Écris les concepts avec Write ou Edit (Codex : apply_patch), en suivant le skill `okf`. Le Hérisson lance le validateur Context-OKF en mode strict après chaque écriture. Corrige chaque `ERROR` et chaque `LINT`.
+Écris les fiches avec Write ou Edit (Codex : apply_patch), en suivant le skill `okf`. Le Hérisson lance la vérification après chaque écriture : forme, liens, extrait présent dans la pièce. Corrige chaque `ERROR` et chaque `LINT`.
 
 ## Commandes
 
@@ -20,4 +20,4 @@ L'avocat règle seul l'arborescence commune à tous les dossiers (onglet Case in
 
 ## Suivi
 
-Un événement du suivi renvoie à un concept daté par son titre : `"okf": "<title>"`. Le concept porte `date: AAAA-MM-JJ`, `resource` et `citation`.
+Un événement du suivi renvoie à une ligne `événement` d'une fiche par son texte : `"okf": "<texte sans la date>"`.

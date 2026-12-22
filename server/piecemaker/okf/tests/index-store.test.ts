@@ -79,6 +79,7 @@ test('la Tabular Review lit et écrit l’Index par l’hôte, qui en régénèr
     indexStore: index,
     skillRoot: '',
     python: () => 'python3',
+    sources: { source: async () => null, match: () => null },
     isLoopback: () => true,
   });
   const app = express().use('/api/piecemaker/local', backend.localRouter);

@@ -65,6 +65,7 @@ function dossier() {
     indexStore: store,
     skillRoot: SKILL,
     python: () => 'python3',
+    sources: { source: async () => null, match: () => null },
     isLoopback: () => true,
   });
   return { projectPath, root, store, okf };

@@ -497,7 +497,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
       card.querySelector('[data-edit-fiche]')?.addEventListener('click', () => {
         if (!data) return;
         if (isParty(fiche)) {
-          const node = data.graph.nodes.find((entry) => entry.id === `entity:${fiche.title}`);
+          const node = data.graph.nodes.find((entry) => entry.id === `entity:${fiche.title}` || entry.label === fiche.title);
           if (node) nodeEditor(root, data, node, save);
           return;
         }

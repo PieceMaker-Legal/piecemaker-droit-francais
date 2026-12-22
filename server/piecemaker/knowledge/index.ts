@@ -9,6 +9,7 @@ import { KnowledgeStore } from '../../../plugins/piecemaker-dossier/src/knowledg
 import { createOkfBackend } from '../okf/index.js';
 import { migrateArborescence } from '../okf/ontology.js';
 import { createIndexStore } from '../okf/index-store.js';
+import { createSourceConnectors } from '../source-connectors.js';
 
 import { importLegacyKnowledge } from './legacy-import.js';
 import { createKnowledgeLocalRouter, isLoopback } from './local-routes.js';
@@ -54,6 +55,7 @@ export function createKnowledgeBackend(applicationRoot: string, review: ReviewHo
     indexStore: createIndexStore(getConnection()),
     skillRoot: path.join(applicationRoot, 'server', 'piecemaker', 'vendor', 'skills', 'okf'),
     python: () => pythonExecutable(undefined),
+    sources: createSourceConnectors(),
     isLoopback,
   });
 
