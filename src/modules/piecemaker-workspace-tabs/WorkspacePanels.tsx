@@ -384,7 +384,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
           {!ide && second && <header className="pwa-header-safe flex h-[46px] shrink-0 items-center border-b pl-3 pr-24">
             <WorkspaceIconTabs activeTab="chat" setActiveTab={select} shouldShowTasksTab={false} shouldShowBrowserTab={browserEnabled} />
           </header>}
-          {visible && !props.nested && command && mainTab === 'chat' && props.selectedProject && <div className="pm-chat-buttons pm-main-chat-buttons">
+          {visible && (second || session) && !props.nested && command && mainTab === 'chat' && props.selectedProject && <div className="pm-chat-buttons pm-main-chat-buttons">
             <button type="button" title="Nouvelle conversation" aria-label="Nouvelle conversation" onClick={reset}><Plus /></button>
             {!props.isMobile && (!parallel || !primaryOpen) && <button type="button" title="Démarrer une autre conversation" aria-label="Démarrer une autre conversation" onClick={() => second ? newMainChat() : setParallelProject(props.selectedProject!.projectId)}><Columns2 /></button>}
             <button type="button" title={closeLabel} aria-label={closeLabel} onClick={closeChat}><X /></button>
