@@ -42,7 +42,7 @@ const jsonResponse = (body: unknown, status = 200) => ({
 const statusResponse = (status: { enabled: boolean; supported: boolean; active?: boolean }) =>
   jsonResponse({ success: true, data: { active: false, ...status } });
 
-const TITLE = 'Keep the CloudCLI computer awake while agents work';
+const TITLE = 'Keep the PieceMaker computer awake while agents work';
 
 const notificationsTabProps = {
   notificationPreferences: {
@@ -92,7 +92,7 @@ describe('KeepAwakeSettingsCard', () => {
     expect(toggle.hasAttribute('disabled')).toBe(true);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(
-      screen.getByText('Not available on the computer running CloudCLI. Linux needs systemd (systemd-inhibit); WSL is not supported.'),
+      screen.getByText('Not available on the computer running PieceMaker. Linux needs systemd (systemd-inhibit); WSL is not supported.'),
     ).toBeTruthy();
   });
 
