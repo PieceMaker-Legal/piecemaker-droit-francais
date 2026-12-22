@@ -6,6 +6,7 @@ import { X } from 'lucide-react';
 import { IdeContext } from '@/piecemaker/editor-tabs/IdeContext';
 import CodeEditor from '@/modules/code-editor/CodeEditor';
 import { setActiveDocument } from '@/modules/piecemaker-context-suggestions';
+import { PptxViewer } from '@/modules/piecemaker-pptx';
 import { resolveFileRef } from '@/piecemaker/chat/fileRef';
 import { DocxSaveContext } from '@/piecemaker/docx';
 import { CitationPanel } from '@/piecemaker/citations/CitationPanel';
@@ -80,6 +81,11 @@ function ResolvedCodeEditor({ props, file, onClose }: { props: CodeEditorProps; 
     return props.isSidebar ? missing : <div className="fixed inset-0 z-[9999]">{missing}</div>;
   }
   const { tabsTarget, ...editorProps } = props;
+  const projectId = file.projectId ?? props.projectPath;
+  if (projectId && !file.diffInfo && /\.pptx$/i.test(file.name)) {
+    return <PptxViewer projectId={projectId} path={resolvedFile.path} isSidebar={props.isSidebar} onClose={onClose}
+      fallback={<CodeEditor {...editorProps} file={resolvedFile} onClose={onClose} />} />;
+  }
   const Editor = tabsTarget ? FileDocumentEditor : CodeEditor;
   return <Editor {...editorProps} file={resolvedFile} onClose={onClose} />;
 }
