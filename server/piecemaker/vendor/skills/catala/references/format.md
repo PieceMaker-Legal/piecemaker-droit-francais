@@ -71,6 +71,7 @@ Valeurs, dans le test :
 | `titre « … » : écrivez 2 à 7 mots` | titre `##` d'une entrée trop court, trop long, avec `?` ou un identifiant | voir « Style des titres » du skill |
 | `explication` : `Operator && applied to the wrong arguments` (`value ø`) ou `explain.ml … Assertion failed` | scénario qui ne remplit pas une `condition` lue par une règle : le test réussit, `catala explain` plante | écrivez `règle calcul.fait non rempli` pour chaque condition fausse du scénario |
 | `règle sans source juridique` | bloc ` ```catala ` sous un titre sans identifiant | placez le bloc sous le titre de son article et son extrait, comme dans le modèle |
+| `pièce hors du bloc catala` ou `pièce sans fait juste dessous` | ligne `## [Pièce](…) « … »` écrite en titre Markdown, ou au-dessus d'une `assertion` | placez la ligne dans le bloc ` ```catala ` du test, juste au-dessus de la ligne qui fixe le fait |
 
 ## Module : `resolution.catala_fr`
 
@@ -177,8 +178,12 @@ déclaration champ d'application TestResolution:
   résultat calcul champ d'application Resolution.ResolutionUnilaterale
 
 champ d'application TestResolution:
+  ## [Constat](../../../pieces/constat.md) « La machine est hors d'usage. »
   règle calcul.inexécution_grave rempli
+  ## [Lettre](../../../pieces/lettre.md) « Nous vous mettons en demeure de la réparer. »
+  ## [Avis de réception](../../../pieces/avis.md) « Distribué le 15 janvier 2024. »
   règle calcul.mise_en_demeure rempli
+  ## [Contrat](../../../pieces/contrat.md) « Le prix est de 12 000 €. »
   définition calcul.prix égal à 12 000 €
   assertion calcul.possible
   assertion calcul.restitution = 12 000 €
@@ -188,10 +193,104 @@ champ d'application TestResolution:
 ## Faits du dossier
 
 - Déclarez chaque fait du dossier comme un `contexte` titré : `condition` s'il est vrai ou faux, `contenu argent`, `entier` ou `date` s'il porte une valeur.
-- Une `condition` est fausse tant qu'aucune règle ne la remplit. Dans le test, écrivez `règle calcul.fait rempli` pour un fait établi, `définition calcul.prix égal à …` pour une valeur.
-- Dans le scénario du dossier, chaque fait établi cite ses pièces, juste au-dessus de la ligne qui le fixe, une ligne par pièce : `## [Contrat](../../../pieces/contrat.md) « Le prix est de 12 000 €. »`. `pm catala verifier` contrôle l'extrait et refuse un fait établi sans pièce.
-- Un fait non établi s'écrit `règle calcul.fait non rempli`, sans pièce. Un scénario d'hypothèse, sans pièce, reste libre.
+- Une `condition` n'a que deux valeurs. Employez-la pour un fait que les pièces établissent ou excluent. Pour un fait déterminant qu'elles ne tranchent pas, suivez « Fait que les pièces ne tranchent pas ». Dans le test, écrivez `règle calcul.fait rempli` pour un fait établi, `définition calcul.prix égal à …` pour une valeur.
+- Dans le scénario du dossier, chaque fait établi cite ses pièces dans le bloc ` ```catala `, juste au-dessus de la ligne qui le fixe, une ligne par pièce, comme dans le test ci-dessus : `## [Contrat](../../../pieces/contrat.md) « Le prix est de 12 000 €. »`. `pm catala verifier` contrôle l'extrait. Il refuse un fait établi sans pièce, une pièce placée hors du bloc et une pièce sans fait juste dessous.
+- Un fait absent s'écrit `règle calcul.fait non rempli`, sans pièce. Cette ligne affirme que le fait n'existe pas ; elle ne signifie pas « non prouvé ». Un scénario d'hypothèse, sans pièce, reste libre.
 - Gardez les déclarations dans un bloc ` ```catala-metadata ` : un module n'expose que ces blocs.
+
+## Fait que les pièces ne tranchent pas
+
+Un fait déterminant prend trois valeurs : `Confirmé`, `Réfuté`, `Inconnu`. Déclarez-le avec le type `Appréciation` quand les pièces ne permettent ni de le confirmer, ni de l'écarter.
+
+- L'analyse garde `Inconnu` : le fait est à établir, le parcours l'affiche en orange. Ajoutez une ligne `À rechercher`. Ne changez pas `Inconnu` en `Réfuté` faute de preuve.
+- La charge de la preuve est une autre question. Codez-la dans une définition distincte, titrée, sous le texte qui la fonde (art. 1353 C. civ. ou texte spécial). Elle dit qui supporte le doute, sans changer la valeur du fait.
+- Dites les deux réponses à l'avocat : ce que les pièces établissent, puis l'issue si la preuve n'est pas apportée.
+
+Exemple vérifié, module `notification.catala_fr` :
+
+````
+> Module Notification
+
+# Faits du dossier
+
+```catala-metadata
+déclaration énumération Appréciation:
+  -- Confirmé
+  -- Réfuté
+  -- Inconnu
+
+déclaration champ d'application ResolutionNotifiee:
+  ## Mise en demeure reçue
+  contexte mise_en_demeure condition
+  ## Panne persistante après le délai
+  contexte panne_persistante contenu Appréciation
+  résultat résolution_fondée contenu Appréciation
+  résultat résolution_retenue contenu booléen
+```
+
+## Panne persistante
+
+Concerne : panne_persistante
+À rechercher : Obtenir un constat technique daté d'après le délai.
+
+# Code civil
+
+## Article 1226 | LEGIARTI000032041472
+
+« Le créancier doit alors prouver la gravité de l'inexécution. »
+
+Le créancier peut, à ses risques et périls, résoudre le contrat par voie de
+notification. Sauf urgence, il doit préalablement mettre en demeure le débiteur
+défaillant de satisfaire à son engagement dans un délai raisonnable.
+
+La mise en demeure mentionne expressément qu'à défaut pour le débiteur de
+satisfaire à son obligation, le créancier sera en droit de résoudre le contrat.
+
+Lorsque l'inexécution persiste, le créancier notifie au débiteur la résolution
+du contrat et les raisons qui la motivent.
+
+Le débiteur peut à tout moment saisir le juge pour contester la résolution. Le
+créancier doit alors prouver la gravité de l'inexécution.
+
+```catala
+champ d'application ResolutionNotifiee:
+  # Analyse : la panne qui persiste est l'inexécution grave invoquée.
+  # Tant que les pièces ne la tranchent pas, la réponse reste inconnue.
+  # L'urgence, qui dispense de mise en demeure, n'est pas codée ici.
+  ## Apprécier la résolution notifiée
+  définition résolution_fondée égal à
+    si mise_en_demeure alors panne_persistante sinon Réfuté
+
+  # Preuve : le créancier doit prouver la gravité, le doute joue contre lui.
+  ## Appliquer la charge de la preuve
+  définition résolution_retenue égal à
+    selon résolution_fondée sous forme
+    -- Confirmé : vrai
+    -- Réfuté : faux
+    -- Inconnu : faux
+```
+````
+
+Son test, `test_notification.catala_fr` :
+
+````
+> Usage de Notification
+
+# Scénarios
+
+```catala
+#[test]
+déclaration champ d'application TestNotification:
+  résultat calcul champ d'application Notification.ResolutionNotifiee
+
+champ d'application TestNotification:
+  ## [Mise en demeure](../../../pieces/mise-en-demeure.md) « Nous vous mettons en demeure de réparer la machine sous quinze jours. »
+  règle calcul.mise_en_demeure rempli
+  définition calcul.panne_persistante égal à Notification.Appréciation.Inconnu
+  assertion calcul.résolution_fondée = Notification.Appréciation.Inconnu
+  assertion non calcul.résolution_retenue
+```
+````
 
 ## Structure
 

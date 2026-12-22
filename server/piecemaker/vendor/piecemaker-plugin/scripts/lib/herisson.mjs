@@ -135,6 +135,7 @@ const REFUSALS = {
   timeline: ['Timeline.json does not have the expected structure. Nothing was written.', 'Correct these lines, then write the file again. Deadlines follow Feature read deadlines path=piecemaker/references/suivi.md.'],
   goal: ['the goal file does not have the expected structure. Nothing was written.', 'Correct the file, then write it again.'],
 };
+const contractProgram = (file) => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'tache.json'), 'utf8'))?.type === 'transactional'; } catch { return false; } };
 const FORMATS = {
   suivi: async (file, content) => suiviErrors(content),
   memoire: async (file, content) => memoireErrors(content),
@@ -142,7 +143,7 @@ const FORMATS = {
   goal: async (file, content) => goalErrors(file, content),
   catala: async (file, content) => [
     ...programNameErrors(file, content),
-    ...(file.endsWith('.catala_fr') ? (await import('../../../skills/Skill-PieceMaker/scripts/catala-documentation.mjs')).catalaDocumentation(content, { test: /^test_/.test(path.basename(file)) }).errors : []),
+    ...(file.endsWith('.catala_fr') ? (await import('../../../skills/Skill-PieceMaker/scripts/catala-documentation.mjs')).catalaDocumentation(content, { test: /^test_/.test(path.basename(file)), contract: contractProgram(file) }).errors : []),
     ...(await (await import('../../../skills/Skill-PieceMaker/scripts/catala.mjs')).typecheckErrors(path.dirname(file), file, content)).map((error) => ({ line: error.line, where: error.file === path.basename(file) ? undefined : `${error.file}:${error.line}`, message: `compilation: ${error.message}` })),
   ],
 };

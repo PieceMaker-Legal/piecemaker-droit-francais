@@ -750,6 +750,27 @@ test('a fact fixed in the dossier scenario cites one or several pieces; a hypoth
   assert.deepEqual(catalaDocumentation(content, { test: true, contract: true }).errors, []);
 });
 
+test('a piece citation is refused outside the catala block or without a fact just below', () => {
+  const piece = '## [Contrat](../../../pieces/contrat.md) « Le prix est de 1 000 €. »';
+  const scenario = (...body) => ['```catala', '#[test]', "déclaration champ d'application Dossier:", "  résultat cas champ d'application Prime.Prime", "champ d'application Dossier:", ...body, '```'];
+  const located = (lines, options = {}) => catalaDocumentation(lines.join('\n'), { test: true, ...options }).errors.map((error) => [error.line, error.message.split(' :')[0].split(',')[0]]);
+  const fact = '  définition cas.prix égal à 1 000 €';
+  assert.deepEqual(located(scenario(`  ${piece}`, fact)), []);
+  assert.deepEqual(located(scenario(`  ${piece}`, '  ## Prix convenu', fact)), []);
+  for (const line of [piece, piece.slice(3), `- ${piece.slice(3)}`]) assert.deepEqual(located(['# Scénarios', '', line, '', ...scenario(fact)]), [[3, 'pièce hors du bloc catala']]);
+  assert.match(catalaDocumentation(piece, { test: true }).errors[0].message, /juste au-dessus du fait qu’elle établit, sous la forme ## \[Contrat\]\(\.\.\/\.\.\/\.\.\/pieces\/contrat\.md\) « Le prix est de 1 000 €\. »$/);
+  assert.deepEqual(located(scenario(fact, `  ${piece}`, '  assertion cas.dû = 1 000 €')), [[7, 'pièce sans fait juste dessous']]);
+  assert.deepEqual(located(scenario(fact, `  ${piece}`)), [[7, 'pièce sans fait juste dessous']]);
+  assert.deepEqual(located(['[Article 2](https://exemple.fr/article) « Texte fictif. »', ...scenario(fact)]), []);
+  assert.deepEqual(located([piece, ...scenario(fact, `  ${piece}`)], { contract: true }), []);
+});
+
+test('a three-valued fact cites its piece once settled and stays free while unknown', () => {
+  const messages = (value) => catalaDocumentation(["```catala", '#[test]', "déclaration champ d'application Dossier:", "champ d'application Dossier:", '  ## [Contrat](../../../pieces/contrat.md) « Le prix est de 1 000 €. »', '  définition cas.prix égal à 1 000 €', `  définition cas.panne égal à ${value}`, '```'].join('\n'), { test: true }).errors.map((error) => error.message);
+  assert.deepEqual(messages('Notification.Appréciation.Inconnu'), []);
+  for (const value of ['Notification.Appréciation.Confirmé', 'Réfuté']) assert.match(messages(value).join('\n'), /^fait sans pièce[^\n]*égal à Inconnu/);
+});
+
 test('the indemnity fixture passes documentation and each rule rejects its fault', async () => {
   const { home, dossier, cleanup } = scratch();
   try {
