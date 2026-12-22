@@ -3,6 +3,7 @@ import { collectionSchema as getCollection, docIdSchema as getDocId, featureTool
 import { CUSTOM_VIEW_ID, urlOf } from './artifacts.mjs';
 import { INTENTS } from './templates.mjs';
 
+const artifactIntent = z.enum(INTENTS, { error: `must be one of: ${INTENTS.join(', ')}` }).describe('document: text to edit or circulate. slides: a presentation. design: a visual design. other: a dashboard, a tracker, an explainer or another interactive page.');
 export const SKILL = 'creation-artifacts';
 const SEGMENT_PATTERN = '[A-Za-z0-9_\\-.~:@+]{1,200}';
 const collectionSchema = z.string().regex(new RegExp(`^${SEGMENT_PATTERN}(/${SEGMENT_PATTERN}){0,14}$`));
@@ -53,7 +54,7 @@ export const artifactToolContracts = {
         quickstart: {
           description: 'Get the steps to create a new artifact. Call this tool before the first artifacts.Artifact.publish of a new artifact. The result names the skill to follow, the templates for the intent and the next call. This tool creates nothing.',
           inputSchema: {
-            intent: z.enum(INTENTS, { error: `must be one of: ${INTENTS.join(', ')}` }).describe('document: text to edit or circulate. slides: a presentation. design: a visual design. other: a dashboard, a tracker, an explainer or another interactive page.'),
+            intent: artifactIntent,
           },
         },
         pin: {
@@ -296,6 +297,15 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
     },
   },
   ArtifactTemplates: {
+    actions: {
+      list: {
+        description: 'List the artifact templates that you can use. Return a list. An empty list means no template matches. Remove query or intent and try again. The source is bundled (supplied with PieceMaker) or repository (the lawyer\'s templates). To read a template or its files, call artifacts.ArtifactTemplates.read with type_url. To create an artifact from a template, call artifacts.Artifact.publish with type_url.',
+        inputSchema: {
+          intent: artifactIntent.optional(),
+          query: z.string().optional().describe('Each word must appear in the name, title or description. The search ignores case and accents. Titles and descriptions are usually in French.'),
+        },
+      },
+    },
     description: 'The template library of the artifacts (the lawyer\'s own types), kept in a separate Git repository cloned under ~/.piecemaker/artifacts-templates, plus the templates bundled with PieceMaker. list (intent, query) returns the templates and their type_url; read returns a file of one (path, default its page: README, a reference, a script); run executes a script the template declares (script, args) with the PieceMaker Python interpreter, in the case folder, and returns its output (url: the artifact it fills); status shows the repository, the last sync and local changes; sync clones or fast-forwards the repository (repository and branch to change it); save turns an artifact (url) into a template of the local clone and commits it (name, title, description, intent, readme); push sends the local commits to the repository, only when the lawyer asks.',
     inputSchema: {
       action: z.enum(['list', 'read', 'run', 'status', 'sync', 'save', 'push']),

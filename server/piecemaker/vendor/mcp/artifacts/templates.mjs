@@ -130,10 +130,14 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
     clone,
     config,
     list({ intent, query } = {}) {
-      const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const normalize = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+      const words = normalize(String(query || '')).split(/\s+/).filter(Boolean);
       return all()
         .filter((template) => !intent || template.intent === intent)
-        .filter((template) => words.every((word) => `${template.name} ${template.title} ${template.description}`.toLowerCase().includes(word)))
+        .filter((template) => {
+          const text = normalize(`${template.name} ${template.title} ${template.description}`);
+          return words.every((word) => text.includes(word));
+        })
         .map(strip);
     },
     get(link) { return find(link); },

@@ -1026,6 +1026,27 @@ it.each<[Record<string, unknown>, string]>([
   }
 });
 
+it('limits ArtifactTemplates.list to optional intent and query', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.list'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.list');
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('Remove query or intent');
+  expect(inputSchema.required ?? []).toEqual([]);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['intent', 'query']);
+  expect(inputSchema.properties).toMatchObject({
+    intent: { enum: ['document', 'slides', 'design', 'other'], description: expect.stringContaining('slides: a presentation') },
+    query: { description: expect.stringContaining('ignores case and accents') },
+  });
+});
+
+it('lists valid intents for ArtifactTemplates.list', async ({ onTestFinished }) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  expect(await session.call('read', 'artifacts.ArtifactTemplates.list', { intent: 'unknown' })).toMatchObject({
+    refused: true, message: 'Invalid arguments. intent: must be one of: document, slides, design, other.',
+  });
+});
+
 it('requires only intent for artifact quickstart', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.quickstart'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.quickstart');

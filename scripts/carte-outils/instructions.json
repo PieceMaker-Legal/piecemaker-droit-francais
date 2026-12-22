@@ -1603,8 +1603,8 @@
     },
     {
       "id": "mcp-artifacts--quickstart-intent",
-      "titre": "Paramètre intent (Artifact.quickstart)",
-      "quand": "À la consultation de artifacts.Artifact.quickstart.",
+      "titre": "Paramètre intent (Artifact.quickstart et ArtifactTemplates.list)",
+      "quand": "À la consultation de artifacts.Artifact.quickstart ou de artifacts.ArtifactTemplates.list.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
@@ -3025,6 +3025,26 @@
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "annotate: a version other than the latest."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-list-query",
+      "titre": "Paramètre query (ArtifactTemplates.list)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.list.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Each word must appear in the name, title or description."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-list",
+      "titre": "Description (ArtifactTemplates.list)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.list.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "List the artifact templates that you can use."
     },
     {
       "id": "mcp-artifacts--description-de-l-outil-artifacttemplates",

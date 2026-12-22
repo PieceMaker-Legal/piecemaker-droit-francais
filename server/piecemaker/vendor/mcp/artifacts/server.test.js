@@ -712,6 +712,13 @@ test('open shows the Artifacts tab on the artifact, pin and delete', async () =>
   assert.deepEqual(JSON.parse((await call('Artifact', { action: 'list' })).text), []);
 });
 
+test('ArtifactTemplates list ignores case and accents and requires every word', async () => {
+  const { call } = await connect();
+  const list = async (query) => JSON.parse((await call('ArtifactTemplates', { action: 'list', query })).text);
+  assert.deepEqual((await list('presentation DIAPORÁMA')).map((item) => item.title), ['Présentation']);
+  assert.deepEqual(await list('presentation xyzmissing'), []);
+});
+
 test('ArtifactTemplates syncs the repository, which wins over the bundled templates, and saves an artifact', async () => {
   const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-remote-'));
   const git = (args, cwd) => execFileSync('git', args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
