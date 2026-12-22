@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, test } from 'vitest';
 
-import { readSelectedProvider, writeSelectedProvider } from '@/shared/selectedProvider';
+import { readSelectedProvider, useSelectedProvider, writeSelectedProvider } from '@/shared/selectedProvider';
 import { subscribeToUserPreferences, writeUserPreference, resetUserPreferences } from '@/shared/userSettings';
 
 /**
@@ -67,4 +68,11 @@ test('a change to an unrelated preference does not read as a provider switch', (
   unsubscribe();
 
   assert.equal(observed, 'codex');
+});
+
+test('the hook follows a switch made in the same tab', () => {
+  const { result } = renderHook(() => useSelectedProvider());
+  assert.equal(result.current, 'claude');
+  act(() => writeSelectedProvider('mistral'));
+  assert.equal(result.current, 'mistral');
 });
