@@ -560,7 +560,7 @@ async function nativeProvenance(context, program, file, scope, cache) {
     const declarations = new Map();
     const visit = (events) => {
       for (const event of events) {
-        for (const position of [event.pos, event.element?.decl_pos, event.element?.cons_pos]) if (position?.file) position.file = path.resolve(program.directory, position.file);
+        for (const position of [event.pos, event.element?.decl_pos, event.element?.cons_pos, event.element?.var?.pos, ...(event.element?.names ?? []).map((item) => item.decl_pos)]) if (position?.file) position.file = path.resolve(program.directory, position.file);
         if (event.element?.kind === 'scope_call') {
           const declaration = event.element.decl_pos;
           const name = files.find((name) => path.resolve(program.directory, name) === declaration?.file);
