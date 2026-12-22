@@ -98,7 +98,7 @@ if (etape === 'questions') {
     taches.push([`consigne-${cle}-${tour}`, AVEC, `Commence par l’index OKF du dossier (skill okf). ${q}`]);
   }
   const file = [...taches];
-  await Promise.all(Array.from({ length: 4 }, async () => { for (let t; (t = file.shift());) await vibe(...t, 240); }));
+  await Promise.all(Array.from({ length: Number(process.env.BANC_PARALLELE || 2) }, async () => { for (let t; (t = file.shift());) await vibe(...t, 240); }));
   arreter(s);
 }
 if (etape === 'bilan') {
