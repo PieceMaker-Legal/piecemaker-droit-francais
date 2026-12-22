@@ -1,6 +1,7 @@
 import express from 'express';
 
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
+import { isVibeInstalled } from '@/shared/vibe-cli.js';
 
 import { mistralSdkAuth } from './auth.service.js';
 
@@ -16,9 +17,11 @@ export function createMistralSdkAuthRouter(service = mistralSdkAuth) {
   }));
   router.get('/mistral-sdk/provider-status', asyncHandler(async (request, response) => {
     const status = service.status(userId(request));
+    const installed = isVibeInstalled();
     response.json(createApiSuccessResponse({
-      provider: 'mistral', installed: true, authenticated: status.authenticated,
-      email: null, method: 'browser', error: status.error,
+      provider: 'mistral', installed, authenticated: status.authenticated,
+      email: null, method: 'browser',
+      error: installed ? status.error : 'Mistral Vibe n’est pas installé. Installez-le avec : curl -LsSf https://mistral.ai/vibe/install.sh | bash',
     }));
   }));
   router.post('/mistral-sdk/auth/login', asyncHandler(async (request, response) => {

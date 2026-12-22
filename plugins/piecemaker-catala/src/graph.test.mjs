@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { human, reasoning, reasoningCard, reasoningGraph, reasoningIssues, reasoningText } from './graph.ts';
+import { human, reasoning, reasoningCard, reasoningSteps, reasoningIssues, reasoningText } from './graph.ts';
 
 globalThis.DOMParser = new JSDOM().window.DOMParser;
 
@@ -111,8 +111,8 @@ test('writes the rule, then its projection, then its justification', () => {
 
 test('keeps the argument readable and attaches references directly to rules and facts', () => {
   const model = reasoning(dot, [module], citations);
-  const document = new JSDOM(reasoningGraph(model)).window.document;
-  assert.equal(document.querySelector('.pmc-map').dataset.layout, 'columns');
+  const document = new JSDOM(reasoningSteps(model)).window.document;
+  assert.ok(document.querySelector('.pmc-path > .pmc-line > .pmc-stop'));
   const rule = document.querySelector('[data-node="x002"]');
   const fact = document.querySelector('[data-node="x001"]');
   assert.ok(rule.querySelector('[data-part="law"] [data-kind="article"] [data-open-reference]'));
@@ -121,22 +121,24 @@ test('keeps the argument readable and attaches references directly to rules and 
   assert.equal(fact.querySelector('[data-part="law"]'), null);
   assert.equal(document.querySelectorAll('.pmc-map-links, .pmc-columns, .pmc-application-table, [data-flow-anchor]').length, 0);
   assert.equal(rule.querySelector('.pmc-box-kind').textContent, 'Prétention');
-  assert.equal(fact.querySelector('.pmc-box-kind').textContent, 'Fait');
-  assert.equal(rule.querySelector('.pmc-result'), null);
-  const outcome = rule.closest('.pmc-root').querySelector('.pmc-outcome');
+  assert.equal(fact.dataset.kind, 'fact');
+  assert.equal(rule.querySelector('.pmc-met'), null);
+  const outcome = document.querySelector('.pmc-outcome');
   assert.equal(outcome.querySelector('.pmc-box-kind').textContent, 'Conclusion');
   assert.equal(outcome.querySelector('h3').textContent, 'Prétention fondée');
   assert.equal(outcome.dataset.state, 'ok');
-  assert.ok(rule.closest('.pmc-root').querySelector('.pmc-arrow'));
   assert.match(fact.querySelector('.pmc-result .pmc-met').textContent, /^(?:Oui|Non)$/);
   assert.match(outcome.textContent, /Sous réserve de :.*1 citation introuvable/);
   assert.match(fact.querySelector('[data-part="evidence"]').textContent, /Citation non retrouvée/);
   assert.equal(document.querySelectorAll('[data-node][data-kind="origin"], [data-node][data-kind="action"]').length, 0);
   assert.match(document.querySelector('.pmc-unused').textContent, /Article 1104/);
   const otherQuote = citations.map((citation) => ({ ...citation, quote: 'Autre passage fictif.', status: 'passed' }));
+  const clear = new JSDOM(reasoningSteps(reasoning(dot, [module], citations.map((citation) => ({ ...citation, status: 'passed' }))))).window.document.querySelector('.pmc-outcome').textContent;
+  assert.match(clear, /Contrôle automatique : aucun fait indéterminé.*Il ne valide ni les faits ni l’analyse juridique\./);
+  assert.doesNotMatch(clear, /Aucune réserve/);
   const unchecked = reasoning(dot, [module], otherQuote);
   assert.equal(unchecked.steps.find((step) => step.kind === 'fact').sources[0].status, '');
-  assert.equal(reasoningGraph(reasoning('digraph G {}')), '');
+  assert.equal(reasoningSteps(reasoning('digraph G {}')), '');
 });
 
 test('uses the native position of an input to connect its piece without Concerne', () => {
@@ -146,7 +148,7 @@ test('uses the native position of an input to connect its piece without Concerne
   const fact = model.steps.find((step) => step.kind === 'fact');
   assert.equal(fact.sources[0].target, '../../../pieces/reception-fictive.md');
   assert.match(fact.origins[0].headings.join(' '), /Pièce fictive de réception/);
-  const graph = new JSDOM(reasoningGraph(model)).window.document;
+  const graph = new JSDOM(reasoningSteps(model)).window.document;
   const factNode = graph.querySelector('[data-node="x001"]');
   assert.ok(factNode.querySelector('[data-target="../../../pieces/reception-fictive.md"]'));
   assert.equal(graph.querySelectorAll('[data-node][data-kind="origin"]').length, 0);
@@ -173,22 +175,22 @@ test('builds a graph from native JSON when DOT is unavailable and preserves the 
   assert.equal(answer.parents.length, 1);
   assert.ok(answer.origins.some((origin) => origin.label === 'principe' && !origin.selected));
   assert.ok(answer.origins.some((origin) => origin.label === 'exception' && origin.selected));
-  const graph = new JSDOM(reasoningGraph(model)).window.document;
-  const conclusion = graph.querySelector('.pmc-map > .pmc-branch > .pmc-root > [data-node]');
+  const graph = new JSDOM(reasoningSteps(model)).window.document;
+  const conclusion = graph.querySelector('.pmc-start');
   assert.equal(conclusion.dataset.kind, 'answer');
-  assert.equal(conclusion.dataset.state, 'neutral');
-  assert.equal(graph.querySelector('.pmc-root > .pmc-outcome').dataset.state, 'ko');
-  assert.equal(graph.querySelector('.pmc-root > .pmc-outcome h3').textContent, 'Prétention non fondée');
+  assert.equal(graph.querySelector('.pmc-outcome').dataset.state, 'ko');
+  assert.equal(graph.querySelector('.pmc-outcome h3').textContent, 'Prétention non fondée');
   assert.match(conclusion.querySelector('.pmc-proof').textContent, /Fondement à préciser/);
-  assert.match(conclusion.querySelector('[data-part="overridden"]').textContent, /Principe écarté.*Article 1226/s);
-  const exceptionNode = conclusion.closest('.pmc-branch').querySelector(':scope > .pmc-children > .pmc-branch > [data-node]');
-  assert.equal(exceptionNode.dataset.kind, 'exception');
+  const exceptionNode = graph.querySelector('.pmc-line > .pmc-stop > .pmc-step[data-kind="exception"]');
+  assert.match(exceptionNode.querySelector('[data-part="overridden"]').textContent, /Principe écarté.*Article 1226/s);
   assert.equal(exceptionNode.querySelector('.pmc-box-kind').textContent, 'Exception');
-  assert.equal(exceptionNode.querySelector('.pmc-met').dataset.met, 'ok');
-  assert.match(exceptionNode.querySelector('[data-part="law"] [data-kind="article"][data-open-reference]').dataset.quote, /résoudre le contrat/);
-  assert.match(exceptionNode.querySelector('[data-part="evidence"]').textContent, /Société Exemple SAS est mise en demeure de livrer/);
-  assert.ok(exceptionNode.querySelector('[data-part="evidence"] [data-kind="piece"]'));
-  assert.doesNotMatch(graph.querySelector('.pmc-map').textContent, /Origine native|colonne|Autre définition/);
+  assert.equal(exceptionNode.querySelector('.pmc-met').textContent, 'Appliquée');
+  assert.equal(exceptionNode.open, true);
+  assert.match(exceptionNode.querySelector('[data-kind="article"][data-open-reference]').dataset.quote, /résoudre le contrat/);
+  const condition = graph.querySelector(`[data-node="${exceptionNode.querySelector('.pmc-again [data-goto]').dataset.goto}"]`);
+  assert.match(condition.querySelector('[data-part="evidence"]').textContent, /Société Exemple SAS est mise en demeure de livrer/);
+  assert.ok(condition.querySelector('[data-part="evidence"] [data-kind="piece"]'));
+  assert.doesNotMatch(graph.querySelector('.pmc-path').textContent, /Origine native|colonne|Autre définition/);
   assert.match(reasoningCard(answer, model), /appliquée au scénario/);
   assert.match(reasoningCard(answer, model), /autre règle/);
 });
@@ -243,11 +245,11 @@ Citation : « ${quote} »
     } }],
     issues: [],
   };
-  const graph = new JSDOM(reasoningGraph(reasoning('', [file], [], undefined, provenance))).window.document;
+  const graph = new JSDOM(reasoningSteps(reasoning('', [file], [], undefined, provenance))).window.document;
   const condition = [...graph.querySelectorAll('[data-node]')].find((node) => node.querySelector('h3').textContent === 'Persistance');
-  assert.equal(condition.querySelector('.pmc-box-kind').textContent, 'Fait');
+  assert.equal(condition.dataset.kind, 'fact');
   assert.doesNotMatch(condition.textContent, /Pièce à rattacher/);
-  const piece = condition.closest('.pmc-branch').querySelector('.pmc-children [data-kind="piece"][data-open-reference]');
+  const piece = condition.querySelector('[data-kind="piece"][data-open-reference]');
   assert.equal(piece.dataset.target, target);
   assert.equal(piece.dataset.quote, quote);
 });
@@ -260,13 +262,11 @@ test('shows both outcomes of a shared rule with a single supporting branch', () 
     x001 -> x002 [style="solid"];
     x001 -> x003 [style="solid"];
   }`);
-  const graph = new JSDOM(reasoningGraph(model)).window.document;
-  const roots = graph.querySelectorAll('.pmc-map > .pmc-branch');
-  assert.equal(roots.length, 1);
-  assert.match(roots[0].querySelector('[data-node="x002"]').textContent, /Non remplie/);
-  assert.match(roots[0].querySelector('.pmc-root').textContent, /Résolution encore possible/);
-  assert.equal(roots[0].dataset.state, 'ok');
-  assert.equal(roots[0].querySelectorAll(':scope > .pmc-children [data-node="x001"]').length, 1);
+  const graph = new JSDOM(reasoningSteps(model)).window.document;
+  assert.match(graph.querySelector('.pmc-start').textContent, /Résolution encore possible/);
+  assert.equal(graph.querySelector('.pmc-outcome').dataset.state, 'ok');
+  assert.match(graph.querySelector('.pmc-others-map [data-node="x002"]').textContent, /Non remplie/);
+  assert.equal(graph.querySelectorAll('[data-node="x001"]').length, 1);
 });
 
 test('presents each principal state once and keeps independent outputs visible', () => {
@@ -292,12 +292,10 @@ champ d'application Exemple:
     };
     const model = reasoning('', [file], [], undefined, provenance);
     model.scope = 'Exemple';
-    const document = new JSDOM(reasoningGraph(model)).window.document;
-    const roots = [...document.querySelectorAll('.pmc-map > .pmc-branch [data-node]')];
-    assert.deepEqual(roots.map((node) => node.querySelector('h3').textContent), ['État principal', 'Montant annexe']);
-    assert.equal(roots[0].querySelector('.pmc-box-kind').textContent, 'Prétention');
-    assert.equal(roots[0].querySelector('.pmc-value').textContent, state);
-    if (state === 'Écarté') assert.equal(roots[0].dataset.state, 'ko');
+    const document = new JSDOM(reasoningSteps(model)).window.document;
+    assert.deepEqual([...document.querySelectorAll('[data-node]')].map((node) => node.querySelector('h3').textContent), ['État principal', 'Montant annexe']);
+    assert.equal(document.querySelector('.pmc-start .pmc-box-kind').textContent, 'Prétention');
+    assert.equal(document.querySelector('.pmc-outcome').dataset.state, { Établi: 'ok', Inconnu: 'warn', Écarté: 'ko' }[state]);
   }
 });
 
@@ -313,18 +311,18 @@ champ d'application Exemple:
   const model = reasoning(`digraph G {
     x001 [label=<<table><tr><td>examen</td></tr><tr><td>ExamenDocumentaire { -- qualification: Inconnu -- éléments: [] }</td></tr><tr><td>= {&quot;qualification&quot;:&quot;Inconnu&quot;,&quot;éléments&quot;:[true]}</td></tr></table>>, URL="https://catala.local/resolution.catala_fr#L5"];
   }`, [file]);
-  for (const html of [reasoningGraph(model), reasoningText(model)]) {
+  for (const html of [reasoningSteps(model), reasoningText(model)]) {
     const document = new JSDOM(html).window.document;
     const card = document.querySelector('[data-card="x001"]');
     assert.ok(card.textContent.includes(comment));
-    assert.equal(card.querySelector('.pmc-value').textContent, 'Inconnu');
+    assert.match(document.body.textContent, /Inconnu|indéterminée/);
     assert.doesNotMatch(card.textContent, /ExamenDocumentaire|éléments:/);
   }
 });
 
 test('distinguishes statutes, case law and other references without treating a website as legal authority', () => {
   const file = { ...module, contenu: `${module.contenu}\n## Sources\nConcerne : résolution_possible\n[Décision fictive](https://www.legifrance.gouv.fr/juri/id/JURITEXT000000000001)\n[Documentation](https://example.org/explication)\n` };
-  const graph = new JSDOM(reasoningGraph(reasoning(dot, [file], citations))).window.document;
+  const graph = new JSDOM(reasoningSteps(reasoning(dot, [file], citations))).window.document;
   assert.ok(graph.querySelector('[data-open-reference][data-kind="article"]'));
   assert.match(graph.querySelector('[data-open-reference][data-kind="jurisprudence"]').textContent, /Décision fictive/);
   assert.match(graph.querySelector('[data-open-reference][data-kind="reference"]').textContent, /Documentation/);
@@ -336,11 +334,11 @@ test('shares supporting nodes and preserves authored questions, research and nat
   const file = { ...module, contenu: `${module.contenu}\n## Question\nConcerne : résolution_possible\nQuestion : Peut-on retenir cette solution ?\nJustification : La demande dépend de la condition indiquée.\nÀ rechercher : Obtenir la preuve de réception.\nDémarche : 2026-11-08 | demande de pièce | vérifier la réception | réponse attendue\n` };
   const coverage = { scopes: [{ index: 0, name: 'AvecDemande' }, { index: 1, name: 'SansDemande' }], locations: [{ file: file.chemin, tree: [{ range: { start: { line: 15 }, end: { line: 15 } }, reached_by: [0, 1], subtree: [] }] }] };
   const model = reasoning(dot.replace('  x002 -> x003', '  x004 [label=<<table><tr><td>autre_solution</td></tr><tr><td>mise_en_demeure</td></tr><tr><td>= true</td></tr></table>>];\n  x001 -> x004 [style="solid"];\n  x002 -> x003'), [file], citations, coverage);
-  const graph = new JSDOM(reasoningGraph(model)).window.document;
-  assert.equal(graph.querySelectorAll('[data-node="x001"]').length, 2);
+  const graph = new JSDOM(reasoningSteps(model)).window.document;
+  assert.equal(graph.querySelectorAll('[data-node="x001"]').length, 1);
+  assert.match(graph.querySelector('.pmc-again').textContent, /déjà exposé/);
   assert.equal(graph.querySelectorAll('[data-node="x002"]').length, 1);
-  assert.ok(graph.querySelector('[data-node="x002"]').closest('.pmc-branch').querySelector(':scope > .pmc-children [data-node="x001"]'));
-  assert.ok(graph.querySelector('[data-node="x004"]').closest('.pmc-branch').querySelector(':scope > .pmc-children [data-node="x001"]'));
+  assert.equal(graph.querySelectorAll('[data-goto="x001"]').length > 0, true);
   assert.match(graph.querySelector('[data-node="x002"]').textContent, /Peut-on retenir cette solution/);
   assert.match(graph.querySelector('[data-node="x002"]').textContent, /Obtenir la preuve de réception/);
   const card = new JSDOM(reasoningCard(model.steps.find((step) => step.id === 'x002'), model)).window.document;
@@ -354,7 +352,7 @@ test('keeps unknown and disputed facts open without changing their scenario valu
     const fact = model.steps.find((step) => step.kind === 'fact');
     assert.equal(fact.value, value);
     assert.match(fact.issue, issue);
-    const graph = new JSDOM(reasoningGraph(model)).window.document;
+    const graph = new JSDOM(reasoningSteps(model)).window.document;
     assert.equal(graph.querySelector('.pmc-outcome').dataset.state, 'ok');
     assert.equal(graph.querySelector('.pmc-outcome h3').textContent, 'Prétention fondée');
     assert.match(graph.querySelector('.pmc-outcome').textContent, /Sous réserve de.*1 fait indéterminé/s);
@@ -368,7 +366,7 @@ test('flags a rule without legal basis and escapes trace text', () => {
     x001 [label=<<table><tr><td>&lt;img src=x onerror=alert(1)&gt;</td></tr><tr><td>=</td></tr><tr><td>false</td></tr></table>>, URL="https://catala.local/autre.catala_fr#L3"];
   }`);
   assert.equal(model.steps[0].issue, 'Aucun article ni aucune décision rattaché à cette règle.');
-  const document = new JSDOM(reasoningText(model) + reasoningGraph(model)).window.document;
+  const document = new JSDOM(reasoningText(model) + reasoningSteps(model)).window.document;
   assert.equal(document.querySelectorAll('img, script, [onerror]').length, 0);
   assert.throws(() => reasoning('digraph G { x001 [label=<a>]; x002 [label=<b>]; x001 -> x002 [style="solid"]; x002 -> x001 [style="solid"]; }'), /cycle/);
 });
@@ -384,31 +382,22 @@ test('follows the depth of the Catala rules and separates exceptions', () => {
     x003 -> x004 [style="solid"];
     x002 -> x004 [style="solid"];
   }`);
-  const document = new JSDOM(reasoningGraph(model)).window.document;
-  const gates = [...document.querySelectorAll('.pmc-gate')];
-  assert.equal(gates.some((node) => node.dataset.op === 'all'), false);
-  assert.deepEqual(gates.map((node) => node.dataset.op), ['not']);
-  const conclusion = document.querySelector('[data-node="x004"]').closest('.pmc-branch');
-  assert.deepEqual([...document.querySelectorAll('.pmc-map > .pmc-branch > .pmc-root > [data-node]')].map((node) => node.dataset.node), ['x004']);
-  assert.equal(conclusion.querySelectorAll(':scope > .pmc-children > .pmc-branch').length, 2);
-  assert.ok(conclusion.querySelector(':scope > .pmc-children > .pmc-branch > [data-node="x003"]'));
-  assert.equal(document.querySelector('[data-node="x004"] .pmc-upstream'), null);
+  const document = new JSDOM(reasoningSteps(model)).window.document;
+  assert.equal(document.querySelector('.pmc-start').dataset.node, 'x004');
+  assert.deepEqual([...document.querySelectorAll('.pmc-line > .pmc-stop > .pmc-step')].map((node) => node.dataset.node), ['x003', 'x002']);
+  assert.deepEqual([...document.querySelectorAll('.pmc-overview button')].map((button) => button.dataset.goto), ['#1', '#2', '#end']);
   assert.match(document.querySelector('[data-outcome="x004"]').textContent, /Prétention fondée.*2 preuves manquantes/s);
-  const exclusion = document.querySelector('.pmc-gate[data-op="not"]').closest('.pmc-branch');
-  assert.equal(exclusion.querySelector('.pmc-gate .pmc-met').textContent, 'Remplie');
-  assert.equal(exclusion.querySelector('[data-node="x002"] .pmc-met').textContent, 'Non');
-  assert.equal(exclusion.querySelector('[data-node="x002"]').dataset.state, 'ok');
-  assert.match(exclusion.querySelector('[data-node="x002"] .pmc-proof').textContent, /Pièce à rattacher/);
+  const exclusion = document.querySelector('[data-node="x002"]');
+  assert.equal(exclusion.querySelector('.pmc-box-kind').textContent, 'Ne doit pas être remplie');
+  assert.equal(exclusion.querySelector('.pmc-met').textContent, 'Non');
+  assert.equal(exclusion.dataset.state, 'ok');
+  assert.match(exclusion.querySelector('.pmc-proof').textContent, /Pièce à rattacher/);
   assert.equal(document.querySelectorAll('[data-node="x001"]').length, 1);
   const qualification = document.querySelector('[data-node="x003"]');
-  assert.equal(qualification.querySelector('.pmc-box-kind').textContent, 'Condition');
   assert.match(qualification.querySelector('h3').textContent, /Inexécution grave/);
   assert.match(qualification.querySelector('.pmc-met').textContent, /Remplie/);
   assert.match(qualification.querySelector('.pmc-proof').textContent, /Fondement à préciser/);
-  assert.equal(qualification.querySelector('.pmc-upstream').dataset.goto, 'x001');
-  assert.ok(qualification.closest('.pmc-branch').querySelector(':scope > .pmc-children [data-node="x001"]'));
-  assert.match(qualification.closest('.pmc-branch').querySelector('[data-node="x001"]').textContent, /Pièce à rattacher/);
-  assert.ok(document.querySelector('i[hidden][data-from="x003"][data-to="x004"]'));
+  assert.match(qualification.querySelector('[data-node="x001"]').textContent, /Pièce à rattacher/);
   const card = new JSDOM(reasoningText(model)).window.document.querySelector('[data-card="x004"]');
   assert.match(card.querySelector('[data-part="rule"]').textContent, /Non\s*Force majeure/);
   assert.match(card.querySelector('[data-part="projection"]').textContent, /Les conditions sont remplies/);
@@ -429,11 +418,11 @@ test('preserves a conditional dependency without claiming that a dashed link pro
   assert.match(card.querySelector('[data-part="rule"]').textContent, /condition d’application/);
   assert.match(card.querySelector('[data-part="projection"]').textContent, /Non/);
   assert.match(card.querySelector('[data-part="justification"]').textContent, /Force majeure Oui/);
-  const graph = new JSDOM(reasoningGraph(model)).window.document;
+  const graph = new JSDOM(reasoningSteps(model)).window.document;
   assert.equal(graph.querySelector('[data-outcome="x010"]').dataset.state, 'ko');
   assert.equal(graph.querySelector('[data-outcome="x010"] h3').textContent, 'Prétention non fondée');
   assert.equal(graph.querySelector('[data-node="x011"] .pmc-met').textContent, 'Oui');
-  assert.ok(graph.querySelector('[data-node="x010"]').closest('.pmc-branch').querySelector(':scope > .pmc-children [data-node="x011"]'));
+  assert.ok(graph.querySelector('.pmc-line > .pmc-stop > [data-node="x011"]'));
   assert.equal(graph.querySelectorAll('[data-kind="exception"][data-node]').length, 0);
 });
 
@@ -470,18 +459,17 @@ test('reads the article extract and the piece attributes in the qualification ca
     x002 -> x003 [style="solid"];
   }`, [{ nom: 'demo.catala_fr', chemin: '/dossier/demo.catala_fr', contenu: content }], [{ origin: '/dossier/demo.catala_fr', target: 'pieces/presence-fictive.md', quote: 'Jean Dupont a participé à quatre séances.', status: 'passed' }]);
   assert.equal(model.steps.find((step) => step.id === 'x001').kind, 'fact');
-  const document = new JSDOM(reasoningGraph(model)).window.document;
+  const document = new JSDOM(reasoningSteps(model)).window.document;
   const card = document.querySelector('[data-node="x002"]');
   const fact = document.querySelector('[data-node="x001"]');
   assert.match(card.querySelector('[data-part="law"] q').textContent, /trois séances/);
-  assert.equal(card.querySelector('.pmc-calculation'), null, 'the drawn condition already shows the calculation');
-  assert.equal(document.querySelector('.pmc-gate[data-op="leaf"] p').textContent, 'séances constatées ≥ 3');
+  assert.equal(card.querySelector('.pmc-calculation').textContent, '« Séances constatées » ≥ 3');
   assert.equal(fact.querySelector('.pmc-value').textContent, '4');
   assert.match(fact.querySelector('[data-part="evidence"] [data-quote]').dataset.quote, /quatre séances/);
-  assert.equal(card.querySelector('[data-part="evidence"]'), null);
+  assert.equal(card.querySelector(':scope > .pmc-step-body > [data-part="evidence"]'), null);
   assert.doesNotMatch(card.textContent, /Autre article/);
   assert.equal(document.querySelectorAll('a').length, 0);
-  assert.doesNotMatch(document.querySelector('.pmc-map').textContent, /https?:|\.\.\//);
+  assert.doesNotMatch(document.querySelector('.pmc-path').textContent, /https?:|\.\.\//);
   const documentButton = fact.querySelector('[data-part="evidence"] [data-open-reference]');
   assert.equal(documentButton.tagName, 'BUTTON');
   assert.equal(documentButton.textContent, 'presence-fictive.md');
@@ -492,12 +480,11 @@ test('reads the article extract and the piece attributes in the qualification ca
 
 test('names the claim by the declared objective, with its conclusion below, then shows each cited document by its title and quote inside its box', () => {
   const titled = citations.map((citation) => citation.target.endsWith('.md') ? { ...citation, status: 'passed', title: 'Pièce 2 — Lettre de mise en demeure' } : citation);
-  const document = new JSDOM(reasoningGraph(reasoning(dot, [{ ...module, contenu: `${module.contenu}\nObjectif : Obtenir la résolution du contrat\n` }], titled))).window.document;
-  const goal = document.querySelector('.pmc-map-node[data-kind="answer"]');
+  const document = new JSDOM(reasoningSteps(reasoning(dot, [{ ...module, contenu: `${module.contenu}\nObjectif : Obtenir la résolution du contrat\n` }], titled))).window.document;
+  const goal = document.querySelector('.pmc-start[data-kind="answer"]');
   assert.equal(goal.querySelector('.pmc-box-kind').textContent, 'Prétention');
   assert.equal(goal.querySelector('h3').textContent, 'Obtenir la résolution du contrat');
-  assert.equal(goal.nextElementSibling.className, 'pmc-arrow');
-  assert.equal(goal.parentElement.querySelector('.pmc-outcome .pmc-box-kind').textContent, 'Conclusion');
+  assert.equal(document.querySelector('.pmc-outcome .pmc-box-kind').textContent, 'Conclusion');
   assert.equal(document.querySelector('[data-part="objective"]'), null);
   const law = document.querySelector('[data-node="x002"] [data-part="law"]');
   assert.match(law.querySelector('[data-kind="article"] q').textContent, /résoudre le contrat/);
@@ -506,17 +493,17 @@ test('names the claim by the declared objective, with its conclusion below, then
   assert.match(piece.querySelector('q').textContent, /mise en demeure de livrer/);
   assert.equal(document.querySelectorAll('[data-node="x001"] [data-part="law"]').length, 0);
   assert.equal(document.querySelectorAll('[data-node="x002"] q').length, 1);
-  const undeclared = new JSDOM(reasoningGraph(reasoning(dot, [module], citations))).window.document;
-  assert.equal(undeclared.querySelector('.pmc-map-node[data-kind="answer"] .pmc-box-kind').textContent, 'Prétention');
+  const undeclared = new JSDOM(reasoningSteps(reasoning(dot, [module], citations))).window.document;
+  assert.equal(undeclared.querySelector('.pmc-start[data-kind="answer"] .pmc-box-kind').textContent, 'Prétention');
   assert.doesNotMatch(undeclared.body.textContent, /Objectif à déclarer/);
 });
 
 test('titles each box with its ## heading and flags a title without a past participle', () => {
   const file = { ...module, contenu: module.contenu.replace('  définition résolution_possible', '  ## Résolution du contrat notifiée\n  définition résolution_possible') };
-  const document = new JSDOM(reasoningGraph(reasoning(dot, [file], citations))).window.document;
+  const document = new JSDOM(reasoningSteps(reasoning(dot, [file], citations))).window.document;
   assert.equal(document.querySelector('[data-node="x002"] [data-part="law"] h3'), null);
   assert.equal(document.querySelector('[data-node="x002"] h3').textContent, 'Résolution du contrat notifiée');
-  const untitled = new JSDOM(reasoningGraph(reasoning(dot, [module], citations))).window.document;
+  const untitled = new JSDOM(reasoningSteps(reasoning(dot, [module], citations))).window.document;
   assert.equal(untitled.querySelectorAll('[data-warning="participle"]').length, 0);
   assert.equal(untitled.querySelector('[data-node="x002"] h3').textContent, 'Résolution possible');
 });
@@ -572,15 +559,14 @@ test('represents a contract: stipulation, effect, clauses as sources and hypothe
   assert.match(clause.label, /Article 5 — Pénalités de retard/);
   assert.match(clause.quote, /pénalité de 500 €/);
   assert.equal(rule.issue ?? '', '');
-  const graph = new JSDOM(reasoningGraph(model)).window.document;
-  const goal = graph.querySelector('.pmc-root > [data-node="x002"]');
+  const graph = new JSDOM(reasoningSteps(model)).window.document;
+  const goal = graph.querySelector('.pmc-start[data-node="x002"]');
   assert.equal(goal.querySelector('.pmc-box-kind').textContent, 'Stipulation');
   assert.match(goal.querySelector('[data-part="law"] [data-kind="clause"]').textContent, /Article 5/);
-  const effect = graph.querySelector('.pmc-root > .pmc-outcome');
+  const effect = graph.querySelector('.pmc-outcome');
   assert.equal(effect.querySelector('.pmc-box-kind').textContent, 'Effet');
   assert.equal(effect.querySelector('h3').textContent, '500 €');
   const hypothesis = graph.querySelector('[data-node="x001"]');
-  assert.equal(hypothesis.querySelector('.pmc-box-kind').textContent, 'Hypothèse');
   assert.equal(hypothesis.querySelector('.pmc-met').textContent, 'Oui');
   assert.equal(hypothesis.querySelector('.pmc-proof'), null, 'a contract hypothesis needs no piece');
   assert.doesNotMatch(graph.body.textContent, /Pièce à rattacher|Prétention|Conclusion/);
@@ -588,3 +574,48 @@ test('represents a contract: stipulation, effect, clauses as sources and hypothe
   assert.doesNotMatch(text.body.textContent, /Prétention|Pièce à rattacher/);
 });
 
+
+test('forks a « selon » condition into lanes and stops the path at the refuted step', () => {
+  const contenu = [
+    '> Module Vote', '', '```catala-metadata',
+    'déclaration énumération Voie:', '  -- VoteAvant', '  -- VoteAprès', '',
+    "déclaration champ d'application Vote:",
+    '  entrée engagement contenu booléen',
+    '  entrée voie contenu Voie',
+    '  entrée vote_avant contenu booléen',
+    '  entrée vote_après contenu booléen',
+    '  entrée impayé contenu booléen',
+    '  interne vote_favorable contenu booléen',
+    '  résultat indemnité_due contenu booléen',
+    '```', '', '```catala',
+    "champ d'application Vote:",
+    '  définition vote_favorable égal à selon voie sous forme -- VoteAvant : vote_avant -- VoteAprès : vote_après',
+    '```', '', '```catala',
+    "champ d'application Vote:",
+    '  définition indemnité_due égal à engagement et vote_favorable et impayé',
+    '```',
+  ].join('\n');
+  const line = (text) => contenu.split('\n').findIndex((entry) => entry.includes(text)) + 1;
+  const dot = `digraph G {
+    x001 [label=<<table><tr><td>engagement</td><td>true</td></tr></table>>];
+    x002 [label=<<table><tr><td>voie</td><td>VoteAprès</td></tr></table>>];
+    x003 [label=<<table><tr><td>vote_avant</td><td>true</td></tr></table>>];
+    x004 [label=<<table><tr><td>vote_après</td><td>false</td></tr></table>>];
+    x005 [label=<<table><tr><td>impayé</td><td>true</td></tr></table>>];
+    x006 [label=<<table><tr><td>vote_favorable</td></tr><tr><td>= false</td></tr></table>>, URL="https://catala.local/vote.catala_fr#L${line('définition vote_favorable')}"];
+    x007 [label=<<table><tr><td>indemnité_due</td></tr><tr><td>engagement et vote_favorable et impayé</td></tr><tr><td>= false</td></tr></table>>, URL="https://catala.local/vote.catala_fr#L${line('définition indemnité_due')}"];
+    subgraph cluster_inputs { x001; x002; x003; x004; x005; }
+    x002 -> x006; x004 -> x006; x001 -> x007; x006 -> x007; x005 -> x007;
+  }`;
+  const model = reasoning(dot, [{ nom: 'vote.catala_fr', chemin: '/dossier/vote.catala_fr', contenu }]);
+  const document = new JSDOM(reasoningSteps(model)).window.document;
+  const stops = [...document.querySelectorAll('.pmc-line > .pmc-stop')];
+  assert.deepEqual(stops.map((stop) => stop.dataset.state), ['ok', 'ko', 'ok', 'ko']);
+  assert.deepEqual(stops.map((stop) => 'out' in stop.dataset), [false, false, true, false]);
+  assert.match(stops[1].querySelector('.pmc-exit[data-hit]').textContent, /Prétention non fondée/);
+  const lanes = [...stops[1].querySelectorAll('.pmc-lane')];
+  assert.equal(lanes.length, 2);
+  assert.deepEqual(lanes.map((entry) => 'active' in entry.dataset), [false, true]);
+  assert.equal(document.querySelector('.pmc-outcome [data-goto="#2"]').textContent, '2. Vote favorable');
+  assert.ok(document.querySelector('.pmc-overview li:nth-child(3)').hasAttribute('data-out'));
+});

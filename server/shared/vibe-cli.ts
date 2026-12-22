@@ -69,12 +69,14 @@ function sharedVibeBinDirectory(host: VibeCliHost): string | null {
 
 export function vibeBinDirectoryCandidates(host: VibeCliHost = currentVibeCliHost()): string[] {
   const api = pathApi(host);
+  // The shared Python runtime no longer ships Vibe: look there first, then
+  // where Vibe's own installer and uv put it.
   const sharedBin = sharedVibeBinDirectory(host);
-  if (sharedBin) return [sharedBin];
   const uvToolBin = readEnv(host, 'UV_TOOL_BIN_DIR');
   const xdgBin = readEnv(host, 'XDG_BIN_HOME');
   const xdgData = readEnv(host, 'XDG_DATA_HOME');
   return [
+    sharedBin ?? '',
     piecemakerVibeBinDirectory(host),
     uvToolBin ? expandHome(host, uvToolBin) : '',
     xdgBin ? expandHome(host, xdgBin) : '',
@@ -90,7 +92,7 @@ export function findVibeBinDirectory(host: VibeCliHost = currentVibeCliHost()): 
 }
 
 export function resolveVibeExecutable(host: VibeCliHost = currentVibeCliHost()): string {
-  const directory = sharedVibeBinDirectory(host) || findVibeBinDirectory(host);
+  const directory = findVibeBinDirectory(host);
   return directory ? pathApi(host).join(directory, host.platform === 'win32' ? 'vibe.exe' : 'vibe') : 'vibe';
 }
 

@@ -43,3 +43,9 @@ test('Mistral Large 4 is offered with adjustable effort', () => {
   assert.deepEqual(option?.effort?.values.map((value) => value.value), ['none', 'high']);
   assert.equal(JSON.parse(buildVibeModelsEnvironment('mistral-large-4', 'high'))['mistral-large-4'].thinking, 'high');
 });
+
+test('a model Mistral lists but no preset names is declared to Vibe under its own id', () => {
+  const models = JSON.parse(buildVibeModelsEnvironment('mistral-5-nano'));
+  assert.deepEqual(models['mistral-5-nano'], { name: 'mistral-5-nano', provider: 'mistral', alias: 'mistral-5-nano', display_name: 'mistral-5-nano' });
+  assert.equal(JSON.parse(buildVibeModelsEnvironment('local')).local, undefined);
+});

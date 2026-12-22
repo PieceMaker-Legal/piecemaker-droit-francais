@@ -1,6 +1,7 @@
 import { sourceContext } from './source-context.js';
 import { catalaDocumentation } from '../../../server/piecemaker/vendor/skills/Skill-PieceMaker/scripts/catala-documentation.mjs';
-import { display, formula, reasoningMap, structured, WORDS, modeOf, type Mode } from './reasoning-map.js';
+import { display, formula, structured, WORDS, modeOf, type Mode } from './reasoning-map.js';
+import { reasoningPath } from './reasoning-path.js';
 import { nativeExecution, type NativeOrigin, type NativeProvenance } from './native-provenance.js';
 import { applicationMarkup, conditionApplication } from './condition-application.js';
 
@@ -146,6 +147,28 @@ function citedSources(entry: Omit<Source, 'status'>, citations: Citation[]): Sou
   return [{ ...entry, status: cited?.status ?? '', ...(cited?.title ? { title: cited.title } : {}), ...(cited?.id ? { id: cited.id } : {}), ...(cited?.recours?.length ? { recours: cited.recours } : {}) }];
 }
 
+const writtenSources = (file: File, text: string, citations: Citation[]) => sourceContext('https://catala.local/section.md', [{ nom: 'section.md', chemin: file.chemin, contenu: text }], true).references
+  .filter((entry) => entry.target)
+  .flatMap((entry) => citedSources({ label: entry.label, target: entry.target, kind: entry.kind, origin: file.chemin, quote: entry.quote }, citations));
+
+function scenarioSources(files: File[], scope: string, citations: Citation[]) {
+  const given = new Map<string, Source[]>();
+  for (const file of files) {
+    let inside = false;
+    let headings: string[] = [];
+    for (const line of (file.contenu ?? '').split(/\r?\n/)) {
+      const opened = line.match(/^champ d'application\s+([^\s:]+)\s*:/)?.[1];
+      if (opened || /^\S/.test(line)) { inside = opened === scope; headings = []; continue; }
+      if (!inside) continue;
+      if (/^\s*#/.test(line)) { headings.push(line.replace(/^\s*#+\s*/, '').replace(/\)\s*«/, ')\n«')); continue; }
+      const name = line.match(/^\s*(?:définition|règle)\s+[\p{L}\p{N}_]+\.([\p{L}\p{N}_]+)/u)?.[1];
+      if (name) given.set(key(name), writtenSources(file, headings.join('\n\n'), citations));
+      headings = [];
+    }
+  }
+  return given;
+}
+
 const emptyNotes = (): Notes => ({ question: '', justification: '', recherche: '', demarches: [] });
 
 function documentSources(file: File, citations: Citation[], linked: Map<string, Source[]>, notes: Map<string, Notes>) {
@@ -156,9 +179,7 @@ function documentSources(file: File, citations: Citation[], linked: Map<string, 
   let fence = '';
   let catala = false;
   let blockStart = 0;
-  const found = (text: string) => sourceContext('https://catala.local/section.md', [{ nom: 'section.md', chemin: file.chemin, contenu: text }], true).references
-    .filter((entry) => entry.target)
-    .flatMap((entry) => citedSources({ label: entry.label, target: entry.target, kind: entry.kind, origin: file.chemin, quote: entry.quote }, citations));
+  const found = (text: string) => writtenSources(file, text, citations);
   const commit = () => {
     const text = lines.join('\n');
     lines = [];
@@ -360,8 +381,13 @@ export function reasoning(dot: string, files: File[] = [], citations: Citation[]
     for (const other of steps.values()) other.parents = other.parents.map((id) => id === step.id ? twin.id : id);
   }
   const used = new Set<string>();
+  const scenario = provenance?.trace.find((event) => event.element.kind === 'scope_call')?.element.name ?? '';
+  const given = scenarioSources(activeFiles, scenario, citations);
+  const inputs = new Set(activeFiles.flatMap((file) => [...(file.contenu ?? '').matchAll(/^\s*(?:contexte|entrée)\s+([\p{L}\p{N}_]+)/gmu)].map((match) => key(match[1]))));
+  const defined = new Set(activeFiles.flatMap((file) => [...(file.contenu ?? '').matchAll(/^\s*(?:définition|règle)\s+([\p{L}\p{N}_]+)(?![\p{L}\p{N}_.])/gmu)].map((match) => key(match[1]))));
   for (const step of steps.values()) {
-    step.sources = unique([...step.origins.filter((origin) => origin.selected).flatMap((origin) => origin.sources), ...located(nodes.get(step.id)!.source), ...(step.name ? linked.get(key(step.name)) ?? [] : [])]);
+    if (step.kind === 'rule' && !step.parents.length && (given.has(key(step.name)) || given.size && inputs.has(key(step.name))) && !defined.has(key(step.name))) step.kind = 'fact';
+    step.sources = unique([...step.origins.filter((origin) => origin.selected).flatMap((origin) => origin.sources), ...located(nodes.get(step.id)!.source), ...(step.name ? linked.get(key(step.name)) ?? [] : []), ...(step.kind === 'fact' ? given.get(key(step.name)) ?? [] : [])]);
     if (step.kind === 'rule' && !step.answer && !step.expression && !step.parents.length && step.sources.some((source) => source.kind === 'piece') && !step.sources.some(legal)) step.kind = 'fact';
     step.sources.forEach((source) => used.add(identity(source)));
     step.origins.flatMap((origin) => origin.sources).forEach((source) => used.add(identity(source)));
@@ -545,6 +571,6 @@ export function reasoningIssues(model: Reasoning) {
   ];
 }
 
-export function reasoningGraph(model: Reasoning) {
-  return reasoningMap(model, human, sourceLink);
+export function reasoningSteps(model: Reasoning) {
+  return reasoningPath(model, human, sourceLink);
 }

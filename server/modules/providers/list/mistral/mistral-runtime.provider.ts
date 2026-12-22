@@ -51,6 +51,30 @@ export function setVibeLaunchCommand(build: VibeLaunchCommand): void {
   vibeLaunchCommand = build;
 }
 
+type VibeUserEnvironment = (userId: string | number | null | undefined) => Record<string, string>;
+
+let vibeUserEnvironment: VibeUserEnvironment = () => ({});
+
+/**
+ * Extra environment for one user's Vibe runs, such as the Mistral key that
+ * PieceMaker's own sign-in stored for that user.
+ */
+export function setVibeUserEnvironment(build: VibeUserEnvironment): void {
+  vibeUserEnvironment = build;
+}
+
+// Model ids of the former SDK runtime, still selected in older sessions.
+const VIBE_ALIAS_BY_MODEL_ID: Record<string, string> = {
+  'mistral-medium-latest': 'mistral-medium-3.5',
+  'mistral-small-latest': 'mistral-small',
+  'mistral-large-latest': 'mistral-large-4',
+};
+
+export function vibeModelAlias(model: string | null | undefined): string | undefined {
+  if (!model || model === 'default') return undefined;
+  return VIBE_ALIAS_BY_MODEL_ID[model] ?? model;
+}
+
 export function resolveVibeHome(): string {
   const home = process.env.VIBE_HOME?.trim();
   return home ? path.resolve(home.replace(/^~(?=$|[\\/])/, os.homedir())) : path.join(os.homedir(), '.vibe');
@@ -187,7 +211,6 @@ async function spawnVibe(
       maxPrice,
       maxTokens,
       libraryDisabledSkills,
-      mistralApiKey,
     } = options as {
       sessionId?: string;
       projectPath?: string;
@@ -200,7 +223,6 @@ async function spawnVibe(
       maxPrice?: number;
       maxTokens?: number;
       libraryDisabledSkills?: unknown;
-      mistralApiKey?: string | null;
     };
 
     // Callers pass the stable app session id; Vibe resumes with the
@@ -354,7 +376,8 @@ async function spawnVibe(
       }
     };
 
-    void context.resolveResumeModel(sessionId, model).then(async (resolvedModel) => {
+    void context.resolveResumeModel(sessionId, model).then(async (requestedModel) => {
+      const resolvedModel = vibeModelAlias(requestedModel);
       let effortModels = null;
       try {
         effortModels = await context.getProviderModels();
@@ -397,15 +420,11 @@ async function spawnVibe(
       // trailing positional, but the explicit flag form is unambiguous.
       args.push('-p', promptText);
 
-      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8' };
+      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', ...vibeUserEnvironment(ws?.userId) };
       if (resolvedModel) {
         env.VIBE_ACTIVE_MODEL = resolvedModel;
       }
       env.PIECEMAKER_DOSSIER = workingDir;
-      if (mistralApiKey) {
-        env.MISTRAL_API_KEY = mistralApiKey;
-        env.VIBE_CLI_OIDC_ENABLED = '0';
-      }
       env.VIBE_MODELS = buildVibeModelsEnvironment(resolvedModel ?? undefined, resolvedEffort);
       const disabledSkills = buildVibeDisabledSkills(libraryDisabledSkills, process.env.VIBE_DISABLED_SKILLS);
       if (disabledSkills) {
