@@ -80,6 +80,7 @@ function renderChat() {
     const statusCheckSentAtRef = useRef(new Map<string, number>());
 
     useChatRealtimeHandlers({
+      onIdleAckMissedRun: vi.fn(),
       isActive: true,
       subscribe: (fn) => {
         listener = fn;
