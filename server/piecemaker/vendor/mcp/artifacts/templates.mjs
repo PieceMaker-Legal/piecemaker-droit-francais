@@ -38,7 +38,7 @@ export function templateName(link) {
 function runGit(args, cwd) {
   return new Promise((resolve) => {
     execFile('git', args, { cwd, timeout: GIT_TIMEOUT_MS, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
-      resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout: String(stdout).trim(), stderr: String(stderr || error?.message || '').trim() });
+      resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout: String(stdout).trimEnd(), stderr: String(stderr || error?.message || '').trim() });
     });
   });
 }
@@ -167,7 +167,9 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
       const present = fs.existsSync(path.join(clone, '.git'));
       const changes = present ? (await git(['status', '--porcelain'], clone)).stdout : '';
       const head = present ? (await git(['log', '-1', '--format=%h %cs %s'], clone)).stdout : null;
-      return { ...settings, clone, cloned: present, head, local_changes: changes ? changes.split('\n') : [], templates: all().map(({ name, source }) => `${name} (${source})`) };
+      const pending = present ? await git(['log', '--format=%h %cs %s', `refs/remotes/origin/${settings.branch}..HEAD`, '--'], clone) : null;
+      const commits_to_push = pending?.code ? null : pending?.stdout ? pending.stdout.split('\n') : [];
+      return { ...settings, clone, cloned: present, head, commits_to_push, local_changes: changes ? changes.split('\n') : [], templates: all().map(({ name, source }) => `${name} (${source})`) };
     },
 
     /** Clone le dépôt, ou le met à jour en avance rapide. Ne touche jamais une modification locale. */

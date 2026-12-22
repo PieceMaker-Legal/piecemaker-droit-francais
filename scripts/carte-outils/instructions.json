@@ -3027,6 +3027,16 @@
       "ancre": "Each word must appear in the name, title or description."
     },
     {
+      "id": "mcp-artifacts--artifacttemplates-status",
+      "titre": "Description (ArtifactTemplates.status)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.status.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Show the template repository, branch, last sync, local copy and templates."
+    },
+    {
       "id": "mcp-artifacts--artifacttemplates-list",
       "titre": "Description (ArtifactTemplates.list)",
       "quand": "À la consultation de artifacts.ArtifactTemplates.list.",

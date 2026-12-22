@@ -779,6 +779,22 @@ test('ArtifactTemplates list ignores case and accents and requires every word', 
   assert.deepEqual(await list('presentation xyzmissing'), []);
 });
 
+test('ArtifactTemplates status keeps the first space in an unstaged change', async () => {
+  const { call } = await connect();
+  const status = async () => JSON.parse((await call('ArtifactTemplates', { action: 'status' })).text);
+  const { clone, commits_to_push } = await status();
+  assert.deepEqual(commits_to_push, []);
+  execFileSync('git', ['init', '-q', '-b', 'main', clone]);
+  const file = path.join(clone, 'README.md');
+  fs.writeFileSync(file, 'Page');
+  execFileSync('git', ['add', 'README.md'], { cwd: clone });
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'Initial'], { cwd: clone });
+  fs.writeFileSync(file, 'Updated page');
+  const result = await status();
+  assert.deepEqual(result.local_changes, [' M README.md']);
+  assert.equal(result.commits_to_push, null);
+});
+
 test('ArtifactTemplates syncs the repository, which wins over the bundled templates, and saves an artifact', async () => {
   const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-remote-'));
   const git = (args, cwd) => execFileSync('git', args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
@@ -795,6 +811,7 @@ test('ArtifactTemplates syncs the repository, which wins over the bundled templa
   const { call, write } = await connect({ home });
   const synced = JSON.parse((await call('ArtifactTemplates', { action: 'sync', repository: remote })).text);
   assert.equal(synced.cloned, true);
+  assert.deepEqual(synced.commits_to_push, []);
   const page = JSON.parse((await call('ArtifactTemplates', { action: 'list', query: 'cabinet' })).text);
   assert.deepEqual(page.map((template) => [template.name, template.source]), [['page', 'repository']]);
   write('page.html', PAGE);
@@ -802,6 +819,10 @@ test('ArtifactTemplates syncs the repository, which wins over the bundled templa
   const saved = JSON.parse((await call('ArtifactTemplates', { action: 'save', url, name: 'chronologie', intent: 'other', readme: '# Chronologie\n' })).text);
   assert.equal(saved.type_url, 'piecemaker://template/chronologie');
   assert.equal(saved.committed, true);
+  const status = JSON.parse((await call('ArtifactTemplates', { action: 'status' })).text);
+  assert.deepEqual(status.local_changes, []);
+  assert.match(status.head, /^[a-f0-9]+ \d{4}-\d{2}-\d{2} template chronologie$/);
+  assert.deepEqual(status.commits_to_push, [status.head]);
 });
 
 test('run identifies missing or empty parameters', async () => {

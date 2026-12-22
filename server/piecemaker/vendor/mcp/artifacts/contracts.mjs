@@ -298,6 +298,10 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
   },
   ArtifactTemplates: {
     actions: {
+      status: {
+        description: 'Show the template repository, branch, last sync, local copy and templates. This tool changes nothing. It does not contact the remote repository, so it cannot show new remote commits. If cloned is false, there is no local copy. Only bundled templates are available. Call artifacts.ArtifactTemplates.sync to create the copy. local_changes lists uncommitted files with Git status codes. commits_to_push lists the local commits that artifacts.ArtifactTemplates.push sends. It is null if Git cannot compare the branches.',
+        inputSchema: {},
+      },
       list: {
         description: 'List the artifact templates that you can use. Return a list. An empty list means no template matches. Remove query or intent and try again. The source is bundled (supplied with PieceMaker) or repository (the lawyer\'s templates). To read a template or its files, call artifacts.ArtifactTemplates.read with type_url. To create an artifact from a template, call artifacts.Artifact.publish with type_url.',
         inputSchema: {

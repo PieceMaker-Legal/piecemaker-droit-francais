@@ -1026,6 +1026,22 @@ it.each<[Record<string, unknown>, string]>([
   }
 });
 
+it('ArtifactTemplates.status takes no parameters and rejects unknown keys', async () => {
+  const name = 'artifacts.ArtifactTemplates.status';
+  const result = describeOperations('dossier', { operations: [name] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(name);
+  const { inputSchema, description } = result.operations[0];
+  expect(inputSchema.properties ?? {}).toEqual({});
+  expect(description).toContain('commits_to_push');
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', name, { type_url: 'page', repository: 'example', branch: 'main' }))
+      .toMatchObject({ refused: true, message: expect.stringContaining('This tool takes no parameters.') });
+  } finally {
+    await session.close();
+  }
+});
+
 it('limits ArtifactTemplates.list to optional intent and query', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.list'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.list');
