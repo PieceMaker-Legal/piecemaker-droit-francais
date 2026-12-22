@@ -62,7 +62,7 @@ Lisez la page avant d'écrire, pas de mémoire : le site catala-lang.org peut vo
 |---|---|
 | Fichier complet, faits du dossier | `references/format.md` |
 | Erreur dont le message ne donne pas la correction | `references/pieges.md` |
-| Graphe, titres, carte visée par l'avocat | `references/graphe.md` |
+| Parcours, titres, carte visée par l'avocat | `references/graphe.md` |
 | Titres, extraits, blocs, mots réservés | `references/livre/5-1-literate-programming.md` |
 | Types, dates, durées, argent, énumérations, listes | `references/livre/5-2-types.md` |
 | Entrée, résultat, `condition`, états, sous-champs | `references/livre/5-3-scopes-toplevel.md` |
@@ -84,7 +84,7 @@ Lisez la page avant d'écrire, pas de mémoire : le site catala-lang.org peut vo
 
 ## Style des titres
 
-Le titre `##` nomme la case du graphe. L’avocat le lit sans le code. `verifier` contrôle sa longueur ; relisez sa forme.
+Le titre `##` nomme l’étape du parcours. L’avocat le lit sans le code. `verifier` contrôle sa longueur ; relisez sa forme.
 
 | Case | Forme | Exemples | À éviter |
 |---|---|---|---|

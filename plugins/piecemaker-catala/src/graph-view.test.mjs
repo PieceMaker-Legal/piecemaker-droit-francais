@@ -130,25 +130,24 @@ test('shows the reference date used for the legal texts, or the day of the check
   try { assert.equal(none.container.querySelector('[data-part="reference-date"]'), null); } finally { none.close(); }
 });
 
-test('the graph opens each cited source directly and shows no detail panel', async () => {
+test('the path opens each cited source directly and its links open the target step', async () => {
   const view = await open([program()]);
   try {
-    view.click(view.container.querySelector('[role="tab"][data-mode="graph"]'));
+    view.dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+    view.click(view.container.querySelector('[role="tab"][data-mode="path"]'));
     assert.equal(view.container.querySelector('.pmc-explanation').hidden, false);
     assert.equal(view.container.querySelectorAll('[data-node][data-kind=origin]').length, 0);
-    view.click(view.container.querySelector('[data-node="x001"]'));
-    assert.equal(view.container.querySelector('.pmc-inspector'), null);
-    assert.equal(view.container.querySelector('.pmc-cards'), null);
-    assert.equal(view.container.querySelectorAll('.pmc-map .is-selected').length, 1);
-    view.click(view.container.querySelector('[data-map-zoom=in]'));
-    assert.ok(Number(view.container.querySelector('.pmc-map').dataset.scale) > 1);
+    const step = view.container.querySelector('.pmc-stop[data-step="1"] > details');
+    step.open = false;
+    const target = view.container.querySelector('.pmc-outcome [data-goto], .pmc-overview [data-goto]') ?? view.container.querySelector('.pmc-stop');
+    target.dataset.goto = '#1';
+    view.click(target);
+    assert.equal(step.open, true);
+    assert.ok(step.classList.contains('is-focus'));
     const opened = view.opened.length;
     view.click(view.container.querySelector('[data-node] [data-part=evidence] [data-open-reference][data-kind=piece]'));
     assert.equal(view.opened.length, opened + 1);
     assert.equal(view.opened.at(-1).path, '/dossier/pieces/attestation.md');
-    view.click(view.dom.window.document.querySelector('#outside'));
-    assert.equal(view.container.querySelectorAll('.is-selected').length, 0);
-    assert.equal(view.container.querySelectorAll('.is-dim').length, 0);
   } finally { view.close(); }
 });
 
@@ -164,7 +163,7 @@ test('asks for a verification when the trace is missing or stale', async () => {
   } finally { view.close(); }
 });
 
-test('changes the graph using stored Catala scenarios without recomputing or hiding a failed test', async () => {
+test('changes the path using stored Catala scenarios without recomputing or hiding a failed test', async () => {
   let requests = 0;
   const scenarios = [
     { fichier: 'test_demo.catala_fr', scope: 'Test', passed: true, test_reussi: true, graphe, message: '' },
@@ -184,24 +183,23 @@ test('changes the graph using stored Catala scenarios without recomputing or hid
     assert.equal(view.container.querySelector('[data-outcome="x002"]').dataset.state, 'ko');
     assert.match(view.container.querySelector('[data-scenario-choice] option[value$=":TestErrone"]').textContent, /résultat attendu non atteint/);
     choose('TestErrone');
-    assert.match(view.container.querySelector('.pmc-explanation').textContent, /ne produit pas de graphe/);
+    assert.match(view.container.querySelector('.pmc-explanation').textContent, /ne produit pas de raisonnement/);
     assert.equal(view.container.querySelectorAll('[data-node]').length, 0);
     assert.equal(requests, initial);
   } finally { view.close(); }
 });
 
-test('shows a native JSON graph when the scenario has no DOT and keeps its provenance out of the map', async () => {
+test('shows a native JSON path when the scenario has no DOT and keeps its provenance out of the view', async () => {
   const position = { file: '/dossier/.piecemaker/catala/demo/demo.catala_fr', start: { line: 9, character: 1 }, end: { line: 9, character: 50 }, law_headings: ['Article 1217'] };
   const provenance = { trace: [{ element: { kind: 'scope_call', name: 'Demo', decl_pos: position }, pos: position, value: {}, trace: [{ element: { kind: 'scope_var', name: 'sanction_possible', output: true, decl_pos: position }, pos: position, value: true, trace: [{ element: { kind: 'exception' }, pos: position, value: true }] }] }], definitions: [], dependencies: [], issues: ['Graphe issu de la trace JSON.'] };
   const view = await open([program({ graphe: '', scenarios: [{ fichier: 'test_demo.catala_fr', scope: 'Test', passed: true, test_reussi: true, graphe: '', message: '', provenance }] })]);
   try {
     assert.ok(view.container.querySelector('[data-node][data-kind="answer"]'));
-    assert.doesNotMatch(view.container.querySelector('.pmc-map-summary').textContent, /trace JSON/);
-    assert.doesNotMatch(view.container.querySelector('.pmc-map').textContent, /Origine native|Ligne 9/);
+    assert.doesNotMatch(view.container.querySelector('.pmc-path-scroll').textContent, /trace JSON|Origine native|Ligne 9/);
   } finally { view.close(); }
 });
 
-test('lays the graph out in columns: steps on the left, a shared fact repeated under each step', async () => {
+test('numbers the steps of the claim and lists the independent results below', async () => {
   const shared = `digraph G {
   x001 [label=<<table><tr><td>inexécution</td><td>true</td></tr></table>>, URL="https://catala.local/test_demo.catala_fr#L9", style="filled"];
   x002 [label=<<table><tr><td>sanction_possible</td></tr><tr><td>inexécution</td></tr><tr><td>=</td></tr><tr><td>true</td></tr></table>>, URL="https://catala.local/demo.catala_fr#L9", style="filled"];
@@ -212,31 +210,18 @@ test('lays the graph out in columns: steps on the left, a shared fact repeated u
 }`;
   const view = await open([program({ graphe: shared })]);
   try {
-    view.click(view.container.querySelector('[role="tab"][data-mode="graph"]'));
-    const map = view.container.querySelector('.pmc-map');
-    assert.equal(map.dataset.layout, 'columns');
-    assert.equal(map.querySelectorAll('svg.pmc-wires path').length, map.querySelectorAll('.pmc-children > .pmc-branch').length);
-    assert.match(map.querySelector('svg.pmc-wires path').getAttribute('d'), /^M\S+ \S+C/);
-    const roots = [...map.querySelectorAll(':scope > .pmc-branch')];
-    assert.equal(roots.length, 1, 'the main map holds only the claim');
-    const conclusion = roots[0].querySelector(':scope > .pmc-root > [data-node]');
-    assert.equal(conclusion.dataset.kind, 'answer');
-    assert.equal(conclusion.querySelector('.pmc-box-kind').textContent, 'Prétention');
-    assert.equal(roots[0].querySelector(':scope > .pmc-root > .pmc-outcome').dataset.state, 'ko');
-    const child = roots[0].querySelector(':scope > .pmc-children > .pmc-branch > [data-node="x001"]');
-    assert.ok(child);
+    const claim = view.container.querySelector('.pmc-path');
+    assert.equal(claim.querySelectorAll('.pmc-start').length, 1);
+    assert.equal(claim.querySelector('.pmc-start .pmc-box-kind').textContent, 'Prétention');
+    assert.equal(claim.querySelector('.pmc-outcome').dataset.state, 'ko');
+    const child = claim.querySelector('.pmc-line > .pmc-stop[data-step="1"] > [data-node="x001"]');
     assert.equal(child.dataset.kind, 'fact');
     const others = view.container.querySelector('.pmc-others-map');
     assert.match(others.querySelector('h4').textContent, /Autres résultats du programme/);
-    const other = others.querySelector('.pmc-map > .pmc-branch');
-    assert.equal(other.querySelector(':scope > [data-node]').dataset.node, 'x002');
-    assert.equal(other.querySelector(':scope > [data-node]').dataset.state, 'ok');
-    assert.ok(other.querySelector(':scope > .pmc-children > .pmc-branch > [data-node="x001"]'));
-    assert.equal(view.container.querySelectorAll('[data-node="x001"]').length, 2);
-    assert.equal(others.querySelectorAll('svg.pmc-wires path').length, others.querySelectorAll('.pmc-children > .pmc-branch').length);
-    assert.deepEqual([...map.querySelectorAll('i[hidden]')].map((edge) => `${edge.dataset.from}>${edge.dataset.to}`).sort(), ['x001>x002', 'x001>x003']);
-    view.click(child);
-    assert.deepEqual([...view.container.querySelectorAll('.is-selected')].map((node) => node.dataset.node), ['x001', 'x001']);
+    const other = others.querySelector(':scope > [data-node]');
+    assert.equal(other.dataset.node, 'x002');
+    assert.equal(other.dataset.state, 'ok');
+    assert.match(other.querySelector('.pmc-again').textContent, /Inexécution déjà exposé/);
   } finally { view.close(); }
 });
 
@@ -250,7 +235,7 @@ test('the pick mode sends the clicked card with its file and lines and stops', a
     const picked = [];
     window.addEventListener('piecemaker:panel-picked', (event) => picked.push(event.detail));
     const root = container.querySelector('.pmc');
-    const card = container.querySelector('.pmc-map-node[data-kind="fact"]');
+    const card = container.querySelector('.pmc-path [data-kind="fact"]');
     click(card);
     assert.deepEqual(inserted, []);
     click(dom.window.document.querySelector('#outside'));
@@ -258,15 +243,14 @@ test('the pick mode sends the clicked card with its file and lines and stops', a
     assert.equal(root.hasAttribute('data-picking'), false);
     window.dispatchEvent(new CustomEvent('piecemaker:panel-pick', { detail: { tab: 'plugin:piecemaker-catala' } }));
     assert.equal(root.hasAttribute('data-picking'), true);
-    click(container.querySelector('.pmc-map-node[data-kind="fact"] h3'));
+    click(container.querySelector('.pmc-path [data-kind="fact"] h3'));
     assert.deepEqual(inserted, [{ titre: card.querySelector('h3').textContent, fichier: undefined, debut: undefined, fin: undefined, identifiant: 'inexécution', valeur: 'Vrai', scenario: 'Test' }]);
     assert.deepEqual(picked, [{ tab: 'plugin:piecemaker-catala' }]);
     window.dispatchEvent(new CustomEvent('piecemaker:panel-pick', { detail: { tab: 'plugin:piecemaker-catala' } }));
-    const rule = container.querySelector('.pmc-map-node:not([data-kind="fact"])');
+    const rule = container.querySelector('.pmc-path [data-node]:not([data-kind="fact"])');
     click(rule);
     assert.deepEqual(inserted[1], { titre: rule.querySelector('h3').textContent, fichier: '.piecemaker/catala/demo/demo.catala_fr', debut: 9, fin: 9, identifiant: 'sanction_possible', valeur: 'Vrai', scenario: 'Test' });
     assert.equal(root.hasAttribute('data-picking'), false);
-    assert.equal(card.classList.contains('is-selected'), false);
     window.dispatchEvent(new CustomEvent('piecemaker:panel-pick', { detail: { tab: 'plugin:piecemaker-catala' } }));
     window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
     assert.equal(root.hasAttribute('data-picking'), false);
@@ -274,13 +258,12 @@ test('the pick mode sends the clicked card with its file and lines and stops', a
   } finally { close(); }
 });
 
-test('keeps the graph and written views and drafts from the toolbar', async () => {
+test('keeps the path and written views and drafts from the toolbar', async () => {
   const view = await open([program()]);
   try {
     const bar = view.container.querySelector('.pmc-bar');
-    assert.deepEqual([...bar.querySelectorAll('[role=tab]')].map((tab) => tab.textContent.trim().replace(/\s*\d+$/, '')), ['Graphe', 'Raisonnement']);
+    assert.deepEqual([...bar.querySelectorAll('[role=tab]')].map((tab) => tab.textContent.trim().replace(/\s*\d+$/, '')), ['Parcours', 'Raisonnement']);
     assert.equal(view.container.querySelector('[data-refresh]'), null);
-    assert.equal(bar.querySelectorAll('[data-map-zoom]').length, 3);
     assert.equal(bar.querySelector('[data-verify]'), null);
     assert.equal(bar.querySelector('[data-alerts] .pmc-bubble'), null);
     view.click(bar.querySelector('[data-alerts]'));
