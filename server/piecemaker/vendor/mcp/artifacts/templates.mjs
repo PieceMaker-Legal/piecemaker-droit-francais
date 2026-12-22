@@ -157,7 +157,8 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
     script(link, name) {
       const template = find(link);
       const entry = template.scripts.find((script) => script.name === name);
-      if (!entry) fail('not_found', `${template.type_url} has no script "${name}"${template.scripts.length ? `; it declares ${template.scripts.map((script) => script.name).join(', ')}` : ''}.`);
+      if (!template.scripts.length) fail('not_found', `${template.type_url} has no scripts. Call artifacts.ArtifactTemplates.list to see the scripts of each template.`);
+      if (!entry) fail('not_found', `${template.type_url} has no script "${name}". It declares ${template.scripts.map((script) => script.name).join(', ')}.`);
       return { ...entry, path: fileOf(template, entry.file), template };
     },
 

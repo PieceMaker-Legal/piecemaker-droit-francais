@@ -94,10 +94,11 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
     const result = artifacts.publish({ page, files: { ...copied, ...(files ?? {}) }, title: title || template.title, description, icon: icon ?? template.icon, label, pin, type: template.type_url, capabilities: template.capabilities, sourcePath: filePath });
     fs.rmSync(staging, { recursive: true, force: true });
     if (source && edits?.length) fs.writeFileSync(source, page);
+    const filled = template.data_files.length > 0 && template.data_files.every((name) => files?.[name] != null);
     const filePaths = template.data_files.map((name) => `${JSON.stringify(name)}: "<path of your file>"`).join(', ');
     return [
       header(result, [`created from ${template.type_url}`]),
-      filePaths
+      filled ? null : filePaths
         ? `\nTo fill it, replace only the data files (${template.data_files.join(', ')}). The page does not change.
 1. Follow "Read first" below to make the data files.
 2. Call artifacts.Artifact.publish with {"url": "${result.url}", "files": {${filePaths}}}.`
@@ -106,8 +107,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
 2. Write your version as an .html file in the case folder.
 3. Call artifacts.Artifact.publish with {"url": "${result.url}", "file_path": "<path of your file>"}.`,
       `Follow the skill ${SKILL}.`,
-      readFirst(template),
-    ].join('\n');
+      readFirst(filled ? { ...template, read_first: [] } : template),
+    ].filter((line) => line !== null).join('\n');
   }
 
   server.registerTool('Artifact', artifactToolContracts.Artifact, async (input) => {
@@ -307,8 +308,13 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
           if (input.path === '') return text('Invalid arguments. path: must not be empty.', true);
           return text(templates.read(input.type_url, input.path));
         case 'run': {
-          const typeUrl = input.type_url || (input.url ? artifacts.load(existing(input.url)).type : null);
-          const script = templates.script(required(typeUrl, 'type_url', 'run'), required(input.script, 'script', 'run'));
+          if (!input.script) return text(`Invalid arguments. script: ${input.script === undefined ? 'required string' : 'must not be empty'}.`, true);
+          if (input.type_url === '') return text('Invalid arguments. type_url: must not be empty.', true);
+          if (input.url === '') return text('Invalid arguments. url: must not be empty.', true);
+          if (!input.type_url && !input.url) return text('Invalid arguments. Give type_url or url.', true);
+          const typeUrl = input.type_url || artifacts.load(existing(input.url)).type;
+          if (!typeUrl) return text('This artifact has no template. Give type_url.', true);
+          const script = templates.script(typeUrl, input.script);
           const out = path.join(root, 'Artifacts', script.template.name);
           fs.mkdirSync(out, { recursive: true });
           const result = await python(script.path, input.args ?? [], {

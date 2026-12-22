@@ -306,10 +306,19 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
         },
       },
       read: {
-        description: 'Read one file of a template and return its text. Before you use a template, read the files in read_first (usually README.md). To create an artifact, call artifacts.Artifact.publish with type_url. It returns the read_first files, so do not read them again. This tool changes nothing.',
+        description: 'Read one file of a template and return its text. Before you use a template, read the files in read_first (usually README.md). To create an artifact, call artifacts.Artifact.publish with type_url. artifacts.Artifact.publish with type_url returns the read_first files unless files contains all the data files of the template. This tool changes nothing.',
         inputSchema: {
           type_url: z.string().min(1).describe('Template link (piecemaker://template/<name>) from artifacts.ArtifactTemplates.list.'),
           path: z.string().min(1, 'must not be empty').optional().describe('File path relative to the template. artifacts.ArtifactTemplates.list gives the paths in read_first, entry, data_files, references and scripts[].file. Omit path to get the page (entry).'),
+        },
+      },
+      run: {
+        description: 'Run a Python script of a template. The working folder is the case folder. The time limit is 10 minutes. The script writes files in Artifacts/<template name>/ and replaces files with the same names. The script does not change the artifact. Then call artifacts.Artifact.publish with files. Use type_url for a new artifact or url for an existing artifact. Example for files: {"data.js": "Artifacts/<template name>/data.js"}. A nonzero exit code indicates an error. Read stderr, correct the cause and try again.',
+        inputSchema: {
+          type_url: z.string().min(1).optional().describe('Template link from artifacts.ArtifactTemplates.list. Give type_url or url. If the artifact at url has no template, give type_url.'),
+          script: z.string().min(1).describe('Script name from scripts in the result of artifacts.ArtifactTemplates.list.'),
+          args: z.array(z.string({ error: 'args: each item must be a string' }), { error: 'args: must be an array of strings' }).max(64, 'args: must have at most 64 items').optional().describe('Script arguments from scripts in the result of artifacts.ArtifactTemplates.list. File paths are relative to the case folder.'),
+          url: z.string().min(1).optional().describe('Artifact link for which the script prepares data. If you omit type_url, the tool uses the template of this artifact.'),
         },
       },
     },

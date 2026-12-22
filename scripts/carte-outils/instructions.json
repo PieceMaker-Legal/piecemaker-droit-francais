@@ -2574,7 +2574,7 @@
     {
       "id": "mcp-artifacts--remplacement-des-fichiers-de-donnees",
       "titre": "Remplacement des fichiers de données du modèle",
-      "quand": "Quand le modèle déclare des fichiers de données.",
+      "quand": "Quand le modèle déclare des fichiers de données et que la publication en omet au moins un.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -2595,7 +2595,7 @@
     {
       "id": "mcp-artifacts--lecture-prealable-d-un-fichier-de-template",
       "titre": "Lecture préalable d'un fichier de template",
-      "quand": "Renvoyé après une création depuis un template, pour chaque page à lire d'abord.",
+      "quand": "À la création, sauf si le modèle déclare des fichiers de données et que la publication les fournit tous.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
@@ -3044,7 +3044,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Read one file of a template"
+      "ancre": "artifacts.Artifact.publish with type_url returns the read_first files unless files contains all the data files of the template."
     },
     {
       "id": "mcp-artifacts--artifacttemplates-read-type-url",
@@ -3095,6 +3095,155 @@
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "'",
       "ancre": "Invalid arguments. path: must not be empty."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run",
+      "titre": "Description (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "The script does not change the artifact. Then call artifacts.Artifact.publish with files."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-type-url",
+      "titre": "Paramètre type_url (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Give type_url or url. If the artifact at url has no template, give type_url."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-script",
+      "titre": "Paramètre script (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Script name from scripts"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-args",
+      "titre": "Paramètre args (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Script arguments from scripts"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-url",
+      "titre": "Paramètre url (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Artifact link for which the script prepares data."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-args-array",
+      "titre": "Erreur args, format (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "args: must be an array of strings"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-args-item",
+      "titre": "Erreur args, élément (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "args: each item must be a string"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-args-limit",
+      "titre": "Erreur args, taille (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "args: must have at most 64 items"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-error-script",
+      "titre": "Erreur, script absent ou vide (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. script: ${input.script === undefined"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-error-type",
+      "titre": "Erreur, type_url vide (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. type_url: must not be empty."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-error-url",
+      "titre": "Erreur, url vide (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. url: must not be empty."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-error-source",
+      "titre": "Erreur, liens absents (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. Give type_url or url."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-error-template",
+      "titre": "Erreur, artifact sans modèle (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "This artifact has no template. Give type_url."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-no-scripts",
+      "titre": "Modèle sans script (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "`",
+      "ancre": "${template.type_url} has no scripts. Call artifacts.ArtifactTemplates.list to see the scripts of each template."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-run-build",
+      "titre": "Chronologie, script et messages (ArtifactTemplates.run)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.run.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates/chronologie/scripts/build.py",
+      "guillemet": "fichier"
     },
     {
       "id": "mcp-artifacts--artifacttemplates-read-chronologie-readme",

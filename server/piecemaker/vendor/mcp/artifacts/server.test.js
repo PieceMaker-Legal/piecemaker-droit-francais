@@ -287,16 +287,14 @@ test('template read points to the file list for paths outside the template', asy
   });
 });
 
-test('template instructions explain how to get the artifact URL before using it', async () => {
+test('tracker instructions explain how to get the artifact URL before using it', async () => {
   const { call } = await connect();
-  for (const name of ['chronologie', 'tracker']) {
-    const type_url = `piecemaker://template/${name}`;
-    const { text } = await call('ArtifactTemplates', { action: 'read', type_url, path: 'README.md' });
-    const [instructions, example] = text.split('"url": "<artifact>"');
-    assert.ok(example);
-    assert.ok(instructions.includes('If the artifact does not exist, call `artifacts.Artifact.publish` with `{"type_url": "' + type_url + '"}`'));
-    assert.match(instructions, /URL .*<artifact>/);
-  }
+  const type_url = 'piecemaker://template/tracker';
+  const { text } = await call('ArtifactTemplates', { action: 'read', type_url, path: 'README.md' });
+  const [instructions, example] = text.split('"url": "<artifact>"');
+  assert.ok(example);
+  assert.ok(instructions.includes('If the artifact does not exist, call `artifacts.Artifact.publish` with `{"type_url": "' + type_url + '"}`'));
+  assert.match(instructions, /URL .*<artifact>/);
 });
 
 test('page instructions identify the viewport tag and the width of main', async () => {
@@ -806,6 +804,146 @@ test('ArtifactTemplates syncs the repository, which wins over the bundled templa
   assert.equal(saved.committed, true);
 });
 
+test('run identifies missing or empty parameters', async () => {
+  const { call } = await connect();
+  for (const [args, message] of [
+    [{}, 'script: required string.'],
+    [{ script: '' }, 'script: must not be empty.'],
+    [{ script: 'build', type_url: '' }, 'type_url: must not be empty.'],
+    [{ script: 'build', url: '' }, 'url: must not be empty.'],
+    [{ script: 'build' }, 'Give type_url or url.'],
+  ]) {
+    assert.deepEqual(await call('ArtifactTemplates', { action: 'run', ...args }), { error: true, text: `Invalid arguments. ${message}` });
+  }
+});
+
+test('run requests type_url for an artifact without a template', async () => {
+  const { call, write } = await connect();
+  write('page.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'page.html' })).text);
+  assert.deepEqual(await call('ArtifactTemplates', { action: 'run', script: 'build', url }), {
+    error: true, text: 'This artifact has no template. Give type_url.',
+  });
+});
+
+test('run identifies templates without scripts', async () => {
+  const { call } = await connect();
+  const type_url = 'piecemaker://template/page';
+  assert.deepEqual(await call('ArtifactTemplates', { action: 'run', script: 'build', type_url }), {
+    error: true, text: `not_found: ${type_url} has no scripts. Call artifacts.ArtifactTemplates.list to see the scripts of each template.`,
+  });
+});
+
+const buildTimeline = (call, file) => call('ArtifactTemplates', {
+  action: 'run', type_url: 'piecemaker://template/chronologie', script: 'build', args: [file],
+});
+
+for (const [input, message] of [
+  [undefined, 'Cannot read test.json'],
+  ['x', 'invalid JSON'],
+  ['{}', 'expected a JSON array of objects'],
+  ['[null]', 'Event 1: expected an object. Got null.'],
+]) {
+  test(`timeline reports ${message} without a traceback`, async () => {
+    const { call, write } = await connect();
+    if (input) write('test.json', input);
+    const result = await buildTimeline(call, 'test.json');
+    assert.equal(result.error, true);
+    assert.ok(result.text.includes(message), result.text);
+    if (input === undefined) assert.ok(result.text.includes('Give a path relative to the case folder.'));
+    assert.doesNotMatch(result.text, /Traceback/);
+  });
+}
+
+test('timeline without url gives one call to create the artifact with its data', async () => {
+  const { call, write } = await connect();
+  write('test.json', '[{"date":"2024","titre":"Example event"}]');
+  const result = await buildTimeline(call, 'test.json');
+  assert.equal(result.error, false, result.text);
+  const params = JSON.parse(/Call artifacts\.Artifact\.publish with (\{.*\})\.$/.exec(result.text)[1]);
+  assert.deepEqual(params, { type_url: 'piecemaker://template/chronologie', files: { 'data.js': 'Artifacts/chronologie/data.js' } });
+  const readme = await call('ArtifactTemplates', { action: 'read', type_url: params.type_url, path: 'README.md' });
+  assert.match(readme.text, /type_url` to create a timeline or `url` to update it/);
+  const created = await call('Artifact', params);
+  assert.equal(created.error, false, created.text);
+  const data = await call('Artifact', { action: 'read', url: urlIn(created.text), path: 'data.js' });
+  assert.match(data.text, /Example event/);
+});
+
+test('publish skips only the fill steps and read first pages when all data files are supplied', async () => {
+  const { call, write } = await connect();
+  write('events.js', 'window.CHRONOLOGIE = [];');
+  const type_url = 'piecemaker://template/chronologie';
+  const result = await call('Artifact', { type_url, files: { 'data.js': 'events.js' } });
+  assert.equal(result.error, false, result.text);
+  assert.doesNotMatch(result.text, /To fill it|Read first|# chronologie template/);
+  assert.ok(result.text.includes(`created from ${type_url}`));
+  assert.ok(result.text.includes('Follow the skill creation-artifacts.'));
+  assert.match(result.text, /## References/);
+  assert.match(result.text, /## Scripts/);
+});
+
+test('timeline distinguishes wrong date formats from impossible dates', async () => {
+  const { call, write } = await connect();
+  write('test.json', JSON.stringify(['2024-2', '2024-02-30', '2024-13', '0000'].map(date => ({ date, titre: 'Test' }))));
+  const result = await buildTimeline(call, 'test.json');
+  assert.equal(result.error, true);
+  assert.ok(result.text.includes("Event 1: invalid date '2024-2'. Use YYYY, YYYY-MM or YYYY-MM-DD."));
+  assert.ok(result.text.includes("Event 2: date '2024-02-30' does not exist."));
+  assert.ok(result.text.includes("Event 3: date '2024-13' does not exist."));
+  assert.ok(result.text.includes("Event 4: date '0000' does not exist."));
+});
+
+for (const [input, message] of [
+  ['', 'test.csv: empty CSV file. Add a header with date and titre.'],
+  ['jour;libelle\n2024;Test\n2025;Test\n', 'test.csv: missing columns: date, titre. Columns found: jour, libelle.'],
+  ['date,label\n2024,Test\n', 'test.csv: missing columns: titre. Columns found: date, label.'],
+  ['date,titre\n,Test\n2024,\n', 'Event 1: date is missing.\nEvent 2: titre is missing.'],
+  [Buffer.from([0xff]), 'test.csv: not UTF-8. Save the file in UTF-8.'],
+]) {
+  test(`timeline reports ${message}`, async () => {
+    const { call, write } = await connect();
+    write('test.csv', input);
+    const result = await buildTimeline(call, 'test.csv');
+    assert.equal(result.error, true);
+    assert.equal(result.text.split('stderr:\n').at(-1), message);
+  });
+}
+
+test('timeline reports each missing field separately', async () => {
+  const { call, write } = await connect();
+  write('test.json', '[{"date":null,"titre":null}]');
+  const result = await buildTimeline(call, 'test.json');
+  assert.match(result.text, /Event 1: date is missing\.\nEvent 1: titre is missing\./);
+});
+
+test('timeline rejects an unknown type and lists valid types', async () => {
+  const { call, write } = await connect();
+  write('test.json', '[{"date":"2024","titre":"Test","type":"audience"}]');
+  const result = await buildTimeline(call, 'test.json');
+  assert.equal(result.error, true);
+  assert.match(result.text, /Event 1: invalid type 'audience'. Use fait, procedure or echeance/);
+});
+
+test('timeline accepts partial dates and treats null fields as absent', async () => {
+  const { call, write, root } = await connect();
+  const rows = ['2024', '2024-02', '2024-02-29'].map((date, index) => ({
+    date, titre: 'Test', type: [null, '', undefined][index], piece: null, detail: null,
+  }));
+  write('test.json', JSON.stringify(rows));
+  const result = await buildTimeline(call, 'test.json');
+  assert.equal(result.error, false, result.text);
+  const data = fs.readFileSync(path.join(root, 'Artifacts', 'chronologie', 'data.js'), 'utf8');
+  assert.deepEqual(JSON.parse(data.slice('window.CHRONOLOGIE = '.length, -2)), rows.map(row => ({ ...row, type: 'fait' })));
+});
+
+test('timeline uses the CSV header even when data contains semicolons', async () => {
+  const { call, write } = await connect();
+  write('test.csv', 'date,titre\n2024,"Test; A; B, C"\n');
+  const result = await buildTimeline(call, 'test.csv');
+  assert.equal(result.error, false, result.text);
+});
+
 test('a template script runs in the PieceMaker Python environment and is never copied into the artifact', async () => {
   const { call, write, root } = await connect();
   const created = await call('Artifact', { type_url: 'piecemaker://template/chronologie', title: 'Chronologie' });
@@ -828,7 +966,8 @@ Follow the skill creation-artifacts.
   const run = await call('ArtifactTemplates', { action: 'run', url, script: 'build', args: ['evenements.csv'] });
   assert.equal(run.error, false, run.text);
   assert.match(run.text, /exit code 0/);
-  assert.match(run.text, /2 événement\(s\)/);
+  assert.ok(run.text.includes('Events: 2.'));
+  assert.ok(run.text.endsWith(`Call artifacts.Artifact.publish with {"url": "${url}", "files": {"data.js": "Artifacts/chronologie/data.js"}}.`), run.text);
   const data = fs.readFileSync(path.join(root, 'Artifacts', 'chronologie', 'data.js'), 'utf8');
   assert.ok(data.indexOf('Contrat signé') < data.indexOf('Assignation'), 'sorted by date');
   const published = await call('Artifact', { url, files: { 'data.js': 'Artifacts/chronologie/data.js' } });
@@ -838,7 +977,7 @@ Follow the skill creation-artifacts.
   write('mauvais.json', JSON.stringify([{ date: 'hier', titre: 'x' }]));
   const failed = await call('ArtifactTemplates', { action: 'run', url, script: 'build', args: ['mauvais.json'] });
   assert.equal(failed.error, true);
-  assert.match(failed.text, /ligne 1/);
+  assert.match(failed.text, /Event 1: invalid date 'hier'/);
   assert.match((await call('ArtifactTemplates', { action: 'run', url, script: 'absent' })).text, /declares build/);
 });
 

@@ -1043,7 +1043,7 @@ it('limits ArtifactTemplates.read to a required type_url and an optional path', 
   const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.read'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.read');
   const { inputSchema, description } = result.operations[0];
-  expect(description).toContain('It returns the read_first files');
+  expect(description).toContain('artifacts.Artifact.publish with type_url returns the read_first files unless files contains all the data files of the template.');
   expect(inputSchema.required).toEqual(['type_url']);
   expect(Object.keys(inputSchema.properties ?? {})).toEqual(['type_url', 'path']);
   expect(inputSchema.properties).toMatchObject({
@@ -1061,6 +1061,43 @@ it.each([
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   try {
     expect(await session.call('read', 'artifacts.ArtifactTemplates.read', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${message}` });
+  } finally {
+    await session.close();
+  }
+});
+
+it('limits ArtifactTemplates.run to the script and its inputs', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.run'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.run');
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('Run a Python script of a template. The working folder is the case folder.');
+  expect(description).toContain('10 minutes');
+  expect(description).toContain('The script does not change the artifact.');
+  expect(description).toContain('artifacts.Artifact.publish with files. Use type_url for a new artifact or url for an existing artifact.');
+  expect(description).toContain('{"data.js": "Artifacts/<template name>/data.js"}');
+  expect(inputSchema.required).toEqual(['script']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['type_url', 'script', 'args', 'url']);
+  expect(inputSchema.properties).toMatchObject({
+    type_url: { minLength: 1, description: expect.stringContaining('Give type_url or url. If the artifact at url has no template, give type_url.') },
+    script: { minLength: 1 },
+    args: { type: 'array', items: { type: 'string' }, maxItems: 64 },
+    url: { minLength: 1 },
+  });
+});
+
+it.each([
+  [{}, 'script: required string.'],
+  [{ script: '' }, 'script: must not be empty.'],
+  [{ script: 'build', type_url: '' }, 'type_url: must not be empty.'],
+  [{ script: 'build', url: '' }, 'url: must not be empty.'],
+  [{ script: 'build', args: 'x' }, 'args: must be an array of strings.'],
+  [{ script: 'build', args: Array(65).fill('x') }, 'args: must have at most 64 items.'],
+  [{ script: 'build', query: 'x' }, 'Unknown parameter: query. Parameters: type_url, script, args, url.'],
+] as const)('rejects invalid ArtifactTemplates.run arguments %#', async (args, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.ArtifactTemplates.run', args))
       .toMatchObject({ refused: true, message: `Invalid arguments. ${message}` });
   } finally {
     await session.close();
