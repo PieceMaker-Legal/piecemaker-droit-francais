@@ -23,7 +23,7 @@ test('un chemin ou un mot contenant /plan ne déclenche rien', () => {
   }
 });
 
-async function vibeArgs(t: test.TestContext, prompt: string, permissionMode?: string) {
+async function vibeArgs(t: test.TestContext, prompt: string, permissionMode?: string, extra: Record<string, unknown> = {}, spawned: { env?: NodeJS.ProcessEnv } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'piecemaker-home-'));
   const previous = process.env.PIECEMAKER_HOME;
   process.env.PIECEMAKER_HOME = home;
@@ -33,8 +33,9 @@ async function vibeArgs(t: test.TestContext, prompt: string, permissionMode?: st
     fs.rmSync(home, { recursive: true, force: true });
   });
   let args: string[] = [];
-  t.mock.method(childProcess, 'spawn', (_command: string, spawnArgs: string[]) => {
+  t.mock.method(childProcess, 'spawn', (_command: string, spawnArgs: string[], spawnOptions: { env?: NodeJS.ProcessEnv }) => {
     args = spawnArgs;
+    spawned.env = spawnOptions?.env;
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
     setImmediate(() => child.emit('close', 0));
     return child;
@@ -47,7 +48,7 @@ async function vibeArgs(t: test.TestContext, prompt: string, permissionMode?: st
     isProviderInstalled: async () => true,
   } as unknown as ProviderRuntimeContext;
   const writer = { send() {}, userId: null } as unknown as ProviderRuntimeWriter;
-  await mistralRuntime.run(prompt, { sessionId: 'app-1', cwd: os.tmpdir(), permissionMode }, writer, context);
+  await mistralRuntime.run(prompt, { sessionId: 'app-1', cwd: os.tmpdir(), permissionMode, ...extra }, writer, context);
   return args;
 }
 
@@ -76,10 +77,10 @@ test('Contourner les permissions Vibe passe --auto-approve', async (t) => {
   assert.equal(promptOf(args), 'trie les pièces');
 });
 
-test('Vibe par défaut passe --agent ask --auto-approve', async (t) => {
+test('Vibe par défaut demande l’autorisation sans --auto-approve', async (t) => {
   const args = await vibeArgs(t, 'trie les pièces', 'default');
   assert.equal(agentOf(args), 'ask');
-  assert.equal(args.includes('--auto-approve'), true);
+  assert.equal(args.includes('--auto-approve'), false);
   assert.equal(promptOf(args), 'trie les pièces');
 });
 
@@ -90,4 +91,10 @@ test('Vibe plan utilise la même restriction de lecture sans agent retiré', asy
   assert.equal(args.includes('--auto-approve'), false);
   assert.match(promptOf(args), /^Mode plan PieceMaker/);
   assert.match(promptOf(args), /trie les pièces$/);
+});
+
+test('Vibe reçoit l’environnement propre au tour', async (t) => {
+  const spawned: { env?: NodeJS.ProcessEnv } = {};
+  await vibeArgs(t, 'trie les pièces', 'default', { vibeEnvironment: { VIBE_MCP_SERVERS: '[]' } }, spawned);
+  assert.equal(spawned.env?.VIBE_MCP_SERVERS, '[]');
 });

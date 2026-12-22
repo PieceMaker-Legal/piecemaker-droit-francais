@@ -203,6 +203,21 @@ export class MistralSessionsProvider implements IProviderSessions {
       return [];
     }
 
+    if (type === 'callback') {
+      const detail = readObjectRecord(raw.detail);
+      if (readOptionalString(detail?.kind) !== 'approval') return [];
+      const effect = readObjectRecord(detail?.effect);
+      const action = readOptionalString(readObjectRecord(effect?.display)?.summary) ?? readOptionalString(effect?.toolName) ?? 'une action';
+      return [createNormalizedMessage({
+        id: baseId,
+        sessionId: eventSessionId,
+        timestamp,
+        provider: PROVIDER,
+        kind: 'error',
+        content: `Mistral a demandé l’autorisation pour « ${action} ». La demande a été refusée : en mode normal, PieceMaker ne peut pas encore l’accorder. Pour l’autoriser, relancez la demande en mode « Contourner les permissions ».`,
+      })];
+    }
+
     if (type === 'effect') {
       const detail = readObjectRecord(raw.detail);
       const state = readObjectRecord(raw.state);

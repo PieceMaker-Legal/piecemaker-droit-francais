@@ -12,6 +12,7 @@ import { AppError, buildDefaultProviderCurrentActiveModel, createCompleteMessage
 import { getConnection } from '@/modules/database/index.js';
 import { setVibeUserEnvironment } from '@/modules/providers/list/mistral/mistral-runtime.provider.js';
 
+import { UNIFIED_SERVER_NAME } from '@/modules/piecemaker-mcp/index.js';
 import { unifiedMcpSession } from '../orchestrator-mcp.js';
 import type { UnifiedMcpLaunch, UnifiedMcpRuntime } from '../unified-mcp-runtime.js';
 
@@ -152,13 +153,22 @@ export function installMistralSdk(provider: IProvider, home: string, unified?: U
   const runtime: IProviderRuntime = {
     run(command, options, writer, context) {
       const native = context.resolveProviderSessionId(options.sessionId);
-      return (native?.startsWith('mistral-sdk-') ? sdk : vibe).run(command, options, writer, context);
+      if (native?.startsWith('mistral-sdk-')) return sdk.run(command, options, writer, context);
+      return vibe.run(command, withVibeUnifiedServer(options, unified), writer, context);
     },
     async abort(sessionId) {
       return await vibe.abort(sessionId) || sdk.abort(sessionId);
     },
   };
   Object.assign(provider, { runtime, fork: createMistralSdkFork(history) });
+}
+
+export function withVibeUnifiedServer(options: AnyRecord, unified?: UnifiedMcpRuntime): AnyRecord {
+  const launch = (Object.hasOwn(options, unifiedMcpSession) ? (options as Record<symbol, unknown>)[unifiedMcpSession] : undefined) as UnifiedMcpLaunch | undefined;
+  if (!launch || !unified) return options;
+  const declaration = unified.serverDeclaration({ ...launch, mode: 'compact' });
+  if (!declaration.ok) throw new Error(declaration.message);
+  return { ...options, vibeEnvironment: { VIBE_MCP_SERVERS: JSON.stringify([{ name: UNIFIED_SERVER_NAME, ...declaration.server }]) } };
 }
 
 export function createMistralSdkFork(history: ReturnType<typeof createMistralHistory>): IProviderFork {

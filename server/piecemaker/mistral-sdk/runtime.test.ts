@@ -10,7 +10,9 @@ import { initializeDatabase } from '@/modules/database/init-db.js';
 import { credentialsDb, userDb } from '@/modules/database/index.js';
 
 import { createMistralHistory } from './history.js';
-import { createMistralSdkFork, createMistralSdkRuntime, installMistralSdk, installMistralTokenUsage } from './runtime.js';
+import { createMistralSdkFork, createMistralSdkRuntime, installMistralSdk, installMistralTokenUsage, withVibeUnifiedServer } from './runtime.js';
+import { unifiedMcpSession } from '../orchestrator-mcp.js';
+import type { UnifiedMcpLaunch, UnifiedMcpRuntime } from '../unified-mcp-runtime.js';
 import type { createMistralTools } from './tools.js';
 import type { mistralSdkAuth } from './auth.service.js';
 
@@ -398,4 +400,20 @@ test('les outils refusés par le tour ne sont pas proposés au modèle', async t
   assert.ok(offered.includes('probe'));
   assert.ok(!offered.includes('interdit-shell'));
   assert.ok(!offered.includes('mcp__excl__outil'));
+});
+
+test('Vibe turns receive the piecebridge server of their own session in compact mode', () => {
+  const launches: UnifiedMcpLaunch[] = [];
+  const unified = { serverDeclaration: (launch: UnifiedMcpLaunch) => {
+    launches.push(launch);
+    return { ok: true, server: { transport: 'stdio', command: 'node', args: ['server.mjs', '--profile', 'coordinateur', '--mode', String(launch.mode)], cwd: '/dossier-exemple', env: {} } };
+  } } as unknown as UnifiedMcpRuntime;
+  const launch = { role: 'coordinateur', mode: 'native' } as unknown as UnifiedMcpLaunch;
+  const options = withVibeUnifiedServer({ sessionId: 'app-1', [unifiedMcpSession]: launch }, unified);
+  assert.equal(launches[0].mode, 'compact');
+  assert.deepEqual(JSON.parse(options.vibeEnvironment.VIBE_MCP_SERVERS), [{ name: 'piecebridge', transport: 'stdio', command: 'node', args: ['server.mjs', '--profile', 'coordinateur', '--mode', 'compact'], cwd: '/dossier-exemple', env: {} }]);
+  const plain = { sessionId: 'app-2' };
+  assert.equal(withVibeUnifiedServer(plain, unified), plain);
+  const refused = { serverDeclaration: () => ({ ok: false, reason: 'unknown_role', message: 'Rôle inconnu' }) } as unknown as UnifiedMcpRuntime;
+  assert.throws(() => withVibeUnifiedServer({ [unifiedMcpSession]: launch }, refused), /Rôle inconnu/);
 });
