@@ -49,6 +49,7 @@ import { installPmCommand } from './pm-command.js';
 import { installDocxCommand } from './docx-command.js';
 import { createTimesheetBackend } from './timesheet/index.js';
 import { createCompanySearchRouter } from './company-search.js';
+import { createWebSearchRouter } from './web-search.js';
 import { isLoopback, parseLocalJson } from './knowledge/local-routes.js';
 import { createSourceConnectors } from './source-connectors.js';
 import { createCatalaCitation } from './catala-citation.js';
@@ -483,6 +484,7 @@ export function createPieceMakerRouter(options: { getRuntimeStatus?: () => Piece
   router.use(knowledge.router);
   router.use('/knowledge/review', mappingReview.router);
   router.use(createCompanySearchRouter());
+  router.use(createWebSearchRouter());
   router.use(createBodaccSearchRouter());
   router.use(createDocxDocumentRouter());
   router.use(createDocxNoteCitationsRouter(projectsDb));
