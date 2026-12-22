@@ -1,4 +1,4 @@
-import { ArrowLeft, Columns2, Maximize2, MessageSquare, Minimize2, Plus, X } from 'lucide-react';
+import { ArrowLeft, Columns2, Maximize2, Minimize2, Plus, X } from 'lucide-react';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, PointerEvent, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,8 +24,9 @@ import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import { IdeTab } from '@/piecemaker/editor-tabs/IdeTab';
 import { IdeWebPanel, WebTab } from '@/piecemaker/editor-tabs/IdeWeb';
 import { useIdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
+import { useSelectedProvider } from '@/shared/selectedProvider';
 import type { AppTab, Project, ProjectSession, SettingsMainTab } from '@/shared/types';
-import { Card } from '@/shared/ui';
+import { Card, LLMProviderLogo } from '@/shared/ui';
 import '@/modules/piecemaker-workspace-tabs/workspacePanels.css';
 
 const SecondChat = lazy(() => import('@/modules/piecemaker-workspace-tabs/SecondChat'));
@@ -115,6 +116,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
     const enabledPanels = enabledColumns.flatMap((column) => column.tabs);
     const filesHost = enabledPanels.includes('files') ? filesSlots : null;
     const ide = expanded === 'ide';
+    const selectedProvider = useSelectedProvider();
     const primaryOpen = !mainClosed || mainTab !== 'chat';
     const empty = !primaryOpen && !parallel;
     const reviewEnabled = ide && plugins.some((item) => item.name === 'piecemaker-tabular-review' && item.enabled);
@@ -346,6 +348,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
       const reviewActive = review?.active;
       const visible = second || primaryOpen;
       const session = second ? (parallelSession ? { id: parallelSession } : null) : props.selectedSession;
+      const chatProvider = (!second && props.selectedSession?.__provider) || selectedProvider;
       const title = second ? 'Conversation parallèle' : 'Conversation principale';
       const closeLabel = second ? 'Fermer la conversation parallèle' : 'Fermer la conversation principale';
       const reset = () => {
@@ -368,7 +371,7 @@ export function withWorkspacePanels<Props extends WorkspaceProps>(Workspace: Com
           {ide && visible && <div ref={tools.setTarget} className="piecemaker-ide-tools" />}
           {ide && visible && <header className="piecemaker-ide-chat-header" role={web || review ? 'tablist' : undefined}>
             {web || review ? <>
-              <IdeTab label="Chat" icon={MessageSquare} selected={!web?.active && !reviewActive} onSelect={() => { web?.select(false); review?.close(); }} />
+              <IdeTab label="Chat" logo={<LLMProviderLogo provider={chatProvider} className="h-3.5 w-3.5" />} selected={!web?.active && !reviewActive} onSelect={() => { web?.select(false); review?.close(); }} />
               {review?.tab}
               {web && <WebTab web={web} />}
             </> : 'Chat'}
