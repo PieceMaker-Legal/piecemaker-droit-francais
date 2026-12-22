@@ -72,6 +72,12 @@ class JudilibreError(Exception):
     pass
 
 
+class RateLimitError(Exception):
+    def __init__(self, service: str):
+        self.service = service
+        super().__init__(f"{service} refused the call (HTTP 429). Too many requests. Wait before the next call. Do not retry immediately.")
+
+
 class LegifranceClient:
     """Client pour l'API Légifrance"""
     
@@ -112,6 +118,8 @@ class LegifranceClient:
                 timeout=30
             )
             
+            if response.status_code == 429:
+                raise RateLimitError("PISTE")
             response.raise_for_status()
             
             token_data = response.json()
@@ -121,7 +129,7 @@ class LegifranceClient:
             return self.access_token
             
         except requests.exceptions.RequestException as e:
-            raise Exception(f"Erreur lors de l'obtention du token: {str(e)}")
+            raise Exception(f"PISTE token request failed: {str(e)}")
             
     def _request(self, endpoint: str, payload: Dict) -> Dict:
         """Effectue une requête à l'API"""
@@ -140,12 +148,14 @@ class LegifranceClient:
                 timeout=30
             )
             
+            if response.status_code == 429:
+                raise RateLimitError("Legifrance")
             response.raise_for_status()
             result = response.json()
             return result
         
         except requests.exceptions.RequestException as e:
-            raise Exception(f"Erreur lors de la requête API: {str(e)}")
+            raise Exception(f"Legifrance request failed: {str(e)}")
 
     def judilibre(self, route: str, params: List[tuple]) -> Dict[str, Any]:
         token = self._get_token()
@@ -157,17 +167,19 @@ class LegifranceClient:
                 timeout=30
             )
         except requests.exceptions.RequestException as e:
-            raise JudilibreError(f"API Judilibre injoignable : {e}")
+            raise JudilibreError(f"Cannot reach Judilibre: {e}")
+        if response.status_code == 429:
+            raise RateLimitError("Judilibre")
         if response.status_code in (401, 403):
             raise JudilibreError(
-                f"accès refusé par PISTE (HTTP {response.status_code}) : abonnez l'application PISTE à l'API Judilibre"
+                f"PISTE denied access (HTTP {response.status_code}). Subscribe the PISTE application to the Judilibre API."
             )
         if not response.ok:
             raise JudilibreError(f"HTTP {response.status_code} : {response.text[:200]}")
         try:
             return response.json()
         except ValueError:
-            raise JudilibreError("réponse illisible")
+            raise JudilibreError("Cannot read the Judilibre response.")
 
     def search_with_criteres(self, fond: str, criteres: List[Dict[str, Any]],
                              operateur: str = "ET", filtres: Optional[List[Dict]] = None,

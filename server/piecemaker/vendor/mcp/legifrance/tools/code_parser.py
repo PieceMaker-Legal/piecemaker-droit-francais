@@ -51,10 +51,9 @@ def parse_code_query(query: str, proximite: int = 10) -> Tuple[str, str, List[Di
     article_pattern = r'\b([LRDC])\.?\s*(\d+[-\d]+)\b'
     article_matches = list(re.finditer(article_pattern, query, re.IGNORECASE))
 
-    if article_matches and len(article_matches) == 1 and len(query.split()) <= 2:
-        # Query contient UNIQUEMENT une référence d'article
-        article_ref = article_matches[0].group(0)
-        normalized_ref = normalize_article_reference(article_ref)
+    reference = re.fullmatch(r'(?:article\s+|art\.\s*)?((?:[LRDC]\.?\s*)?\d+(?:-\d+)*)', query.strip(), re.IGNORECASE)
+    if reference:
+        normalized_ref = normalize_article_reference(reference.group(1))
 
         return "ET", "EXACTE", [{
             "valeur": normalized_ref,

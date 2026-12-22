@@ -505,7 +505,7 @@ function panelRequest(project, target) {
 async function tab(api, positional, cwd, resolved) {
   const [, commande, cible, argument] = positional;
   if (!TAB_COMMANDS.includes(commande)) usage(`tab attend ${TAB_COMMANDS.join(', ')}.`);
-  if (commande === 'lister') return api.describePanels ? api.describePanels(resolved) : 'Aucun volet ouvert à côté du chat.';
+  if (commande === 'lister') return api.describePanels ? api.describePanels(resolved) : 'No panel is open beside the chat.';
   if (!TAB_TARGETS.includes(cible)) usage(`Cible inconnue : ${cible ?? '(aucune)'}`);
   const closing = commande === 'fermer';
   if (cible === 'fichier') {

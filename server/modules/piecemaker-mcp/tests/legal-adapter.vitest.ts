@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDispatchSession, createLegalAdapter } from '../index.js';
+import { validateLegalArguments } from '../legal-adapter.js';
 import type { DispatchOutcome } from '../index.js';
 
 const mockScript = fileURLToPath(new URL('./fake-legal-server.mjs', import.meta.url));
@@ -100,6 +101,19 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
+it('reports legal argument types and empty schemas without a final period', () => {
+  const inputSchema = { properties: {
+    query: { type: 'string' }, courts: { type: 'array', items: { type: 'string' } },
+    page: { type: 'integer' }, count: { type: 'number', maximum: 10 },
+  } };
+  expect(validateLegalArguments({ name: 'test', inputSchema }, { query: 1, courts: 'a', page: 1.5, count: 11 })).toEqual({
+    ok: false, issues: ['query: must be a string', 'courts: must be an array of strings', 'page: must be a whole number', 'count: must be at most 10'],
+  });
+  expect(validateLegalArguments({ name: 'test', inputSchema: {} }, { foo: 1 })).toEqual({
+    ok: false, issues: ['Unknown parameter: foo. This tool takes no parameters. Call it with {}'],
+  });
+});
+
 describe('adaptateur Légifrance à démarrage différé', () => {
   it('ne démarre le moteur qu’au premier appel juridique et partage un seul démarrage entre appels concurrents', async () => {
     const directory = makeTemporaryDirectory('pm-legal-differe-');
@@ -134,7 +148,9 @@ describe('adaptateur Légifrance à démarrage différé', () => {
     try {
       const before = await session.call('read', 'legal.consulter_article', { article_id: 'LEGIARTI0000123456' });
       expect(before).toMatchObject({ refused: true, reason: 'tool_unavailable' });
-      expect(before.refused && before.message).toContain('legal.connexion');
+      expect(before.refused && before.message).toBe(
+        'consulter_article is not available. The PISTE connection is not set up or the tool was removed. Use legal.connexion.',
+      );
 
       const connect = await session.call('act', 'legal.connexion', { etape: 'client_id' });
       expect(connect.refused).toBe(false);
@@ -154,9 +170,9 @@ describe('adaptateur Légifrance à démarrage différé', () => {
     useEnv({ FAKE_LEGAL_MODE: 'serve', FAKE_LEGAL_PIDFILE: pidFile });
     const session = mockDispatchSession(path.join(directory, 'dossier'));
     try {
-      const badPattern = await session.call('read', 'legal.consulter_article', { article_id: 'JURITEXT0000123456' });
-      expect(badPattern).toMatchObject({ refused: true, reason: 'invalid_arguments' });
-      expect(badPattern.refused && badPattern.message).toContain('article_id');
+      const emptyArticle = await session.call('read', 'legal.consulter_article', { article_id: '' });
+      expect(emptyArticle).toMatchObject({ refused: true, reason: 'invalid_arguments' });
+      expect(emptyArticle.refused && emptyArticle.message).toBe('Invalid arguments. article_id: must not be empty.');
 
       const missing = await session.call('act', 'legal.connexion', {});
       expect(missing).toMatchObject({ refused: true, reason: 'invalid_arguments' });
@@ -174,6 +190,14 @@ describe('adaptateur Légifrance à démarrage différé', () => {
 
       const badArray = await session.call('read', 'legal.Search_Jurisprudence', { query: '« résiliation »', juridictions: [] });
       expect(badArray).toMatchObject({ refused: true, reason: 'invalid_arguments' });
+
+      expect(badArray.refused && badArray.message).toBe('Invalid arguments. juridictions: must not be empty.');
+      const invalid = await session.call('read', 'legal.Search_Jurisprudence', {
+        juridictions: ['invalid'], page_size: 101, page_number: 0, foo: true,
+      });
+      expect(invalid.refused && invalid.message).toContain('query: required string. Unknown parameter: foo. Parameters: query, juridictions,');
+      expect(invalid.refused && invalid.message).toContain('juridictions[0]: must be one of: cassation, appel, premiere_instance, conseil_etat, caa.');
+      expect(invalid.refused && invalid.message).toContain('page_size: must be between 1 and 100. page_number: must be at least 1.');
 
       const reserved = await session.call('read', 'legal.consulter_article', { article_id: 'LEGIARTI0000123456', dossier: '/tmp/ailleurs' });
       expect(reserved).toMatchObject({ refused: true, reason: 'session_parameter' });

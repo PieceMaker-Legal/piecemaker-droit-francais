@@ -127,7 +127,7 @@ test('Chaque fil travaille dans un seul dossier choisi, rangé dans ce dossier e
     assert.ok(run.options.disallowedTools.includes(`Edit(/${f.autre}/**)`));
   }
   await f.call('update_deliverable', { thread_id: (await f.state()).threads[0].id, ref: 'conclusions.docx' });
-  await assert.rejects(f.call('update_deliverable', { thread_id: (await f.state()).threads[0].id, ref: '../Societe Exemple/note.docx' }), /relatif/);
+  await assert.rejects(f.call('update_deliverable', { thread_id: (await f.state()).threads[0].id, ref: '../Societe Exemple/note.docx' }), /Give a path relative to the case folder\./);
 });
 
 test('Un dossier non choisi exige l’accord de l’avocat avant que le fil parte', async ctx => {
@@ -323,4 +323,8 @@ test('L07-isolation : un fil central lit et écrit seulement la mémoire de son 
   await assert.rejects(f.service.call(f.central, thread.key, 'write_memory', { subject: 'fiscal', text: 'Autre', revision: 1, folder: f.exemple }));
   await assert.rejects(f.service.call(f.central, thread.key, 'read_memory', { folder: f.exemple }));
   assert.equal((await f.service.call(f.central, thread.key, 'read_memory', { subject: 'fiscal' }) as { text: string }).text, 'Dossier fictif');
+  f.service.updateSettings(f.central, { folders: [f.exemple] });
+  await assert.rejects(f.service.call(f.central, thread.key, 'read_memory'), {
+    code: 403, message: 'You cannot access this case folder. You cannot fix this. Tell the coordinator.',
+  });
 });

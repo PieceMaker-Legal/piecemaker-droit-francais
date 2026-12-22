@@ -51,7 +51,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from tools import decision_cache
-from tools.legifrance_client import legifrance_client as _client_par_defaut
+from tools.legifrance_client import RateLimitError, legifrance_client as _client_par_defaut
 from tools.query_parser import parse_query
 
 # Corpus supportés, déduits du préfixe de l'identifiant officiel.
@@ -230,6 +230,9 @@ def _identifiants(reponse):
     return identifiants
 
 
+DECISION_NOT_FOUND = "No decision has this ID. Use legal.Search_Jurisprudence to get the ID."
+
+
 class HistoriqueError(ValueError):
     """Erreur d'usage, rendue telle quelle à l'appelant."""
 
@@ -250,10 +253,17 @@ class _Traceur:
         self.cache = {}
         self.tronque = False
         self.echecs = []
+        self.limite_atteinte = False
 
     # --- accès API bornés -------------------------------------------------
 
+    def _echec(self, erreur, **contexte):
+        self.limite_atteinte = isinstance(erreur, RateLimitError)
+        self.echecs.append({**contexte, "erreur": str(erreur)})
+
     def _budget(self):
+        if self.limite_atteinte:
+            return False
         if self.appels >= self.max_appels:
             self.tronque = True
             return False
@@ -269,11 +279,18 @@ class _Traceur:
         self.consultations += 1
         try:
             reponse = self.client.get_decision_text(text_id)
-        except Exception as erreur:  # réseau, 4xx, 5xx : consigné, jamais fatal
-            self.echecs.append({"id": text_id, "erreur": str(erreur)})
+            texte = (reponse or {}).get("text")
+            if not texte or not (texte.get("texte") or "").strip():
+                raise HistoriqueError(DECISION_NOT_FOUND)
+        except Exception as erreur:
+            if self.appels == 1:
+                if re.search(r"\b404\b", str(erreur)):
+                    raise HistoriqueError(DECISION_NOT_FOUND) from erreur
+                raise
+            self._echec(erreur, id=text_id)
             self.cache[text_id] = None
             return None
-        noeud = _noeud(text_id, (reponse or {}).get("text") or {}, self.base_lien)
+        noeud = _noeud(text_id, texte, self.base_lien)
         self.cache[text_id] = noeud
         return noeud
 
@@ -294,7 +311,7 @@ class _Traceur:
                 page_number=page,
             )
         except Exception as erreur:
-            self.echecs.append({"requete": requete, "erreur": str(erreur)})
+            self._echec(erreur, requete=requete)
             return []
         return _identifiants(reponse)
 
@@ -321,7 +338,7 @@ class _Traceur:
                 operateur="ET",
             )
         except Exception as erreur:
-            self.echecs.append({"filtres": filtres, "erreur": str(erreur)})
+            self._echec(erreur, filtres=filtres)
             return []
         return _identifiants(reponse)
 
@@ -540,8 +557,6 @@ def _decisions_citantes(traceur, racine, max_citations):
                 break
             if page == PAGES_CITATIONS:
                 complet = False
-    if traceur.tronque:
-        complet = False
     citations.sort(key=lambda c: (c["date"] or "9999-12-31", c["id"]))
     return citations, complet
 
@@ -550,19 +565,20 @@ def build_decision_history(args, client=None):
     """
     Point d'entrée métier. Rend un dict :
       { seed, fil, liens_non_resolus, telemetrie }
-    ou lève HistoriqueError avec un message clair en français.
     """
-    text_id = str(args.get("text_id") or args.get("id") or "").strip()
+    text_id = str(args.get("text_id") or args.get("id") or "").strip().upper()
     if not text_id:
-        raise HistoriqueError("text_id requis (identifiant JURITEXT… ou CETATEXT…).")
-
-    prefixe = next((p for p in FONDS if text_id.upper().startswith(p)), None)
-    if not prefixe:
+        raise HistoriqueError("text_id: must not be empty.")
+    if re.fullmatch(r"[0-9A-F]{24}", text_id):
         raise HistoriqueError(
-            f"Identifiant non reconnu : {text_id}. Attendu un identifiant officiel de décision, "
-            "JURITEXT… (ordre judiciaire) ou CETATEXT… (ordre administratif)."
+            'This tool cannot read Judilibre decisions. Use legal.Search_Jurisprudence with sources ["legifrance"].'
         )
-    corpus = FONDS[prefixe]
+    identifiant = re.fullmatch(r"(JURITEXT|CETATEXT)[0-9]{12}", text_id)
+    if not identifiant:
+        raise HistoriqueError(
+            "text_id: use JURITEXT or CETATEXT followed by 12 digits. Use legal.Search_Jurisprudence to get the ID."
+        )
+    corpus = FONDS[identifiant.group(1)]
 
     max_decisions = max(1, min(int(args.get("max_decisions") or MAX_DECISIONS_DEFAUT), MAX_DECISIONS_ABSOLU))
     max_appels = max(2, min(int(args.get("max_api_calls") or MAX_APPELS_DEFAUT), MAX_APPELS_ABSOLU))
@@ -576,9 +592,6 @@ def build_decision_history(args, client=None):
     )
 
     racine = traceur.consulter(text_id)
-    if racine is None:
-        echec = traceur.echecs[-1]["erreur"] if traceur.echecs else "cause inconnue"
-        raise HistoriqueError(f"Consultation impossible de {text_id} : {echec}")
 
     # Facettes de juridiction : la recherche de la décision attaquée est bornée
     # aux degrés inférieurs dans l'ordre judiciaire. L'ordre administratif
@@ -604,6 +617,8 @@ def build_decision_history(args, client=None):
         traites.add(courant_id)
         noeud = fil[courant_id]["noeud"]
 
+        echecs_avant = len(traceur.echecs)
+        lecture_en_echec = False
         attaquee_resolue = False
         for identifiant, origine in _candidats(traceur, noeud, filtres_amont):
             if identifiant == courant_id:
@@ -613,6 +628,7 @@ def build_decision_history(args, client=None):
                 continue
             candidat = traceur.consulter(identifiant)
             if candidat is None:
+                lecture_en_echec |= identifiant in traceur.cache
                 continue
             qualification = _qualifier(noeud, candidat)
             if not qualification:
@@ -667,11 +683,14 @@ def build_decision_history(args, client=None):
                 "depuis": courant_id,
                 "juridiction": attaquee["formation"],
                 "date": attaquee["date"],
-                "motif": "décision attaquée nommée par les métadonnées mais absente de la base Légifrance",
+                "motif": "La recherche de la décision attaquée a échoué."
+                if lecture_en_echec or traceur.limite_atteinte or len(traceur.echecs) > echecs_avant
+                else "décision attaquée nommée par les métadonnées mais absente de la base Légifrance",
             })
 
     if a_traiter:
         traceur.tronque = True
+    fil_tronque = traceur.tronque
 
     # Relevé « citée par » : effectué avant que les textes ne soient libérés,
     # et après le fil, qui reste prioritaire sur le budget d'appels.
@@ -697,7 +716,7 @@ def build_decision_history(args, client=None):
         "liens": liens,
         "liens_non_resolus": non_resolus,
         "citations": citations,
-        "citations_completes": citations_completes,
+        "citations_completes": citations_completes and not traceur.echecs and not traceur.tronque,
         "telemetrie": {
             "appels_api": traceur.appels,
             "recherches": traceur.recherches,
@@ -709,7 +728,7 @@ def build_decision_history(args, client=None):
             "plafond_decisions": max_decisions,
             "plafond_citations": max_citations,
             "plafond_appels_api": max_appels,
-            "tronque": traceur.tronque,
+            "tronque": fil_tronque,
             "echecs": traceur.echecs,
         },
     }
@@ -764,11 +783,13 @@ def render_markdown(historique):
         lignes.append("")
 
     citations = historique.get("citations") or []
-    if citations or historique.get("citations_completes") is False:
+    telemetrie = historique["telemetrie"]
+    if telemetrie["plafond_citations"]:
         lignes.append(f"**Décisions citant cette décision : {len(citations)}**")
         lignes.append("")
         if not citations:
-            lignes.append("- Aucune citation littérale relevée dans les limites du relevé.")
+            lignes.append("- Aucune citation relevée." if historique["citations_completes"]
+                          else "- Aucune citation relevée dans les résultats disponibles.")
         for index, citation in enumerate(citations, 1):
             marque = " (déjà dans le fil)" if citation.get("dans_le_fil") else ""
             lignes.append(f"{index}. {citation['titre']}{marque}")
@@ -781,7 +802,7 @@ def render_markdown(historique):
                 lignes.append(f"   Solution : {citation['solution']}")
             lignes.append(f"   Cite le n° {citation['numero_cite']} : {citation['citation']}")
             lignes.append(f"   Légifrance : {citation['lien']}")
-        if historique.get("citations_completes") is False:
+        if not historique["citations_completes"] and not telemetrie["echecs"]:
             lignes.append("")
             lignes.append(
                 "- ⚠️ Relevé tronqué par un plafond : d'autres décisions citantes existent "
@@ -789,43 +810,14 @@ def render_markdown(historique):
             )
         lignes.append("")
 
-    telemetrie = historique["telemetrie"]
-    lignes.append("**Télémétrie**")
-    lignes.append("")
-    lignes.append(
-        f"- Appels API : {telemetrie['appels_api']} "
-        f"({telemetrie['recherches']} recherches, {telemetrie['consultations']} consultations) ; "
-        f"plafonds {telemetrie['plafond_appels_api']} appels / {telemetrie['plafond_decisions']} décisions"
-    )
     if telemetrie["tronque"]:
         lignes.append("- ⚠️ Parcours tronqué par un plafond : le fil peut être incomplet.")
-    lignes.append(
-        f"- Décisions citantes relevées : {telemetrie.get('decisions_citantes', 0)} "
-        f"(plafond {telemetrie.get('plafond_citations', 0)})"
-    )
-    if telemetrie.get("recherches_index_inverse"):
-        lignes.append(
-            f"- Index inverse (décision attaquée) : {telemetrie['recherches_index_inverse']} "
-            f"appel(s), {telemetrie.get('pourvois_par_index', 0)} pourvoi(s) rattaché(s) au fil"
-        )
     if telemetrie["echecs"]:
-        lignes.append(f"- ⚠️ {len(telemetrie['echecs'])} appel(s) en échec, détaillés dans la ressource JSON.")
+        lignes.append("- Des appels ont échoué. L’historique est incomplet.")
     lignes.append("")
-    lignes.append(
-        "Les pourvois en cassation contre une décision sont obtenus par l'index inverse officiel "
-        "de la métadonnée « décision attaquée » (facettes CASSATION_DECISION_ATTAQUEE / "
-        "LIEU_DECISION / DATE_DECISION_ATTAQUEE) : exact, mais résolu au seul couple juridiction "
-        "et date, la métadonnée ne portant jamais de numéro. Le lien vers la décision attaquée "
-        "d'un degré inférieur n'est, lui, pas indexé : il repose sur une recherche bornée, "
-        "confirmée par cette même métadonnée. Les décisions citantes restent relevées à part, "
-        "sans être rattachées au fil."
-    )
+    lignes.append("La juridiction et la date ne distinguent pas deux décisions de la même juridiction rendues le même jour.")
     if historique["ordre"] == "administratif":
-        lignes.append(
-            "Dans le fonds CETAT, la métadonnée « décision attaquée » n'est jamais renseignée : "
-            "aucun historique procédural ne peut y être établi sur cette base, et le fil se réduit "
-            "à la décision de départ. Seul le relevé des décisions citantes est exploitable."
-        )
+        lignes.append("Le fonds CETAT fournit uniquement les citations, sans historique procédural.")
     return "\n".join(lignes)
 
 
@@ -844,8 +836,13 @@ def controle_historique(historique):
     seed = historique["seed"]
     noeuds = {n["id"]: n for n in historique["fil"]}
     date_seed = (noeuds.get(seed) or {}).get("date") or ""
-    statut = "à examiner" if historique["telemetrie"]["tronque"] else "non remise en cause"
+    telemetrie = historique["telemetrie"]
+    statut = "à examiner" if telemetrie["echecs"] or telemetrie["tronque"] else "non remise en cause"
     lignes = []
+    if telemetrie["echecs"]:
+        lignes.append("- Des appels ont échoué. Le contrôle est incomplet.")
+    elif telemetrie["tronque"]:
+        lignes.append("- Le contrôle est incomplet car un plafond a été atteint.")
     for lien in historique["liens"]:
         if lien["de"] != seed or lien["relation"] not in RECOURS:
             continue
@@ -873,10 +870,12 @@ def render_controle(text_id, client=None):
     if deja_fait:
         return deja_fait
     try:
-        statut, lignes = controle_historique(build_decision_history(
-            {"text_id": text_id, "max_decisions": 6, "max_api_calls": 40, "max_citations": 10}, client))
-    except Exception as erreur:
-        return _rendu_controle("à examiner", [f"- Contrôle impossible : {erreur}"])
+        historique = build_decision_history(
+            {"text_id": text_id, "max_decisions": 6, "max_api_calls": 40, "max_citations": 10}, client)
+        statut, lignes = controle_historique(historique)
+    except Exception:
+        return _rendu_controle("à examiner", ["- Contrôle impossible. Des appels ont échoué. Le contrôle est incomplet."])
     rendu = _rendu_controle(statut, lignes)
-    decision_cache.memoriser_controle(text_id, rendu)
+    if not historique["telemetrie"]["echecs"]:
+        decision_cache.memoriser_controle(text_id, rendu)
     return rendu

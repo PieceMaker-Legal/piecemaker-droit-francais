@@ -326,15 +326,32 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         }
         case 'status': return text(await templates.status());
         case 'sync': return text(await templates.sync({ repository: input.repository, branch: input.branch }));
-        case 'push': return text(await templates.push());
+        case 'push': {
+          const key = Object.keys(input).find((key) => key !== 'action');
+          if (key) return text(`Invalid arguments. Unknown parameter: ${key}. This tool takes no parameters. Call it with {}.`, true);
+          return text(await templates.push());
+        }
         default: {
-          const id = existing(required(input.url, 'url', 'save'));
+          const schema = artifactToolContracts.ArtifactTemplates.actions.save.inputSchema;
+          for (const [key, field] of Object.entries(schema)) {
+            const result = field.safeParse(input[key]);
+            if (!result.success) {
+              const reason = input[key] === undefined ? 'required string' : result.error.issues[0].message;
+              return text(`Invalid arguments. ${key}: ${reason.replace(/\.$/, '')}.`, true);
+            }
+          }
+          for (const key of Object.keys(input)) {
+            if (key !== 'action' && !Object.hasOwn(schema, key)) return text(`Invalid arguments. Unknown parameter: ${key}. Parameters: ${Object.keys(schema).join(', ')}.`, true);
+          }
+          const id = existing(input.url);
           const meta = artifacts.load(id);
+          if (meta.document) return text(`"${meta.document}" is a document. Only a page can become a template. Call artifacts.Artifact.list to find an HTML page.`, true);
           const current = meta.versions.at(-1);
           const folder = artifacts.versionFolder(id, current.version);
           return text(await templates.save({
-            name: required(input.name, 'name', 'save'), title: input.title || meta.title, description: input.description ?? meta.description, intent: input.intent, icon: meta.icon, readme: input.readme,
-            from: { page: path.join(folder, 'index.html') }, files: current.files.map((published) => ({ published, file: path.join(folder, published) })),
+            ...input,
+            from: { page: path.join(folder, 'index.html'), title: meta.title, description: meta.description, icon: meta.icon },
+            files: current.files.map((published) => ({ published, file: path.join(folder, published) })),
           }));
         }
       }

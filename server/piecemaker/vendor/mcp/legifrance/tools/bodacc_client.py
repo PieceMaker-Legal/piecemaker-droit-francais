@@ -4,7 +4,7 @@
 
 import json
 import requests
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any
 from config.settings import BODACC_API_URL
 
 
@@ -33,32 +33,39 @@ def capital_publie(fields, siren):
     return ""
 
 
+FAMILLES = {
+    "Annonces diverses": "autres",
+    "Créations": "creations",
+    "Dépôts des comptes": "depots_comptes",
+    "Immatriculations": "immatriculations",
+    "Modifications diverses": "modifications",
+    "Procédures collectives": "procedures_collectives",
+    "Procédures de conciliation": "conciliations",
+    "Procédures de rétablissement professionnel": "retablissements_professionnels",
+    "Radiations": "radiations",
+    "Ventes et cessions": "ventes_cessions",
+}
+ALERTES = {
+    "procedures_collectives": "procédure(s) collective(s)",
+    "conciliations": "procédure(s) de conciliation",
+    "retablissements_professionnels": "procédure(s) de rétablissement professionnel",
+    "radiations": "radiation(s)",
+}
+
+
 class BodaccClient:
     """Client pour l'API BODACC"""
     
     def __init__(self):
         self.base_url = BODACC_API_URL
     
-    def search_by_siren(self, siren: str, limit: int = 20, offset: int = 0) -> Dict[str, Any]:
-        """
-        Recherche les annonces BODACC pour un SIREN
-        
-        Args:
-            siren: Numéro SIREN (9 chiffres)
-            limit: Nombre max de résultats
-        
-        Returns:
-            Dict avec les annonces trouvées
-        """
-        # Nettoyer le SIREN
-        siren_clean = ''.join(filter(str.isdigit, siren))
-        
-        if len(siren_clean) != 9:
-            return {"success": False, "error": "SIREN invalide (9 chiffres requis)"}
-        
+    def search_by_siren(self, siren: str, offset: int, procedures: bool) -> Dict[str, Any]:
+        where = f"registre='{siren}'"
+        if procedures:
+            where += " AND familleavis_lib='Procédures collectives'"
         params = {
-            "where": f"registre like '*{siren_clean}*'",
-            "limit": limit,
+            "where": where,
+            "limit": 100,
             "order_by": "dateparution DESC, id DESC",
             "offset": offset
         }
@@ -68,14 +75,16 @@ class BodaccClient:
             response.raise_for_status()
             data = response.json()
             
-            records = data.get("records", [])
+            if not isinstance(data.get("records"), list) or not isinstance(data.get("total_count"), int):
+                return {"success": False, "error": "BODACC returned invalid data. Try again later."}
+            records = data["records"]
             
             annonces = []
             for record in records:
                 fields = record.get("record", {}).get("fields", {})
                 annonces.append({
                     "id": fields.get("id"),
-                    "capital": capital_publie(fields, siren_clean),
+                    "capital": capital_publie(fields, siren),
                     "date_parution": fields.get("dateparution"),
                     "type_avis": fields.get("typeavis_lib"),
                     "famille_avis": fields.get("familleavis_lib"),
@@ -89,113 +98,53 @@ class BodaccClient:
             
             return {
                 "success": True,
-                "siren": siren_clean,
-                "total": data.get("total_count", len(annonces)),
+                "total": data["total_count"],
                 "annonces": annonces
             }
         
-        except requests.exceptions.RequestException as e:
-            return {"success": False, "error": str(e)}
-    
-    def get_procedures_collectives(self, siren: str) -> Dict[str, Any]:
-        """Recherche spécifique des procédures collectives"""
-        params = {
-            "where": f"registre like '*{siren}*' AND familleavis_lib like '*Procédures collectives*'",
-            "limit": 50,
-            "order_by": "dateparution DESC"
-        }
-        
-        try:
-            response = requests.get(self.base_url, params=params, timeout=15)
-            response.raise_for_status()
-            data = response.json()
-            
-            procedures = []
-            for record in data.get("records", []):
-                fields = record.get("record", {}).get("fields", {})
-                procedures.append({
-                    "date": fields.get("dateparution"),
-                    "type": fields.get("typeavis_lib"),
-                    "tribunal": fields.get("tribunal"),
-                    "jugement": fields.get("jugement"),
-                    "commercant": fields.get("commercant")
-                })
+        except requests.Timeout:
+            message = "BODACC did not respond in time. Try again later."
+        except requests.HTTPError as error:
+            status = error.response.status_code if error.response is not None else None
+            if status == 429:
+                message = "BODACC received too many requests (HTTP 429). Wait and try again."
+            else:
+                code = f" (HTTP {status})" if status else ""
+                message = f"The BODACC request failed{code}. Try again later."
+        except requests.RequestException:
+            message = "The BODACC request failed. Try again later."
+        return {"success": False, "error": message}
 
-            total_annonces = data.get("total_count", len(procedures))
-            alertes = []
-            if procedures:
-                alertes.append(
-                    f"⚠️ {len(procedures)} procédure(s) collective(s)"
-                )
-            
-            return {
-                "success": True,
-                "siren": siren,
-                "has_procedure": len(procedures) > 0,
-                "procedures": procedures,
-                "total_annonces": total_annonces,
-                "alertes": alertes,
-            }
-        
-        except requests.exceptions.RequestException as e:
-            return {"success": False, "error": str(e)}
-    
-    def get_company_history(self, siren: str) -> Dict[str, Any]:
-        """Historique complet d'une société"""
-        result = self.search_by_siren(siren, limit=100)
-        
-        if not result.get("success"):
-            return result
-
-        annonces = result["annonces"]
-        ids = {item["id"] for item in annonces}
-        while len(annonces) < result["total"]:
-            page = self.search_by_siren(siren, limit=100, offset=len(annonces))
-            if not page.get("success"):
+    def get_company_history(self, siren: str, procedures: bool = False) -> Dict[str, Any]:
+        annonces = []
+        ids = set()
+        total = None
+        while total is None or len(annonces) < total:
+            page = self.search_by_siren(siren, offset=len(annonces), procedures=procedures)
+            if not page["success"]:
                 return page
-            if not page["annonces"] or any(item["id"] in ids for item in page["annonces"]):
-                return {"success": False, "error": "Historique BODACC incomplet, relancez la recherche."}
+            if total is None:
+                total = page["total"]
             annonces.extend(page["annonces"])
             ids.update(item["id"] for item in page["annonces"])
+            if (page["total"] != total or len(ids) != len(annonces) or len(annonces) > total
+                    or (not page["annonces"] and total)):
+                return {"success": False, "error": "BODACC returned incomplete results. Try again later."}
 
-        # Catégoriser les annonces
-        categories = {
-            "immatriculations": [],
-            "modifications": [],
-            "radiations": [],
-            "procedures_collectives": [],
-            "ventes_cessions": [],
-            "autres": []
-        }
-        
-        for annonce in result.get("annonces", []):
-            famille = (annonce.get("famille_avis") or "").lower()
-            type_avis = (annonce.get("type_avis") or "").lower()
-            
-            if "immatriculation" in famille:
-                categories["immatriculations"].append(annonce)
-            elif "radiation" in famille or "radiation" in type_avis:
-                categories["radiations"].append(annonce)
-            elif "procédure" in famille or "collective" in famille:
-                categories["procedures_collectives"].append(annonce)
-            elif "vente" in famille or "cession" in famille:
-                categories["ventes_cessions"].append(annonce)
-            elif "modification" in famille:
-                categories["modifications"].append(annonce)
-            else:
-                categories["autres"].append(annonce)
-        
-        # Alertes
-        alertes = []
-        if categories["procedures_collectives"]:
-            alertes.append(f"⚠️ {len(categories['procedures_collectives'])} procédure(s) collective(s)")
-        if categories["radiations"]:
-            alertes.append(f"⚠️ {len(categories['radiations'])} radiation(s)")
-        
+        categories = {key: [] for key in FAMILLES.values()}
+        for annonce in annonces:
+            key = FAMILLES.get(annonce.get("famille_avis"), "autres")
+            categories[key].append(annonce)
+
+        alertes = [
+            f"⚠️ {len(categories[key])} {label}"
+            for key, label in ALERTES.items() if categories[key]
+        ]
+
         return {
             "success": True,
             "siren": siren,
-            "total_annonces": result.get("total", 0),
+            "total_annonces": len(annonces),
             "categories": categories,
             "alertes": alertes
         }

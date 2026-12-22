@@ -1042,6 +1042,71 @@ it('ArtifactTemplates.status takes no parameters and rejects unknown keys', asyn
   }
 });
 
+it('ArtifactTemplates.push takes no parameters and requires a request from the lawyer', async ({ onTestFinished }) => {
+  const name = 'artifacts.ArtifactTemplates.push';
+  const result = describeOperations('dossier', { operations: [name] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(name);
+  const { inputSchema, description } = result.operations[0];
+  expect(inputSchema.properties ?? {}).toEqual({});
+  expect(description).toContain('only when the lawyer asks');
+  expect(description).toContain('artifacts.ArtifactTemplates.status');
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  for (const key of ['branch', 'name']) {
+    expect(await session.call('act', name, { [key]: 'demo' }))
+      .toMatchObject({ refused: true, message: expect.stringContaining('This tool takes no parameters.') });
+  }
+});
+
+it('limits ArtifactTemplates.sync to optional repository and branch', () => {
+  const name = 'artifacts.ArtifactTemplates.sync';
+  const result = describeOperations('dossier', { operations: [name] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(name);
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('Use {} for the current repository and branch.');
+  expect(description).toContain('only after success');
+  expect(description).toContain('It pushes nothing.');
+  expect(inputSchema.required ?? []).toEqual([]);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['repository', 'branch']);
+  expect(inputSchema.properties).toMatchObject({
+    repository: { type: 'string', minLength: 1, description: 'Git repository URL or local path. If the environment variable PIECEMAKER_ARTIFACT_TEMPLATES_REPO sets this value, the tool refuses a different value.' },
+    branch: { type: 'string', minLength: 1, description: 'Git branch to copy. If the environment variable PIECEMAKER_ARTIFACT_TEMPLATES_BRANCH sets this value, the tool refuses a different value.' },
+  });
+});
+
+it.each(['repository', 'branch'])('rejects an empty ArtifactTemplates.sync %s', async (key) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.ArtifactTemplates.sync', { [key]: '' }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${key}: must not be empty.` });
+  } finally {
+    await session.close();
+  }
+});
+
+it('limits ArtifactTemplates.save to the page link and template fields', async ({ onTestFinished }) => {
+  const name = 'artifacts.ArtifactTemplates.save';
+  const result = describeOperations('dossier', { operations: [name] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(name);
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('Remove case data from the artifact first.');
+  expect(description).toContain('If a bundled template has this name, PieceMaker uses the repository template instead.');
+  expect(description).toContain('If the template did not change, committed is false.');
+  expect(inputSchema.required).toEqual(['url', 'name']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'name', 'title', 'description', 'intent', 'readme']);
+  expect(inputSchema.properties).toMatchObject({
+    url: { minLength: 1 }, name: { pattern: '^[a-z][a-z0-9-]{1,63}$' },
+    title: { minLength: 1 }, description: { minLength: 1 }, readme: { minLength: 1 },
+    intent: { enum: ['document', 'slides', 'design', 'other'] },
+  });
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  expect(await session.call('act', name, { url: 'example', name: '1demo' }))
+    .toMatchObject({ refused: true, message: 'Invalid arguments. name: Use 2 to 64 characters. Start with a lowercase letter. Then use lowercase letters, digits or "-".' });
+  expect(await session.call('act', name, { url: 'example', name: 'demo', script: 'build' }))
+    .toMatchObject({ refused: true, message: 'Invalid arguments. Unknown parameter: script. Parameters: url, name, title, description, intent, readme.' });
+});
+
 it('limits ArtifactTemplates.list to optional intent and query', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.list'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.list');

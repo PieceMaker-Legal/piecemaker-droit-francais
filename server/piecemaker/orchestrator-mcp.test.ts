@@ -59,7 +59,7 @@ for (const id of ['claude', 'codex'] as const) {
 
     await assert.rejects(
       async () => runtime.run('Demande', { ...options, [unifiedMcpSession]: { ...session, sessionKey: 'cle-inventee-fictive' } }, writer, context),
-      /Clé de session/,
+      /session key/,
     );
   });
 

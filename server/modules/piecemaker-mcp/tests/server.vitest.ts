@@ -200,7 +200,9 @@ describe('façade MCP unifiée', () => {
         [other]: { panels: ['git'] },
       }));
       expect(await facade.call('volets_ouverts', {})).toMatchObject({ isError: false, text: expect.stringContaining('Analyse tabulaire') });
-      expect((await facade.call('volets_ouverts', { root: other })).isError).toBe(true);
+      expect(await facade.call('volets_ouverts', { root: other })).toMatchObject({
+        isError: true, text: 'Invalid arguments. Unknown parameter: root. This tool takes no parameters. Call it with {}.',
+      });
     } finally {
       vi.unstubAllEnvs();
       await facade.close();
@@ -220,6 +222,7 @@ describe('façade MCP unifiée', () => {
     const dossier = await openFacade({ profile: 'dossier', mode: 'compact', caseRoot: newCaseRoot() });
     try {
       const byName = new Map((await dossier.tools()).map((tool) => [tool.name, tool]));
+      expect(byName.get('volets_ouverts')?.description).toBe('List the tabs and panels open beside the chat for the case folder of this session. Show the displayed document and the last panel or document opened.');
       expect(byName.get('volets_ouverts')?.annotations?.readOnlyHint).toBe(true);
       expect(byName.get('pm_search')?.annotations?.readOnlyHint).toBe(true);
       expect(byName.get('pm_describe')?.annotations?.readOnlyHint).toBe(true);
@@ -304,7 +307,7 @@ describe('façade MCP unifiée', () => {
       expect(featureList).toMatchObject({ operation: 'features.Feature.list', disponible: true, classification: 'read' });
       expect(Object.keys((featureList.inputSchema as { properties: Record<string, unknown> }).properties)).not.toContain('action');
       const threadSchema = thread.inputSchema as { properties: Record<string, { description?: string }>; required: string[] };
-      expect(threadSchema.properties.session_key?.description).toBe('Clé de session reçue dans le wake ou le premier message.');
+      expect(threadSchema.properties.session_key?.description).toBe('Use the session key from the wake or the first message.');
       expect(threadSchema.required).toContain('session_key');
 
       await expect(facade.client.callTool({ name: 'pm_describe', arguments: { operations: [] } })).rejects.toThrow(/un à trois/);
@@ -338,10 +341,10 @@ describe('façade MCP unifiée', () => {
       const body = JSON.parse(String((fetch.mock.calls.at(-1)?.[1] as { body?: string } | undefined)?.body ?? '{}'));
       expect(body).toEqual({ root: process.cwd(), session_key: 'cle-fil-fictive', tool: 'reply', args: { text: 'Réponse fictive du fil.' } });
 
-      fetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'Clé de session inconnue.' }) } as unknown as Response);
+      fetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'Unknown session key. Use the key from the wake or the first message.' }) } as unknown as Response);
       const failed = await facade.call('pm_act', { operation: 'thread.reply', args: { session_key: 'cle-fil-fictive', text: 'Réponse fictive du fil.' } });
       expect(failed.isError).toBe(true);
-      expect(failed.text).toContain('Clé de session inconnue.');
+      expect(failed.text).toContain('Unknown session key. Use the key from the wake or the first message.');
 
       await expect(facade.client.callTool({ name: 'pm_read', arguments: { operation: 'thread.reply' } })).rejects.toThrow(/args/);
       await expect(facade.client.callTool({ name: 'pm_act', arguments: { operation: '' } })).rejects.toThrow(/operation/);
@@ -357,7 +360,7 @@ describe('façade MCP unifiée', () => {
       try {
         const call = await facade.call('consulter_article', { article_id: 'LEGIARTI000099999999' });
         expect(call.isError).toBe(true);
-        expect(call.text).toContain('connexion PISTE');
+        expect(call.text).toContain('The PISTE connection is not set up or the tool was removed.');
         expect(call.text).toContain('legal.connexion');
         const native = await openFacade({ profile, mode: 'native', caseRoot: newCaseRoot(), legalServerScript: mockScript });
         try {

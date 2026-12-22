@@ -66,8 +66,32 @@ test('L07-concurrence : deux écritures à la même révision donnent un conflit
   const root = dossier(t);
   const memory = openMemory(root);
   assert.equal(memory.write(undefined, 'Première version', 0, STAMP).revision, 1);
-  assert.throws(() => memory.write(undefined, 'Seconde version', 0, STAMP), (error: Error & { code?: number }) => error.code === 400 && /révision 1/.test(error.message));
+  assert.throws(() => memory.write(undefined, 'Seconde version', 0, STAMP), {
+    code: 400, message: /Subject "general".*current revision 1.*received revision 0.*Read the subject again with read_memory.*Merge the changes.*Write with the new revision/,
+  });
   assert.equal(memory.read().text, 'Première version');
+});
+
+test('Un sujet absent exige la révision zéro', t => {
+  const memory = openMemory(dossier(t));
+  assert.throws(() => memory.write('bail', 'Texte fictif', 2, STAMP), {
+    code: 400, message: /Subject "bail".*current revision 0.*received revision 2.*does not exist.*Use revision 0 to create it/,
+  });
+});
+
+test('Un texte trop long indique sa longueur et la limite', t => {
+  const memory = openMemory(dossier(t));
+  assert.throws(() => memory.write('bail', 'x'.repeat(60001), 0, STAMP), {
+    code: 400, message: /60001 characters.*60000 characters.*Shorten it or use another subject/,
+  });
+});
+
+test('Au plafond de sujets, le message propose un sujet existant', t => {
+  const memory = openMemory(dossier(t));
+  for (let i = 0; i < 200; i++) memory.write(`note-${i}`, '', 0, STAMP);
+  assert.throws(() => memory.write('bail', 'Texte fictif', 0, STAMP), {
+    code: 400, message: /200 subjects.*Use an existing subject/,
+  });
 });
 
 test('L07-concurrence : une écriture générale périmée ne remplace pas les sujets nouveaux', t => {
@@ -89,6 +113,14 @@ test('L07-isolation : un autre dossier ne lit pas le sujet d’un dossier', t =>
   openMemory(a).write('fiscal', 'Régime fictif de la société B', 0, STAMP);
   assert.deepEqual(openMemory(b).read('fiscal'), { subject: 'fiscal', text: '', revision: 0, updatedAt: null });
   assert.deepEqual(openMemory(b).subjects(), { total: 0, names: [] });
+});
+
+test('La lecture explique le format du sujet et limite le nom affiché', t => {
+  const memory = openMemory(dossier(t));
+  const format = 'Use lowercase letters without accents, digits and hyphens, at most 64 characters. Start with a letter or a digit.';
+  assert.throws(() => memory.read('Bail Été'), { code: 400, message: `Invalid subject "Bail Été". ${format}` });
+  assert.throws(() => memory.read('x'.repeat(65)), { code: 400, message: `Invalid subject "${'x'.repeat(64)}". ${format}` });
+  assert.throws(() => memory.read(123), { code: 400, message: `Invalid subject. ${format}` });
 });
 
 test('L07-isolation : un nom de sujet hors format est refusé avant toute écriture', t => {
@@ -117,7 +149,9 @@ test('L07-isolation : un fichier de sujet relié à l’extérieur est refusé s
   rmSync(path.join(memoireDir(root), 'fiscal.md'));
   symlinkSync(target, path.join(memoireDir(root), 'fiscal.md'));
   assert.throws(() => memory.write('fiscal', 'Écrasement', 1, STAMP), { code: 403 });
-  assert.throws(() => memory.read('fiscal'), { code: 403 });
+  assert.throws(() => memory.read('fiscal'), {
+    code: 403, message: 'A symbolic link blocks access to memory. You cannot fix this. Tell the coordinator.',
+  });
   assert.equal(readFileSync(target, 'utf8'), 'Hors dossier');
   assert.equal(existsSync(path.join(memoireDir(root), 'pending.json')), false);
 });

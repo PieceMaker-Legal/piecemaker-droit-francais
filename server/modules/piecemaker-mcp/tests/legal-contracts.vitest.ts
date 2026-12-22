@@ -91,9 +91,9 @@ describe('catalogue des contrats juridiques', () => {
     writeFileSync(catalog, original);
     const definitions = path.join(fixture, 'config/mcp_definitions.py');
     const source = readFileSync(definitions, 'utf8');
-    const originalDescription = 'Requête unique, appliquée telle quelle à Légifrance et à Judilibre.';
+    const originalDescription = 'Use ET for both terms and OU for alternatives.';
     expect(source.split(originalDescription)).toHaveLength(2);
-    writeFileSync(definitions, source.replace(originalDescription, 'Requête juridique modifiée pour le contrôle.'));
+    writeFileSync(definitions, source.replace(originalDescription, 'Changed query description.'));
     const changedSource = runExporter(python, script, temporary, env, '--check');
     expect(changedSource.error).toBeUndefined();
     expect(changedSource.status).toBe(1);

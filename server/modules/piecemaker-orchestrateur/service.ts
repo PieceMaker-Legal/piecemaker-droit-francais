@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { z } from 'zod/v4';
@@ -622,7 +622,10 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       refuse(409, 'Cette référence est déjà portée par un autre livrable du fil.');
     }
     const base = central && owner ? thread(owner).projectPath : root;
-    if (kind !== 'artifact' && (path.isAbsolute(ref) || path.relative(base, canonical(path.resolve(base, ref))).split(path.sep)[0] === '..')) refuse(400, 'Chemin relatif au dossier requis.');
+    if (kind !== 'artifact' && (path.isAbsolute(ref) || path.relative(base, canonical(path.resolve(base, ref))).split(path.sep)[0] === '..')) refuse(400, `Invalid path "${args.ref ?? ref}". Give a path relative to the case folder.`);
+    if (fromReply && kind === 'document' && !statSync(path.resolve(base, ref), { throwIfNoEntry: false })?.isFile()) {
+      refuse(400, `"${args.ref ?? ref}" is not a file in the case folder. Give a file path relative to the case folder.`);
+    }
     const newVersion = previous !== undefined && args.version !== undefined && args.version !== previous.version;
     const validated = previous?.state === 'valide' && !newVersion;
     const reviewed = fromReply || newVersion;
@@ -674,7 +677,11 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function ask(input: unknown, owner: Decision['owner']) {
     const args = parse(decisionInput, input);
-    if (args.recommended >= args.options.length) refuse(400, 'Option recommandée invalide.');
+    const count = args.options.length;
+    if (args.recommended >= count) refuse(400, `recommended is ${args.recommended}, but there are ${count} options. Use an index from 0 to ${count - 1}.`);
+    const labels = args.options.map(option => option.label);
+    const duplicate = labels.find((label, i) => labels.indexOf(label) !== i);
+    if (duplicate) refuse(400, `Duplicate label "${duplicate}". Give each option a different label.`);
     const d: Decision = { ...args, id: id('dec'), owner, at: now(), chosen: null, withdrawn: false, closedBy: null };
     state.decisions.push(d);
     if (owner === 'orchestrator') {
@@ -870,7 +877,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
   }
   function memoryOf(t: Thread) {
     if (!central) return store.memory;
-    if (!allowed(t.projectPath)) refuse(403, 'Dossier non autorisé.');
+    if (!allowed(t.projectPath)) refuse(403, 'You cannot access this case folder. You cannot fix this. Tell the coordinator.');
     return openMemory(t.projectPath);
   }
   function threadCall(t: Thread, tool: string, args: Record<string, unknown>) {
@@ -882,7 +889,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
           tick();
           run = runs.get(t.id);
         }
-        if (!run) refuse(400, 'Aucun tour en cours pour ce fil.');
+        if (!run) refuse(400, 'No turn is active for this thread. Wait for the next turn.');
         const deliverables = state.deliverables.map(row => ({ ...row }));
         for (const output of attached_outputs) {
           if (output.kind === 'link') continue;
@@ -899,19 +906,20 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         threadWake(t, 'thread_message', 'relay', parse(string, args.text));
         return { thread_id: t.id };
       case 'update_progress_checklist': {
-        const input = parse(z.strictObject({ text: string.max(4000), start_new: z.boolean().optional() }), args);
+        const input = parse(z.strictObject({ text: string.max(4000) }), args);
         t.checklist = { text: input.text, at: now() };
         return { thread_id: t.id };
       }
       case 'rename_thread': {
-        t.title = parse(z.strictObject({ title: string }), args).title;
+        t.title = parse(z.strictObject({
+          title: z.string().max(80).refine(value => !/[\r\n\u2028\u2029]/.test(value), 'must be one line').trim().min(1),
+        }), args).title;
         t.updatedAt = now();
         return summary(t);
       }
       case 'set_thread_resolved': return resolveThread(t.id, parse(z.strictObject({ resolved: z.boolean() }), args).resolved);
       case 'set_thread_reminder': {
-        const input = parse(z.strictObject({ days: z.number().int().min(0).max(30), thread_id: string.optional() }), args);
-        if (input.thread_id !== undefined && input.thread_id !== t.id) refuse(403, 'Un fil ne programme que son propre rappel.');
+        const input = parse(z.strictObject({ days: z.number().int().min(0).max(30) }), args);
         t.reminderAt = input.days ? later(input.days * 86400000) : null;
         return { thread_id: t.id, reminder_at: t.reminderAt };
       }
@@ -922,7 +930,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
           tick();
           run = runs.get(t.id);
         }
-        if (!run) refuse(400, 'Aucun tour en cours pour ce fil.');
+        if (!run) refuse(400, 'No turn is active for this thread. Wait for the next turn.');
         run.silent = true;
         if (t.inFlight) t.inFlight.silent = true;
         return { thread_id: t.id };
@@ -935,7 +943,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
         const input = parse(z.strictObject({ subject: string.optional(), text: z.string(), revision: index }), args);
         return memoryOf(t).write(input.subject, input.text, input.revision, now());
       }
-      default: return refuse(403, 'Outil interdit pour un fil.');
+      default: return refuse(403, 'Threads cannot use this tool. Use a thread tool.');
     }
   }
   function summary(t: Thread) {
@@ -1214,7 +1222,7 @@ function projectService(root: string, deps: OrchestratorDependencies, central: b
       const threadOwner = state.threads.find(t => t.key === key);
       const token = generation;
       const check = () => {
-        if (orch.key !== key || !orch.running || token !== generation) refuse(403, 'Clé de session invalide ou orchestrateur inactif.');
+        if (orch.key !== key || !orch.running || token !== generation) refuse(403, 'Invalid session key, or the coordinator is not active. Use the key from your own wake or first message.');
       };
       if (!threadOwner) check();
       const args = parse(z.record(z.string(), z.unknown()), input);
@@ -1410,7 +1418,7 @@ export function createOrchestratorService(deps: OrchestratorDependencies) {
     async call(root: string, sessionKey: string, tool: string, args: unknown = {}) {
       const folder = canonical(root);
       if (!projects.has(folder) && !existsSync(path.join(folder, '.piecemaker', 'orchestrateur', 'etat.json'))) {
-        refuse(403, 'Clé de session inconnue.');
+        refuse(403, 'Unknown session key. Use the key from the wake or the first message.');
       }
       return project(folder).call(sessionKey, tool, args);
     },

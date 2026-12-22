@@ -795,6 +795,108 @@ test('ArtifactTemplates status keeps the first space in an unstaged change', asy
   assert.equal(result.commits_to_push, null);
 });
 
+async function syncFixture(t) {
+  const { openTemplates } = await import('./templates.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'templates-sync-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, 'home');
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', ...args], { cwd, encoding: 'utf8' }).trim();
+  const repository = path.join(root, 'source');
+  git(root, 'init', '-q', '-b', 'main', repository);
+  git(repository, 'commit', '-qm', 'Initial', '--allow-empty');
+  git(repository, 'branch', 'other');
+  const templates = openTemplates({ home, env: {} });
+  await templates.sync({ repository, branch: undefined });
+  return { home, repository, git, templates, clone: templates.clone };
+}
+
+test('ArtifactTemplates sync updates a rewritten origin without replacing the copy', async (t) => {
+  const { repository, git, templates, clone } = await syncFixture(t);
+  git(clone, 'config', '--local', `url.file://${repository}.insteadOf`, repository);
+  assert.notEqual(git(clone, 'remote', 'get-url', 'origin'), repository);
+  fs.writeFileSync(path.join(clone, 'draft'), 'Draft');
+  git(repository, 'commit', '-qm', 'Update', '--allow-empty');
+  const result = await templates.sync({});
+  assert.match(result.head, /Update$/);
+  assert.deepEqual(result.local_changes, ['?? draft']);
+});
+
+test('ArtifactTemplates sync replaces origin for both pull and push', async (t) => {
+  const { home, repository, git, templates, clone } = await syncFixture(t);
+  const target = path.join(home, 'target');
+  git(home, 'clone', '-q', repository, target);
+  git(target, 'commit', '-qm', 'Target', '--allow-empty');
+  const result = await templates.sync({ repository: target });
+  assert.match(result.head, /Target$/);
+  assert.equal(git(clone, 'remote', 'get-url', 'origin'), target);
+  assert.equal(git(clone, 'remote', 'get-url', '--push', 'origin'), target);
+  assert.equal((await templates.sync({})).repository, target);
+});
+
+test('ArtifactTemplates sync changes only the branch and keeps it', async (t) => {
+  const { git, templates, clone } = await syncFixture(t);
+  await templates.sync({ repository: undefined, branch: 'other' });
+  assert.equal(git(clone, 'branch', '--show-current'), 'other');
+  assert.equal((await templates.sync({})).branch, 'other');
+});
+
+test('ArtifactTemplates sync keeps the copy and settings after a failed clone', async (t) => {
+  const { home, repository, git, templates } = await syncFixture(t);
+  const before = await templates.status();
+  const files = fs.readdirSync(home);
+  await assert.rejects(templates.sync({ repository: path.join(home, 'missing') }), /Cannot clone/);
+  await assert.rejects(templates.sync({ branch: 'missing' }), (error) => {
+    assert.ok(error.message.startsWith(`Cannot clone branch "missing" of ${repository}.`));
+    assert.doesNotMatch(error.message, /Cloning into|artifacts-templates-/);
+    return true;
+  });
+  assert.deepEqual(fs.readdirSync(home), files);
+  assert.deepEqual(await templates.status(), before);
+  git(repository, 'commit', '-qm', 'Update', '--allow-empty');
+  assert.match((await templates.sync({})).head, /Update$/);
+});
+
+for (const [key, variable] of [['repository', 'PIECEMAKER_ARTIFACT_TEMPLATES_REPO'], ['branch', 'PIECEMAKER_ARTIFACT_TEMPLATES_BRANCH']]) {
+  test(`ArtifactTemplates sync validates ${key} before Git`, async () => {
+    const { openTemplates } = await import('./templates.mjs');
+    const templates = openTemplates({ env: { [variable]: 'fixed' }, git: () => assert.fail('Unexpected Git call') });
+    await assert.rejects(templates.sync({ [key]: '--no-such-option' }), /must not start/);
+    await assert.rejects(templates.sync({ [key]: '' }), /must not be empty/);
+    await assert.rejects(templates.sync({ [key]: 'different' }), { message: `The environment variable ${variable} sets ${key}. Omit the ${key} parameter.` });
+  });
+}
+
+test('ArtifactTemplates sync keeps uncommitted changes', async (t) => {
+  const { templates, clone } = await syncFixture(t);
+  const file = path.join(clone, 'draft');
+  fs.writeFileSync(file, 'Draft');
+  await assert.rejects(templates.sync({ branch: 'other' }), /would replace the local copy.*current repository and branch stay in use.*lawyer must decide.*local changes/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Draft');
+});
+
+test('ArtifactTemplates sync checks commits against the current branch', async (t) => {
+  const { templates, clone, git } = await syncFixture(t);
+  git(clone, 'commit', '-qm', 'Draft', '--allow-empty');
+  git(clone, 'update-ref', 'refs/remotes/origin/other', 'HEAD');
+  await assert.rejects(templates.sync({ branch: 'other' }), /would replace the local copy.*current repository and branch stay in use.*lawyer must decide.*commits to push.*artifacts\.ArtifactTemplates\.push.*only when the lawyer asks/);
+  git(clone, 'update-ref', '-d', 'refs/remotes/origin/main');
+  await assert.rejects(templates.sync({ branch: 'other' }), /would replace the local copy.*current repository and branch stay in use.*cannot check for commits to push.*lawyer must decide/);
+  assert.match((await templates.status()).head, /Draft$/);
+});
+
+test('ArtifactTemplates sync reports divergence without Git advice', async (t) => {
+  const { templates, clone, git, repository } = await syncFixture(t);
+  git(clone, 'commit', '-qm', 'Local', '--allow-empty');
+  git(repository, 'commit', '-qm', 'Remote', '--allow-empty');
+  await assert.rejects(templates.sync({}), (error) => {
+    assert.match(error.message, /commits that the remote does not have. No files changed. The lawyer must decide/);
+    assert.match(error.message, /fast-forward/i);
+    assert.doesNotMatch(error.message, /hint:|git merge|git rebase/i);
+    return true;
+  });
+  assert.match((await templates.status()).head, /Local$/);
+});
+
 test('ArtifactTemplates syncs the repository, which wins over the bundled templates, and saves an artifact', async () => {
   const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'artifacts-remote-'));
   const git = (args, cwd) => execFileSync('git', args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
@@ -823,6 +925,209 @@ test('ArtifactTemplates syncs the repository, which wins over the bundled templa
   assert.deepEqual(status.local_changes, []);
   assert.match(status.head, /^[a-f0-9]+ \d{4}-\d{2}-\d{2} template chronologie$/);
   assert.deepEqual(status.commits_to_push, [status.head]);
+});
+
+async function pushFixture(t) {
+  const { home, git, repository: source, clone, templates } = await syncFixture(t);
+  const repository = path.join(home, 'remote.git');
+  git(home, 'clone', '-q', '--bare', source, repository);
+  await templates.sync({ repository });
+  return { home, git, repository, clone, templates, source };
+}
+
+test('push rejects parameters before it checks for a local copy', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'templates-push-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { call } = await connect({ root, home: root });
+  for (const key of ['branch', 'name']) {
+    assert.deepEqual(await call('ArtifactTemplates', { action: 'push', [key]: 'demo' }), {
+      error: true, text: `Invalid arguments. Unknown parameter: ${key}. This tool takes no parameters. Call it with {}.`,
+    });
+  }
+  assert.deepEqual(await call('ArtifactTemplates', { action: 'push' }), {
+    error: true, text: 'failed_precondition: There is no local copy. Call artifacts.ArtifactTemplates.sync first.',
+  });
+});
+
+test('push reports no commits when the branch is up to date', async (t) => {
+  const { templates, repository } = await pushFixture(t);
+  const result = await templates.push();
+  assert.deepEqual(result, { pushed: false, repository, branch: 'main', commits: [], local_changes: [], output: result.output });
+});
+
+test('push lists only the commits sent and reports the changes left behind', async (t) => {
+  const { templates, clone, git, repository } = await pushFixture(t);
+  git(clone, 'commit', '-qm', 'First', '--allow-empty');
+  git(clone, 'commit', '-qm', 'Second', '--allow-empty');
+  fs.writeFileSync(path.join(clone, 'draft'), 'Draft');
+  const before = await templates.status();
+  const result = await templates.push();
+  assert.equal(result.pushed, true);
+  assert.deepEqual(result.commits, before.commits_to_push);
+  assert.deepEqual(result.local_changes, ['?? draft']);
+  assert.equal(git(repository, 'rev-parse', 'main'), git(clone, 'rev-parse', 'HEAD'));
+  assert.deepEqual((await templates.push()).local_changes, ['?? draft']);
+});
+
+test('push creates a missing remote branch', async (t) => {
+  const { home, clone, git, repository } = await pushFixture(t);
+  const { openTemplates } = await import('./templates.mjs');
+  const templates = openTemplates({ home, env: { PIECEMAKER_ARTIFACT_TEMPLATES_BRANCH: 'demo' } });
+  const result = await templates.push();
+  assert.equal(result.pushed, true);
+  assert.deepEqual(result.commits, [(await templates.status()).head]);
+  assert.equal(git(repository, 'rev-parse', 'demo'), git(clone, 'rev-parse', 'HEAD'));
+});
+
+test('push refuses a different origin before sending commits', async (t) => {
+  const { templates, clone, git, repository } = await pushFixture(t);
+  git(clone, 'remote', 'set-url', 'origin', repository + '-missing');
+  await assert.rejects(templates.push(), { code: 'failed_precondition', message: /Call artifacts\.ArtifactTemplates\.sync first/ });
+});
+
+test('push leaves divergent commits for the lawyer to review', async (t) => {
+  const { templates, clone, git, repository, source } = await pushFixture(t);
+  git(clone, 'commit', '-qm', 'Local', '--allow-empty');
+  git(source, 'commit', '-qm', 'Remote', '--allow-empty');
+  git(source, 'push', '-q', repository, 'main');
+  await assert.rejects(templates.push(), {
+    message: 'The remote has commits that the local copy does not have. Nothing was sent. The lawyer must decide what to do.',
+  });
+  assert.equal(git(repository, 'rev-parse', 'main'), git(source, 'rev-parse', 'HEAD'));
+});
+
+test('push reports the Git cause without hints', async (t) => {
+  const { templates, clone, git, repository } = await pushFixture(t);
+  fs.writeFileSync(path.join(clone, '.git', 'hooks', 'pre-push'), '#!/bin/sh\necho "hint: retry" >&2\necho "Test refusal" >&2\nexit 1\n', { mode: 0o755 });
+  git(clone, 'commit', '-qm', 'Local', '--allow-empty');
+  await assert.rejects(templates.push(), { code: 'unavailable', message: `Cannot send to ${repository}. Nothing was sent.\nTest refusal` });
+});
+
+test('save validates its own parameters and names the sync operation', async () => {
+  const { call, write } = await connect();
+  const save = (args) => call('ArtifactTemplates', { action: 'save', ...args });
+  assert.equal((await save({})).text, 'Invalid arguments. url: required string.');
+  assert.equal((await save({ url: 'example' })).text, 'Invalid arguments. name: required string.');
+  write('demo.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'demo.html' })).text);
+  for (const key of ['url', 'title', 'description', 'readme']) {
+    assert.equal((await save({ url, name: 'demo', [key]: '' })).text, `Invalid arguments. ${key}: must not be empty.`);
+  }
+  assert.match((await save({ url, name: 'demo', script: 'build' })).text, /Unknown parameter: script/);
+  assert.equal((await save({ url, name: '1demo' })).text, 'Invalid arguments. name: Use 2 to 64 characters. Start with a lowercase letter. Then use lowercase letters, digits or "-".');
+  assert.match((await save({ url, name: 'demo' })).text, /Call artifacts\.ArtifactTemplates\.sync first\./);
+});
+
+test('save refuses a document before it creates a folder', async (t) => {
+  const { home, clone } = await syncFixture(t);
+  const { call, write } = await connect({ home, root: path.join(home, 'case') });
+  write('example.docx', 'Example');
+  const url = urlIn((await call('Artifact', { file_path: 'example.docx' })).text);
+  assert.deepEqual(await call('ArtifactTemplates', { action: 'save', url, name: 'demo' }), {
+    error: true, text: '"example.docx" is a document. Only a page can become a template. Call artifacts.Artifact.list to find an HTML page.',
+  });
+  assert.equal(fs.existsSync(path.join(clone, 'demo')), false);
+});
+
+async function saveFixture(t) {
+  const { home, git, clone } = await syncFixture(t);
+  git(clone, 'config', 'user.name', 'Test');
+  git(clone, 'config', 'user.email', 'test@example.org');
+  const { call, write } = await connect({ home, root: path.join(home, 'case') });
+  write('demo.html', PAGE);
+  const url = urlIn((await call('Artifact', { file_path: 'demo.html', description: 'Example' })).text);
+  const save = (args = {}) => call('ArtifactTemplates', { action: 'save', url, name: 'demo', ...args });
+  return { clone, git, save };
+}
+
+test('save keeps omitted fields and other files when it updates a repository template', async (t) => {
+  const { clone, save } = await saveFixture(t);
+  const first = JSON.parse((await save()).text);
+  assert.equal(first.replaced, null);
+  assert.equal(first.title, 'Chronologie du litige');
+  assert.equal(first.description, 'Example');
+  assert.equal(first.intent, 'other');
+  const folder = path.join(clone, 'demo');
+  const manifest = path.join(folder, 'template.json');
+  const data = {
+    title: 'Title', description: 'Details', intent: 'design', icon: 'book', capabilities: { db: {} },
+    read_first: ['notes.md'], data_files: ['data.json'], references: ['notes.md'], scripts: [{ name: 'build', file: 'build.py' }],
+  };
+  fs.writeFileSync(manifest, JSON.stringify(data));
+  fs.writeFileSync(path.join(folder, 'notes.md'), 'Notes');
+  const result = JSON.parse((await save()).text);
+  assert.equal(result.replaced, 'repository');
+  assert.deepEqual(JSON.parse(fs.readFileSync(manifest, 'utf8')), { ...data, entry: 'index.html' });
+  assert.equal(fs.readFileSync(path.join(folder, 'notes.md'), 'utf8'), 'Notes');
+});
+
+test('save leaves unrelated changes staged', async (t) => {
+  const { clone, git, save } = await saveFixture(t);
+  fs.mkdirSync(path.join(clone, 'other'));
+  fs.writeFileSync(path.join(clone, 'other', 'index.html'), PAGE);
+  git(clone, 'add', 'other');
+  assert.equal(JSON.parse((await save()).text).committed, true);
+  assert.equal(git(clone, 'diff', '--cached', '--name-only'), 'other/index.html');
+});
+
+test('save reports when it hides a bundled template', async (t) => {
+  const { save } = await saveFixture(t);
+  assert.equal(JSON.parse((await save({ name: 'document' })).text).replaced, 'bundled');
+});
+
+for (const state of ['staged', 'untracked', 'modified']) {
+  test(`save skips an unchanged template with a ${state} file elsewhere`, async (t) => {
+    const { clone, git, save } = await saveFixture(t);
+    await save();
+    const file = path.join(clone, 'other', 'index.html');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, PAGE);
+    if (state !== 'untracked') git(clone, 'add', 'other');
+    if (state === 'modified') {
+      git(clone, 'commit', '-qm', 'Other');
+      fs.appendFileSync(file, 'Update');
+    }
+    const before = git(clone, 'status', '--porcelain');
+    const result = await save();
+    assert.equal(result.error, false, result.text);
+    assert.equal(JSON.parse(result.text).committed, false);
+    assert.equal(git(clone, 'status', '--porcelain'), before);
+  });
+}
+
+test('save reports the Git add error for an ignored template', async (t) => {
+  const { clone, save } = await saveFixture(t);
+  fs.writeFileSync(path.join(clone, '.gitignore'), 'demo/\n');
+  const result = await save();
+  assert.equal(result.error, true);
+  assert.match(result.text, /saved in the local copy but are not committed\. Git: [\s\S]*demo[\s\S]*Call artifacts\.ArtifactTemplates\.save again to retry\./);
+});
+
+test('save refuses invalid template JSON before writing any file', async (t) => {
+  const { clone, save } = await saveFixture(t);
+  const folder = path.join(clone, 'demo');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'template.json'), '{');
+  const result = await save();
+  assert.equal(result.error, true);
+  assert.match(result.text, /"demo\/template\.json" contains invalid JSON/);
+  assert.deepEqual(fs.readdirSync(folder), ['template.json']);
+  assert.equal(fs.readFileSync(path.join(folder, 'template.json'), 'utf8'), '{');
+});
+
+test('save explains a refused commit and commits the same files on retry', async (t) => {
+  const { clone, git, save } = await saveFixture(t);
+  const hooks = path.join(clone, '.git', 'hooks');
+  git(clone, 'config', 'core.hooksPath', hooks);
+  const hook = path.join(hooks, 'pre-commit');
+  fs.writeFileSync(hook, '#!/bin/sh\necho "Test refusal" >&2\nexit 1\n', { mode: 0o755 });
+  const failed = await save();
+  assert.equal(failed.error, true);
+  assert.match(failed.text, /saved in the local copy but are not committed\. Git: Test refusal\nCall artifacts\.ArtifactTemplates\.save again to retry/);
+  assert.equal(fs.readFileSync(path.join(clone, 'demo', 'index.html'), 'utf8'), PAGE);
+  fs.unlinkSync(hook);
+  assert.equal(JSON.parse((await save()).text).committed, true);
+  assert.equal(git(clone, 'show', 'HEAD:demo/index.html'), PAGE);
 });
 
 test('run identifies missing or empty parameters', async () => {

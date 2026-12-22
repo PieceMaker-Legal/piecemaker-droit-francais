@@ -81,14 +81,13 @@ test('tab liste, ouvre et ferme chaque cible', async () => {
   const opened = [];
   const deps = {
     exists: (file) => file === path.resolve(process.cwd(), 'Actes/lettre.docx'),
-    describePanels: () => 'Aucun volet ouvert à côté du chat.',
     waitPanel: async (target) => opened.some((body) => body.tab === target.tab && body.view === target.view && body.document === target.document),
     openPanel: async (body) => {
       opened.push(body);
       return { id: '1' };
     },
   };
-  assert.equal(await run(['tab', 'lister'], { deps }), 'Aucun volet ouvert à côté du chat.');
+  assert.equal(await run(['tab', 'lister'], { deps }), 'No panel is open beside the chat.');
   assert.equal(await run(['tab', 'afficher', 'fichier', 'Actes/lettre.docx'], { deps }), 'Affiché dans le volet de lecture : Actes/lettre.docx');
   assert.equal(opened[0].tab, 'files');
   await assert.rejects(() => run(['tab', 'afficher', 'fichier', 'absent.docx'], { deps }), /introuvable/);

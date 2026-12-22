@@ -27,7 +27,7 @@ class FichePartieTests(unittest.TestCase):
         ]
         with mock.patch.object(client, "search_by_siren", side_effect=pages) as recherche:
             resultat = client.get_company_history("123456789")
-        recherche.assert_called_with("123456789", limit=100, offset=100)
+        recherche.assert_called_with("123456789", offset=100, procedures=False)
         self.assertEqual(resultat["categories"]["procedures_collectives"][0]["id"], "101")
 
     @mock.patch.dict(os.environ, {"PIECEMAKER_FICHE_PARTIE": "1"})

@@ -3,6 +3,7 @@ import { collectionSchema as getCollection, docIdSchema as getDocId, featureTool
 import { CUSTOM_VIEW_ID, urlOf } from './artifacts.mjs';
 import { INTENTS } from './templates.mjs';
 
+const optionalTemplateString = z.string().min(1, 'must not be empty').optional();
 const artifactIntent = z.enum(INTENTS, { error: `must be one of: ${INTENTS.join(', ')}` }).describe('document: text to edit or circulate. slides: a presentation. design: a visual design. other: a dashboard, a tracker, an explainer or another interactive page.');
 export const SKILL = 'creation-artifacts';
 const SEGMENT_PATTERN = '[A-Za-z0-9_\\-.~:@+]{1,200}';
@@ -302,6 +303,28 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
         description: 'Show the template repository, branch, last sync, local copy and templates. This tool changes nothing. It does not contact the remote repository, so it cannot show new remote commits. If cloned is false, there is no local copy. Only bundled templates are available. Call artifacts.ArtifactTemplates.sync to create the copy. local_changes lists uncommitted files with Git status codes. commits_to_push lists the local commits that artifacts.ArtifactTemplates.push sends. It is null if Git cannot compare the branches.',
         inputSchema: {},
       },
+      push: {
+        description: 'Send commits from the local copy to the configured repository and branch. Call this tool only when the lawyer asks you to send commits. First call artifacts.ArtifactTemplates.status to see the commits. Tell the lawyer what you will send. The tool also sends template page text. Make sure it contains no case data. The tool does not send uncommitted changes. It never replaces remote commits.',
+        inputSchema: {},
+      },
+      save: {
+        description: 'Copy the page and published files of the latest artifact version. The tool excludes data documents. It copies page text too. Remove case data from the artifact first. The tool updates a repository template with the same name. Omitted fields keep their values. If a bundled template has this name, PieceMaker uses the repository template instead. The commit is local. If the template did not change, committed is false. Call artifacts.ArtifactTemplates.push only when the lawyer asks to send it. If there is no local copy, call artifacts.ArtifactTemplates.sync first.',
+        inputSchema: {
+          url: optionalTemplateString.unwrap().describe('Artifact link from artifacts.Artifact.list. Use an HTML page.'),
+          name: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/, 'Use 2 to 64 characters. Start with a lowercase letter. Then use lowercase letters, digits or "-"').describe('Template folder name. Use 2 to 64 characters. Start with a lowercase letter. Then use lowercase letters, digits or "-".'),
+          title: optionalTemplateString.describe('Template title. A new template uses the artifact title by default.'),
+          description: optionalTemplateString.describe('Template description. A new template uses the artifact description by default.'),
+          intent: artifactIntent.optional(),
+          readme: optionalTemplateString.describe('Instructions for the next author in README.md.'),
+        },
+      },
+      sync: {
+        description: 'Clone the template repository or update the local copy by fast-forward only. Use {} for the current repository and branch. The tool saves both settings only after success. A different repository or branch replaces the local copy. The tool refuses replacement if you have local changes or commits to push. It pushes nothing. If sync fails, the bundled templates stay available.',
+        inputSchema: {
+          repository: optionalTemplateString.describe('Git repository URL or local path. If the environment variable PIECEMAKER_ARTIFACT_TEMPLATES_REPO sets this value, the tool refuses a different value.'),
+          branch: optionalTemplateString.describe('Git branch to copy. If the environment variable PIECEMAKER_ARTIFACT_TEMPLATES_BRANCH sets this value, the tool refuses a different value.'),
+        },
+      },
       list: {
         description: 'List the artifact templates that you can use. Return a list. An empty list means no template matches. Remove query or intent and try again. The source is bundled (supplied with PieceMaker) or repository (the lawyer\'s templates). To read a template or its files, call artifacts.ArtifactTemplates.read with type_url. To create an artifact from a template, call artifacts.Artifact.publish with type_url.',
         inputSchema: {
@@ -313,7 +336,7 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
         description: 'Read one file of a template and return its text. Before you use a template, read the files in read_first (usually README.md). To create an artifact, call artifacts.Artifact.publish with type_url. artifacts.Artifact.publish with type_url returns the read_first files unless files contains all the data files of the template. This tool changes nothing.',
         inputSchema: {
           type_url: z.string().min(1).describe('Template link (piecemaker://template/<name>) from artifacts.ArtifactTemplates.list.'),
-          path: z.string().min(1, 'must not be empty').optional().describe('File path relative to the template. artifacts.ArtifactTemplates.list gives the paths in read_first, entry, data_files, references and scripts[].file. Omit path to get the page (entry).'),
+          path: optionalTemplateString.describe('File path relative to the template. artifacts.ArtifactTemplates.list gives the paths in read_first, entry, data_files, references and scripts[].file. Omit path to get the page (entry).'),
         },
       },
       run: {
