@@ -16,6 +16,7 @@ async function artifactRequest<T>(projectPath: string, route = '', body?: unknow
 }
 
 export const artifactsApi = {
+  list: (project: string) => artifactRequest<ArtifactSummary[]>(project),
   forSession: (project: string, sessionId: string) => artifactRequest<ArtifactSummary[]>(project, `/session/${encodeURIComponent(sessionId)}`),
   detail: (project: string, id: string) => artifactRequest<ArtifactDetail>(project, `/${encodeURIComponent(id)}`),
   customView: (project: string) => artifactRequest<ArtifactDetail & { created_at: string }>(project, '/vue-personnalisee').catch((error: Error & { code?: string }) => {
@@ -392,6 +393,8 @@ export const api = {
   // Uploads with a progress bar go through XMLHttpRequest, which needs the URL.
   uploadFilesUrl: (projectId: string) =>
     `/api/file-tree/projects/${encodeURIComponent(projectId)}/files/upload`,
+  // Per-file size cap (server-configurable) and per-request file count the upload endpoint enforces.
+  fileUploadLimits: () => get('/api/file-tree/upload-limits'),
 
   // Browse filesystem for project suggestions
   browseFilesystem: (dirPath: string | null = null) =>
@@ -711,6 +714,9 @@ export const api = {
 
   system: {
     update: () => post('/api/system/update'),
+    // Whether the computer running the server is kept awake while agents work.
+    keepAwake: () => get('/api/system/keep-awake'),
+    saveKeepAwake: (enabled: boolean) => put('/api/system/keep-awake', { enabled }),
   },
 };
 

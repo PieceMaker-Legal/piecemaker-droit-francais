@@ -202,6 +202,8 @@
     "@openai/codex": "0.170.0",
     "@openai/codex-sdk": "^0.170.0",
     "@opencode-ai/sdk": "^1.19.5",
+    "@pptx-editor.dev/core": "0.9.1",
+    "@pptx-editor.dev/react": "0.9.1",
     "@replit/codemirror-minimap": "^0.5.2",
     "@tailwindcss/typography": "^0.5.16",
     "@uiw/react-codemirror": "^4.23.13",

@@ -13,6 +13,8 @@ L'app de bureau installe le pack Catala. L'agent l'utilise par `pm catala` et le
 
 Les versions sont figées dans `desktop-bootstrap/composants/catala-pack.json` : commit Catala, commit du serveur de langage, compilateur, paquets opam et SHA-256 des archives. Le MSI officiel ne sert plus.
 
+La recette de construction `buildRecipe` dans `catala-archive.mjs` cible le compilateur et le module de preuve [1.3.2](https://github.com/CatalaLang/catala/releases/tag/1.3.2). Le contrôle du pack vérifie aussi que la trace JSON identifie les deux entrées de la prime fictive et leurs positions. La commande `pin` active la nouvelle recette seulement après validation des deux archives. Jusque-là, les installations continuent à utiliser les archives vérifiées de `catala-pack.json`.
+
 ## Installation
 
 1. Au démarrage de l'app empaquetée, `overlay/electron-piecemaker/catala-pack.mjs` lance l'installateur en tâche de fond, avec le Node d'Electron.

@@ -1,11 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { resolvePieceRef } from '@/piecemaker/chat/fileRef';
 import { PieceNoteSource } from '@/piecemaker/citations/PieceNoteSource';
 
 import type { PieceNoteSourceResult } from '../../../shared/piecemaker/docx-note-source';
 
-vi.mock('@/piecemaker/citations/PdfPassageViewer', () => ({ PdfPassageViewer: () => <div>Lecteur PDF fictif</div> }));
+vi.mock('@/piecemaker/chat/fileRef', () => ({ resolvePieceRef: vi.fn() }));
+vi.mock('@/piecemaker/citations/PdfPassageViewer', () => ({
+  PdfPassageViewer: ({ file, passage, onUnavailable }: { file: { path: string }; passage: { quote: string }; onUnavailable?: () => void }) =>
+    <button onClick={onUnavailable}>{file.path} — {passage.quote}</button>,
+}));
 
 const result: PieceNoteSourceResult = {
   status: 'verified',
@@ -35,4 +40,25 @@ describe('PieceNoteSource', () => {
     expect(screen.getByRole('status').textContent).toContain('Plusieurs passages correspondent.');
     expect(screen.queryByLabelText('Passage vérifié')).toBeNull();
   });
+});
+
+const converted: PieceNoteSourceResult = {
+  ...result,
+  source: { ...result.source, kind: 'text', reference: 'Fichiers convertis PieceMaker/exemple.md', documentPath: 'Fichiers convertis PieceMaker/exemple.md' },
+};
+
+it('ouvre le PDF original de la conversion et conserve le texte vérifié si la citation est introuvable', async () => {
+  vi.mocked(resolvePieceRef).mockResolvedValueOnce('/dossier/exemple.PDF');
+  render(<PieceNoteSource projectId="projet" result={converted} onClose={vi.fn()} />);
+  const pdf = await screen.findByText('/dossier/exemple.PDF — passage fictif');
+  expect(resolvePieceRef).toHaveBeenCalledWith(converted.source.reference, 'projet');
+  expect(screen.queryByLabelText('Passage vérifié')).toBeNull();
+  fireEvent.click(pdf);
+  expect(screen.getByText('passage fictif').tagName).toBe('MARK');
+});
+
+it('garde le Markdown si aucun original PDF unique n’est disponible', async () => {
+  vi.mocked(resolvePieceRef).mockResolvedValueOnce('/dossier/exemple.md');
+  render(<PieceNoteSource projectId="projet" result={converted} onClose={vi.fn()} />);
+  expect((await screen.findByLabelText('Passage vérifié')).textContent).toContain('passage fictif');
 });

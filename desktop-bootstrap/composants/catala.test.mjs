@@ -16,7 +16,7 @@ async function fixture(t, change = () => {}) {
   for (const name of [...catalaTools, 'ninja']) {
     const file = path.join(stage, 'bin', name);
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.3.0; fi\n');
+    await fs.writeFile(file, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${catalaRecipe.catala.version}; fi\n`);
     await fs.chmod(file, 0o755);
   }
   const runtime = path.join(stage, manifest.runtimePython, 'catala');

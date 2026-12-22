@@ -38,7 +38,7 @@ export function catalaDocumentation(content, { test = false, contract = false, l
   const orphanPieces = (pieces) => {
     if (!contract) for (const line of pieces) issue(line,
       'pièce sans fait juste dessous : placez cette ligne ## [Pièce](chemin) « extrait » juste au-dessus de la ligne règle calcul.fait rempli ou définition calcul.fait égal à … qu’elle établit.',
-      'This document quote has no fact directly below it. Put the line ## [Pièce](path) « exact quote » directly above the règle calcul.fait rempli or définition calcul.fait égal à … line it supports.');
+      'No fact directly below this document. Put the ## [Pièce](path) « quote » line just above the règle calcul.fait rempli or définition calcul.fait égal à … line it establishes.');
   };
   const inspect = () => {
     const text = block.join('\n');
@@ -142,7 +142,7 @@ export function catalaDocumentation(content, { test = false, contract = false, l
       `The included file "${inclusion}" is outside the program folder. Move it into the folder and use a relative path.`);
     if (!code && !contract && PIECE_LINE.test(line)) issue(index + 1,
       `pièce hors du bloc catala, donc rattachée à aucun fait : déplacez cette ligne dans le bloc \`\`\`catala du test, juste au-dessus du fait qu’elle établit, sous la forme ## ${line.match(PIECE_LINE)[1]}`,
-      `This document quote is outside the catala block and supports no fact. Move it into the \`\`\`catala block of the test, directly above the fact it supports, as ## ${line.match(PIECE_LINE)[1]}`);
+      `This document is outside the catala block, so it supports no fact. Move the line into the test's \`\`\`catala block, directly above the fact it establishes, as ## ${line.match(PIECE_LINE)[1]}`);
     const heading = !fence && line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
       const next = lines.slice(index + 1).find((following) => following.trim()) ?? '';
@@ -174,7 +174,7 @@ export function catalaDocumentation(content, { test = false, contract = false, l
   if (code) inspect();
   for (const { scope: name, line } of uncited) if (cited.has(name)) issue(line,
     'fait sans pièce : écrivez juste au-dessus une ligne ## [Pièce](chemin de la pièce) « extrait exact » par pièce qui l’établit. Un fait que les pièces ne tranchent pas s’écrit définition cas.fait égal à Inconnu (type Appréciation, format.md) ; règle cas.fait non rempli vaut pour un fait absent.',
-    'This fact has no supporting document. Add ## [Pièce](path) « exact quote » above it for each document. For a fact the documents do not settle, use définition cas.fait égal à Inconnu (type Appréciation, format.md). Use règle cas.fait non rempli only for an absent fact.');
+    'This fact has no supporting document. Add ## [Pièce](path) « exact quote » above it for each document. If the documents do not settle the fact, write définition cas.fait égal à Inconnu (type Appréciation, format.md). Use règle cas.fait non rempli for an absent fact.');
   return { entries, errors };
 }
 

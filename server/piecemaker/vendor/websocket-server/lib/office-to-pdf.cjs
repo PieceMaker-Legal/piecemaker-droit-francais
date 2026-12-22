@@ -54,6 +54,14 @@ function isSpreadsheet(filePath) {
   return SPREADSHEET_EXTENSIONS.has(path.extname(String(filePath || '')).toLowerCase());
 }
 
+function officeEnvironment() {
+  const env = {};
+  for (const key of ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'SystemRoot', 'WINDIR', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData']) {
+    if (process.env[key] !== undefined) env[key] = process.env[key];
+  }
+  return env;
+}
+
 /** Chemin d'un binaire LibreOffice utilisable, ou null. */
 function findSoffice() {
   const candidates = [
@@ -70,10 +78,10 @@ function findSoffice() {
   for (const candidate of candidates) {
     const isPathLike = candidate.includes('/') || candidate.includes('\\');
     if (isPathLike) {
-      if (fs.existsSync(candidate)) return candidate;
+      if (fs.existsSync(candidate)) return path.resolve(candidate);
       continue;
     }
-    const probe = spawnSync(candidate, ['--version'], { encoding: 'utf8', timeout: 30000 });
+    const probe = spawnSync(candidate, ['--version'], { encoding: 'utf8', timeout: 30000, env: officeEnvironment() });
     if (probe.status === 0) return candidate;
   }
   return null;
@@ -125,7 +133,13 @@ function officeToPdf(sourcePath, workDir, { timeout = 180000, format = 'pdf' } =
   }
 
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piecemaker-lo-'));
-  return execFilePromise(soffice, sofficeArgs(sourcePath, workDir, profileDir, format), { timeout })
+  const env = {
+    ...officeEnvironment(),
+    HOME: profileDir, USERPROFILE: profileDir, APPDATA: profileDir, LOCALAPPDATA: profileDir,
+    TEMP: profileDir, TMP: profileDir, TMPDIR: profileDir,
+  };
+  const args = sofficeArgs(path.resolve(sourcePath), path.resolve(workDir), path.join(profileDir, 'profile'), format);
+  return execFilePromise(soffice, args, { timeout, env, cwd: profileDir })
     .then((result) => {
       const produced = path.join(workDir, `${path.basename(sourcePath, path.extname(sourcePath))}.${outputExtension(format)}`);
       if (result.status === 0 && fs.existsSync(produced)) return produced;
@@ -144,9 +158,9 @@ function officeToPdf(sourcePath, workDir, { timeout = 180000, format = 'pdf' } =
 }
 
 /** `spawn` + collecte de la sortie, avec la sémantique de timeout de spawnSync. */
-function execFilePromise(command, args, { timeout }) {
+function execFilePromise(command, args, { timeout, env, cwd }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args);
+    const child = spawn(command, args, { env, cwd });
     let stdout = '';
     let stderr = '';
     let timedOut = false;

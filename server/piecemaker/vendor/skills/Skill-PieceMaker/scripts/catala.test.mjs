@@ -104,7 +104,7 @@ test('expliquer retains native provenance and succeeds through JSON when explain
     const run = async (command, args, options) => {
       if (args[0] === 'explain') return { code: 1, stdout: '', stderr: 'Explication indisponible.' };
       if (args[0] === 'interpret') {
-        fs.writeFileSync(args.find((arg) => arg.startsWith('--trace=')).slice(8), JSON.stringify([{ element: { kind: 'scope_call', name: 'Prime', decl_pos: position }, pos: position, value: {}, trace: [{ element: { kind: 'scope_var', name: 'montant', decl_pos: position, output: true }, pos: position, value: 10 }] }]));
+        fs.writeFileSync(args.find((arg) => arg.startsWith('--trace=')).slice(8), JSON.stringify([{ element: { kind: 'scope_call', name: 'Prime', decl_pos: position }, pos: position, value: {}, trace: [{ element: { kind: 'scope_var', name: 'montant', decl_pos: position, output: true }, pos: position, value: 10, trace: [{ element: { kind: 'exception', var: { name: 'montant', pos: position } } }, { element: { kind: 'local_tup', names: [{ name: 'somme', decl_pos: position }] } }] }] }]));
         return { code: 0, stdout: '', stderr: '' };
       }
       if (args[0] === 'dependency-graph') return { code: 0, stdout: JSON.stringify({ intra_scopes: { Prime: { nodes: { 1: 'montant' }, edges: [] } } }), stderr: '' };
@@ -114,7 +114,10 @@ test('expliquer retains native provenance and succeeds through JSON when explain
     await runCatala({ commande: 'expliquer', cwd: dossier, flags: { fichier: 'test_prime.catala_fr', scope: 'JeanDupont' }, deps: { env: { PIECEMAKER_HOME: home }, homeDir: home, run } });
     const report = JSON.parse(fs.readFileSync(path.join(directory, 'resultats', 'explication.json'), 'utf8'));
     assert.equal(report.passed, true);
-    assert.equal(report.provenance.trace[0].trace[0].value, 10);
+    const variable = report.provenance.trace[0].trace[0];
+    assert.equal(variable.value, 10);
+    assert.equal(variable.trace[0].element.var.pos.file, path.join(directory, 'prime.catala_fr'));
+    assert.equal(variable.trace[1].element.names[0].decl_pos.file, path.join(directory, 'prime.catala_fr'));
     assert.equal(report.provenance.definitions[0].variable, 'montant');
     assert.equal(report.provenance.dependencies[0].intra_scopes.Prime.nodes[1], 'montant');
     assert.match(report.provenance.issues[0], /DOT indisponible/);
@@ -872,7 +875,7 @@ test('documentation explains how to cite a document only for invalid titles that
     assert.deepEqual(errors(title, 'en'), [{ line: 2, message: `Heading "${title}" is read as a title. To cite a document, write ## [Document](path) « exact quote ». For a title, use 2 to 7 words.` }]);
     assert.deepEqual(errors(title), [{ line: 2, message: `La ligne « ${title} » est interprétée comme un titre. Pour citer une pièce, écrivez ## [Document](chemin) « extrait exact ». Pour un titre, utilisez 2 à 7 mots.` }]);
   }
-  assert.deepEqual(errors('[Document](pieces/prime.md) « Prime fictive »', 'en').map(({ message }) => message.split('.')[0]), ['This document quote has no fact directly below it']);
+  assert.match(errors('[Document](pieces/prime.md) « Prime fictive »', 'en')[0].message, /^No fact directly below this document/);
   assert.deepEqual(errors('Montant brut/net', 'en'), []);
   assert.match(errors('Prime', 'en')[0].message, /^Invalid title "Prime"/);
 });

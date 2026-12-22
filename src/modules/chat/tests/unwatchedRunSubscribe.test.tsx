@@ -99,8 +99,8 @@ async function renderChatView(options: {
     setTokenBudget: () => {},
     pendingPermissionRequests: [],
     setPendingPermissionRequests: () => {},
-    streamTimerRef: { current: null },
-    accumulatedStreamRef: { current: '' },
+    streamTimersRef: { current: new Map() },
+    accumulatedStreamsRef: { current: new Map() },
     lastSeqRef,
     statusCheckSentAtRef,
     watchedRunSessionsRef,
@@ -114,6 +114,7 @@ async function renderChatView(options: {
     sessionStore: {
       appendRealtime: (_sid: string, message: Record<string, unknown>) => { appended.push(message); },
       getMessages: () => [],
+      finalizeStreaming: vi.fn(),
     } as unknown as SessionStore,
   }));
 
