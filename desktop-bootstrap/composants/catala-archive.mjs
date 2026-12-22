@@ -6,6 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catalaArchiveAsset, catalaRecipe, catalaTools, installCatalaPack } from './catala.mjs';
 
+const commit = '80db71ed5a8efead51874ef0a2cc29f84f821158';
+const source = `git+https://github.com/CatalaLang/catala.git#${commit}`;
+export const buildRecipe = {
+  ...catalaRecipe,
+  catala: { ...catalaRecipe.catala, version: '1.3.2', commit },
+  build: { ...catalaRecipe.build, pins: { ...catalaRecipe.build.pins, catala: source, 'catala-proof': source }, patches: { catala: { file: 'catala-explain.patch', sha256: '036d02b58c5269f78bad53d1496514f1a69334f3d83d8d109f736dc28f41e485' } } },
+  archive: { repository: catalaRecipe.archive.repository },
+};
+
 export const catalaPlugins = ['explain', 'lazy_interpreter', 'proof', 'python', 'testcase'];
 export const catalaGrammars = ['catala_en', 'catala_fr', 'catala_pl'];
 const SYSTEM_DLL = /^(?:api-ms-win-.+|ext-ms-.+|kernel32|kernelbase|ntdll|advapi32|msvcrt|bcrypt|bcryptprimitives|ole32|oleaut32|shell32|shlwapi|version|ws2_32|user32|gdi32|crypt32|secur32|userenv|rpcrt4|dbghelp|psapi|iphlpapi|ncrypt|winmm|powrprof|synchronization)\.dll$/i;
@@ -66,7 +75,7 @@ export function pinArchive(recipe, tag, assets, receipts) {
     const sha256 = found?.digest?.replace(/^sha256:/, '');
     if (!found || !/^[0-9a-f]{64}$/.test(sha256 || '')) throw new Error(`${asset} absent de la release ${tag} ou sans empreinte SHA-256.`);
     const receipt = receipts?.[platformKey];
-    if (!receipt || receipt.sha256 !== sha256 || receipt.buildFingerprint !== catalaBuildFingerprint(recipe) || receipt.platform !== platformKey || !['version', 'typecheck', 'interpret', 'clerkTest', 'python', 'format', 'proof', 'explain', 'lsp', 'dap'].every((key) => receipt.checks?.[key])) throw new Error(`Archive ${platformKey} sans contrôle complet correspondant à la recette.`);
+    if (receipt?.checks?.version !== recipe.catala.version || (recipe.catala.version === '1.3.2' && !(receipt.checks.trace && receipt.checks.explain)) || receipt.sha256 !== sha256 || receipt.buildFingerprint !== catalaBuildFingerprint(recipe) || receipt.platform !== platformKey || !['typecheck', 'interpret', 'clerkTest', 'python', 'format', 'proof', 'lsp', 'dap'].every((key) => receipt.checks?.[key])) throw new Error(`Archive ${platformKey} sans contrôle complet correspondant à la recette.`);
     archive[platformKey] = { asset, sha256, size: found.size, verification: receipt };
   }
   return { ...recipe, archive };
@@ -248,7 +257,7 @@ function opamVar(name) {
   return run('opam', ['var', name]).trim();
 }
 
-export function buildCatalaArchive({ platformKey, prefix, out, ninja, topiary, cache, dllDirectories = [], compilerEnv = {}, recipe = catalaRecipe }) {
+export function buildCatalaArchive({ platformKey, prefix, out, ninja, topiary, cache, dllDirectories = [], compilerEnv = {}, recipe = buildRecipe }) {
   const stage = path.join(out, 'stage');
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
@@ -310,7 +319,7 @@ function pinPatched(opam, name, version, patch) {
   opam('pin', 'add', '--no-action', '--yes', '--kind=path', `${name}.${version}`, source);
 }
 
-function opamInstall({ platformKey, topiary, recipe = catalaRecipe }) {
+function opamInstall({ platformKey, topiary, recipe = buildRecipe }) {
   const { compiler, pins, windowsPins, packages, patches } = recipe.build;
   const env = { ...process.env, OPAMYES: '1', OPAMCONFIRMLEVEL: 'unsafe-yes', OPAMCOLOR: 'never' };
   if (platformKey === 'windows') {
@@ -494,6 +503,18 @@ export async function smokeCatalaPack(packFile, work) {
   results.typecheck = 'ok';
   results.interpret = tool('catala', ['interpret', '--whole-program', '-I', '.', 'test_prime.catala_fr', '-s', 'JeanDupont'], project).trim().split('\n').slice(-3).join(' ');
   if (!/300/.test(results.interpret)) throw new Error(`Interprétation inattendue : ${results.interpret}`);
+  const traceFile = path.join(project, 'trace.json');
+  tool('catala', ['interpret', '--whole-program', `--trace=${traceFile}`, '--trace-format=json', '-I', '.', 'test_prime.catala_fr', '-s', 'JeanDupont'], project);
+  const inputs = new Set();
+  function visit(events) {
+    for (const { element, trace } of events) {
+      if (element.kind === 'exception' && element.var?.pos?.file) inputs.add(element.var.name);
+      if (trace) visit(trace);
+    }
+  }
+  visit(JSON.parse(fs.readFileSync(traceFile, 'utf8')));
+  if (!inputs.has('annees_anciennete') || !inputs.has('faute_grave')) throw new Error('Trace Catala sans origine des entrées.');
+  results.trace = 'origine des deux entrées vérifiée';
   const report = path.join(project, 'tests.json');
   tool('clerk', ['runtest', '--whole-program', `--catala-opts=--stdlib=${env.CATALA_STDLIB}`, `--report=${report}`, '-I', '.', 'test_prime.catala_fr'], project);
   const passed = JSON.parse(tool('clerk', ['report', '--json', report], project))['test-results'].flatMap((entry) => entry.tests.scopes);
@@ -590,12 +611,12 @@ async function main([command, ...argv]) {
     const sha256 = sha256File(archive);
     const work = fs.mkdtempSync(path.join(path.resolve(flags.work || os.tmpdir()), 'catala-controle-'));
     const env = { PIECEMAKER_COMPONENTS_HOME: path.join(work, 'Installation Catala é'), PIECEMAKER_CATALA_ARCHIVE: archive, PIECEMAKER_CATALA_ARCHIVE_SHA256: sha256, PATH: systemPath().join(path.delimiter), SystemRoot: process.env.SystemRoot };
-    const first = await installCatalaPack({ env });
+    const first = await installCatalaPack({ env, recipe: buildRecipe });
     if (first.state !== 'pret') throw new Error(`Installation de l’archive : ${JSON.stringify(first)}`);
-    const second = await installCatalaPack({ env });
+    const second = await installCatalaPack({ env, recipe: buildRecipe });
     if (second.state !== 'pret' || second.id !== first.id) throw new Error('Installation non idempotente.');
     const checks = await smokeCatalaPack(path.join(env.PIECEMAKER_COMPONENTS_HOME, 'catala', 'pack.json'), work);
-    const receipt = { platform: platformKey, sha256, buildFingerprint: catalaBuildFingerprint(), checks };
+    const receipt = { platform: platformKey, sha256, buildFingerprint: catalaBuildFingerprint(buildRecipe), checks };
     fs.writeFileSync(path.resolve(flags.output), `${JSON.stringify(receipt, null, 2)}\n`);
     console.log(JSON.stringify(receipt, null, 2));
     return;
@@ -611,7 +632,7 @@ async function main([command, ...argv]) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'catala-receipts-'));
     run('gh', ['release', 'download', flags.tag, '--repo', catalaRecipe.archive.repository, '--pattern', 'piecemaker-catala-*.verification.json', '--dir', directory]);
     const receipts = Object.fromEntries(['macos', 'windows'].map((platform) => [platform, JSON.parse(fs.readFileSync(path.join(directory, `piecemaker-catala-${platform}.verification.json`), 'utf8'))]));
-    fs.writeFileSync(recipeFile, `${JSON.stringify(pinArchive(catalaRecipe, flags.tag, assets, receipts), null, 2)}\n`);
+    fs.writeFileSync(recipeFile, `${JSON.stringify(pinArchive(buildRecipe, flags.tag, assets, receipts), null, 2)}\n`);
     console.log(fs.readFileSync(recipeFile, 'utf8'));
     return;
   }

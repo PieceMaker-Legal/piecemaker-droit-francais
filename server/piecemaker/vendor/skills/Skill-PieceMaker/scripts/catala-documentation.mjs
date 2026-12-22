@@ -5,8 +5,9 @@ const CITED = /\b(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)\d{12}\b/g;
 const MALFORMED = /\b(?:LEGIARTI|JORFARTI|JURITEXT|CETATEXT|CONSTEXT)(?!\d{12}\b)[\w-]*/;
 const WHOLE_TEXT = /\b(?:LEGITEXT|JORFTEXT)\d+/;
 const ARTICLE_LABEL = /\d[\p{L}\p{N}]*_\p{L}[\p{L}_]*$/u;
-const ESTABLISHED = /^\S+\s+\S+\s+(?:rempli\b|(?:égal à|equals)\s+(?:-?\d|\||vrai\b|faux\b|true\b|false\b))/u;
+const ESTABLISHED = /^\S+\s+\S+\s+(?:rempli\b|(?:égal à|equals)\s+(?:-?\d|\||vrai\b|faux\b|true\b|false\b|(?:[\p{L}\p{N}_]+\.)*(?:Confirmé|Réfuté)(?![\p{L}\p{N}_])))/u;
 const PIECE = /^\[([^\]\n]+)\]\(([^)\s]+)\)\s*«\s*(.*?)\s*»$/u;
+const PIECE_LINE = /^\s*(?:#{1,6}\s+|[-*]\s+)?(\[[^\]\n]+\]\((?!https?:)[^)\s]+\)\s*«.*»)\s*$/u;
 const DECLARED_TEST = /#\[test\]\s*(?:déclaration|declaration)\s+(?:champ d'application|scope)\s+([\p{L}\p{N}_]+)/gu;
 
 const CONTRACT_WORDS = /(?<![\p{L}])(?:contrat|convention|clause|statuts|pacte|avenant|bail|protocole|conditions générales|CGV|accord)(?![\p{L}])/iu;
@@ -34,6 +35,11 @@ export function catalaDocumentation(content, { test = false, contract = false, l
   let scope = '';
   const cited = new Set();
   const uncited = [];
+  const orphanPieces = (pieces) => {
+    if (!contract) for (const line of pieces) issue(line,
+      'pièce sans fait juste dessous : placez cette ligne ## [Pièce](chemin) « extrait » juste au-dessus de la ligne règle calcul.fait rempli ou définition calcul.fait égal à … qu’elle établit.',
+      'No fact directly below this document. Put the ## [Pièce](path) « quote » line just above the règle calcul.fait rempli or définition calcul.fait égal à … line it establishes.');
+  };
   const inspect = () => {
     const text = block.join('\n');
     const anchored = Boolean(headings.at(-1)?.anchored);
@@ -41,6 +47,7 @@ export function catalaDocumentation(content, { test = false, contract = false, l
     let pending = [];
     let meta = {};
     let pendingLine = 0;
+    let pieces = [];
     let previous;
     let counted = 0;
     let newlines = 0;
@@ -64,6 +71,7 @@ export function catalaDocumentation(content, { test = false, contract = false, l
           const [, label, target, quote] = PIECE.exec(token[2].trim());
           pending.push(`[${label}](${target})\n« ${quote} »`);
           meta.piece = true;
+          pieces.push(lineAt(token.index));
         } else {
           meta.title = token[2].trim();
           const words = meta.title.split(/\s+/).filter(Boolean);
@@ -105,10 +113,13 @@ export function catalaDocumentation(content, { test = false, contract = false, l
       if (/^(?:définition|definition|règle|rule)$/.test(token[0]) && !test && !tests.has(scope) && !anchored) issue(line,
         contract ? "règle sans clause ni texte : placez-la sous le titre de sa clause (## Article N — Intitulé), suivi du texte exact de la clause entre « », ou sous un titre ## Article N | LEGIARTI… suivi de l'extrait." : "règle sans source juridique : placez-la sous un titre ## Article N | LEGIARTI… (JORFARTI) ou ## Décision | JURITEXT… (CETATEXT, CONSTEXT), suivi de l'extrait exact entre « ».",
         contract ? 'This rule has no clause or legal source. Put it below ## Article N — Intitulé or ## Article N | LEGIARTI… and the exact quote in « ».' : 'This rule has no legal source. Add ## Article N | LEGIARTI… or ## Décision | JURITEXT… above the rule. Put the exact quote in « » below the heading.');
+      if (!/^(?:définition|definition|règle|rule)$/.test(token[0])) orphanPieces(pieces);
+      pieces = [];
       pending = [];
       meta = {};
       pendingLine = 0;
     }
+    orphanPieces(pieces);
     block = [];
   };
   const anchoredIds = new Set();
@@ -129,6 +140,9 @@ export function catalaDocumentation(content, { test = false, contract = false, l
     if (inclusion && !/^(?:LEGIARTI|JORFARTI)\d+$/.test(inclusion) && (inclusion.startsWith('/') || inclusion.split(/[\\/]/).includes('..'))) issue(index + 1,
       `inclusion « ${inclusion} » hors du dossier du programme : placez le fichier dans le programme.`,
       `The included file "${inclusion}" is outside the program folder. Move it into the folder and use a relative path.`);
+    if (!code && !contract && PIECE_LINE.test(line)) issue(index + 1,
+      `pièce hors du bloc catala, donc rattachée à aucun fait : déplacez cette ligne dans le bloc \`\`\`catala du test, juste au-dessus du fait qu’elle établit, sous la forme ## ${line.match(PIECE_LINE)[1]}`,
+      `This document is outside the catala block, so it supports no fact. Move the line into the test's \`\`\`catala block, directly above the fact it establishes, as ## ${line.match(PIECE_LINE)[1]}`);
     const heading = !fence && line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
       const next = lines.slice(index + 1).find((following) => following.trim()) ?? '';
@@ -159,8 +173,8 @@ export function catalaDocumentation(content, { test = false, contract = false, l
   });
   if (code) inspect();
   for (const { scope: name, line } of uncited) if (cited.has(name)) issue(line,
-    'fait sans pièce : écrivez juste au-dessus une ligne ## [Pièce](chemin de la pièce) « extrait exact » par pièce qui l’établit. Un fait que les pièces n’établissent pas s’écrit règle cas.fait non rempli.',
-    'This fact has no supporting document. Add ## [Pièce](path) « exact quote » above it for each document. For an unsupported fact, use règle cas.fait non rempli.');
+    'fait sans pièce : écrivez juste au-dessus une ligne ## [Pièce](chemin de la pièce) « extrait exact » par pièce qui l’établit. Un fait que les pièces ne tranchent pas s’écrit définition cas.fait égal à Inconnu (type Appréciation, format.md) ; règle cas.fait non rempli vaut pour un fait absent.',
+    'This fact has no supporting document. Add ## [Pièce](path) « exact quote » above it for each document. If the documents do not settle the fact, write définition cas.fait égal à Inconnu (type Appréciation, format.md). Use règle cas.fait non rempli for an absent fact.');
   return { entries, errors };
 }
 

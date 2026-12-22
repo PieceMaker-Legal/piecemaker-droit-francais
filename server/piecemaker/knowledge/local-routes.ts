@@ -19,9 +19,9 @@ const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-piecemaker-remote'];
 
-function hostname(host: string | undefined): string {
+function hostname(url: string): string {
   try {
-    return new URL(`http://${host || ''}`).hostname;
+    return new URL(url).hostname;
   } catch {
     return '';
   }
@@ -29,7 +29,8 @@ function hostname(host: string | undefined): string {
 
 export function isLoopback(request: express.Request): boolean {
   if (!LOOPBACK_ADDRESSES.has(request.socket.remoteAddress || '')) return false;
-  if (!LOOPBACK_HOSTNAMES.has(hostname(request.headers.host))) return false;
+  if (!LOOPBACK_HOSTNAMES.has(hostname(`http://${request.headers.host || ''}`))) return false;
+  if (request.headers.origin !== undefined && !LOOPBACK_HOSTNAMES.has(hostname(request.headers.origin))) return false;
   return !Object.keys(request.headers).some((name) => PROXY_HEADERS.includes(name) || name.startsWith('tailscale-'));
 }
 

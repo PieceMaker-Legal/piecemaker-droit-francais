@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RenderTask } from 'pdfjs-dist';
 import { X } from 'lucide-react';
 
 import type { CitationPassage } from '@/piecemaker/citations/citationPassage';
@@ -17,6 +18,7 @@ type PdfPassageViewerProps = {
   passage: CitationPassage;
   isSidebar: boolean;
   onClose: () => void;
+  onUnavailable?: () => void;
 };
 
 async function loadPdfjs() {
@@ -35,11 +37,11 @@ async function findPassagePage(pdf: PdfDocument, quote: string, preferred?: numb
     const { text } = pageTextFromItems(pdfGlyphsFromItems((await page.getTextContent()).items));
     if (locateQuotes(text, quote).length) return pageNumber;
   }
-  return preferred && preferred >= 1 && preferred <= pages ? preferred : 1;
+  return null;
 }
 
 /** Used by FileDocumentEditor to show a cited PDF page with the quoted passage marked. */
-export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose }: PdfPassageViewerProps) {
+export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose, onUnavailable }: PdfPassageViewerProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pdfRef = useRef<PdfDocument | null>(null);
@@ -71,11 +73,13 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose 
         pdfRef.current = pdf;
         const found = await findPassagePage(pdf, passage.quote, passage.page);
         if (controller.signal.aborted) return;
+        if (!found && onUnavailable) return onUnavailable();
         setPageCount(pdf.numPages);
-        setPageNumber(found);
+        setPageNumber(found ?? (passage.page && passage.page <= pdf.numPages && passage.page > 0 ? passage.page : 1));
         setLoading(false);
       } catch (loadError: unknown) {
         if (controller.signal.aborted) return;
+        if (onUnavailable) return onUnavailable();
         setError(loadError instanceof Error ? loadError.message : 'PDF illisible.');
         setLoading(false);
       }
@@ -85,7 +89,7 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose 
       void loadingTask?.destroy();
       pdfRef.current = null;
     };
-  }, [file.path, projectId, passage.quote, passage.page, passage.nonce]);
+  }, [file.path, projectId, passage.quote, passage.page, passage.nonce, onUnavailable]);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -93,9 +97,13 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose 
     const pdf = pdfRef.current;
     if (!frame || !canvas || !pdf || loading) return undefined;
     let cancelled = false;
+    let task: RenderTask | undefined;
+    let revision = 0;
     const render = async () => {
+      const current = ++revision;
+      task?.cancel();
       const page = await pdf.getPage(pageNumber);
-      if (cancelled) return;
+      if (cancelled || current !== revision) return;
       const width = frame.clientWidth || page.getViewport({ scale: 1 }).width;
       const cssScale = width / page.getViewport({ scale: 1 }).width;
       const dpr = window.devicePixelRatio || 1;
@@ -106,22 +114,30 @@ export function PdfPassageViewer({ file, projectId, passage, isSidebar, onClose 
       canvas.style.width = `${cssViewport.width}px`;
       canvas.style.height = `${cssViewport.height}px`;
       const context = canvas.getContext('2d');
-      if (!context) return;
-      await page.render({ canvas, viewport: paintViewport }).promise;
-      if (cancelled) return;
+      if (!context) return onUnavailable?.();
+      task = page.render({ canvas, viewport: paintViewport });
+      await task.promise;
+      if (cancelled || current !== revision) return;
       const glyphs = pdfGlyphsFromItems((await page.getTextContent()).items);
+      if (cancelled || current !== revision) return;
       setRects(highlightRectsForQuote(glyphs, passage.quote, { transform: cssViewport.transform, scale: cssViewport.scale }));
     };
-    void render().catch(() => {
-      if (!cancelled) setRects([]);
-    });
-    const observer = new ResizeObserver(() => { void render().catch(() => undefined); });
+    const paint = () => {
+      void render().catch((error: unknown) => {
+        if (cancelled || (error instanceof Error && error.name === 'RenderingCancelledException')) return;
+        setRects([]);
+        onUnavailable?.();
+      });
+    };
+    paint();
+    const observer = new ResizeObserver(paint);
     observer.observe(frame);
     return () => {
       cancelled = true;
+      task?.cancel();
       observer.disconnect();
     };
-  }, [loading, pageNumber, passage.quote, passage.nonce]);
+  }, [loading, pageNumber, passage.quote, passage.nonce, onUnavailable]);
 
   useEffect(() => {
     const mark = frameRef.current?.querySelector('.piecemaker-pdf-passage-mark');

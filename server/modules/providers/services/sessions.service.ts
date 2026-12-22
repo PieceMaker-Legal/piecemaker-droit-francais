@@ -478,7 +478,7 @@ export const sessionsService = {
 
     const sessionId = randomUUID();
     const sessionName = buildCloudCliSessionName(initialMessage);
-    sessionsDb.createAppSession(sessionId, provider, normalizedProjectPath, sessionName, hidden);
+    sessionsDb.createAppSession(sessionId, provider, normalizedProjectPath, sessionName, hidden, provider === 'claude');
 
     return {
       sessionId,

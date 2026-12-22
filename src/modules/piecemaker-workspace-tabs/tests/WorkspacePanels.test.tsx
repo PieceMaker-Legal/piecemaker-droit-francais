@@ -276,6 +276,10 @@ it('ouvre une nouvelle conversation sur place et conserve les onglets de chaque 
   rerender(<Harness newSessionTrigger={1} />);
   expect(main.closest('[data-ide="true"]')).toBeTruthy();
   expect(screen.getByText('Fichiers du dossier')).toBe(files);
+  for (const label of ['Nouvelle conversation', 'Démarrer une autre conversation', 'Fermer la conversation principale']) {
+    expect(screen.queryByLabelText(label)).toBeNull();
+  }
+  rerender(<Harness session newSessionTrigger={1} />);
   fireEvent.click(screen.getByLabelText('Démarrer une autre conversation'));
   const second = within(await screen.findByLabelText('Conversation parallèle'));
   fireEvent.click(await second.findByText('Chat vierge'));

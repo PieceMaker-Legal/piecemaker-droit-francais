@@ -15,6 +15,11 @@
       "urlPlaceholder": "https://example.com/hooks/piecemaker"
     }
   },
+  "keepAwake": {
+    "title": "Garder éveillé l'ordinateur exécutant PieceMaker pendant que les agents travaillent",
+    "description": "Empêche l'ordinateur qui exécute PieceMaker de se mettre en veille de lui-même pendant qu'un agent travaille, y compris lorsqu'il attend votre réponse ou l'approbation d'un outil, afin que les longues exécutions ne soient pas interrompues. Fermer le capot d'un ordinateur portable peut toujours le mettre en veille.",
+    "unsupported": "Non disponible sur l'ordinateur qui exécute PieceMaker. Sous Linux, systemd (systemd-inhibit) est nécessaire ; WSL n'est pas pris en charge."
+  },
   "appearanceSettings": {
     "projectSorting": {
       "label": "Tri des dossiers",

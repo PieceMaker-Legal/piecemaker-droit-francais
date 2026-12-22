@@ -50,7 +50,7 @@ Une tâche contient un ou plusieurs raisonnements : une demande principale et un
 1. Lisez les pièces et les textes. Formulez la question juridique.
 2. Écrivez `tache.json`, puis `clerk.toml` (`[project]`, `name = "<nom>"`).
 3. Écrivez le module sur le modèle de `references/format.md` : `> Module Nom` dans `nom.catala_fr`, chaque article sous son propre titre, son extrait exact, son texte intégral, puis ses blocs ` ```catala `. Ajoutez chaque section source par `pm catala section`, puis écrivez son bloc dessous.
-4. Déclarez chaque fait du dossier comme un `contexte` : `condition` s'il est vrai ou faux, `contenu argent`, `entier` ou `date` s'il porte une valeur (`references/format.md`).
+4. Déclarez chaque fait du dossier comme un `contexte` : `condition` s'il est vrai ou faux, `contenu argent`, `entier` ou `date` s'il porte une valeur, `contenu Appréciation` (Confirmé, Réfuté, Inconnu) s'il est déterminant et que les pièces ne le tranchent pas (`references/format.md`).
 5. Écrivez `test_<module>.catala_fr` : un scénario `#[test]` par raisonnement, avec ses assertions et les faits du dossier (`references/format.md`, « Faits du dossier »).
 6. Le Hérisson lance `pm catala verifier` après chaque écriture d'un fichier du programme et rend les messages nouveaux : suivez chacun jusqu'à « vérifié ». Ne le lancez pas vous-même.
 
@@ -62,7 +62,7 @@ Lisez la page avant d'écrire, pas de mémoire : le site catala-lang.org peut vo
 |---|---|
 | Fichier complet, faits du dossier | `references/format.md` |
 | Erreur dont le message ne donne pas la correction | `references/pieges.md` |
-| Graphe, titres, carte visée par l'avocat | `references/graphe.md` |
+| Parcours, titres, carte visée par l'avocat | `references/graphe.md` |
 | Titres, extraits, blocs, mots réservés | `references/livre/5-1-literate-programming.md` |
 | Types, dates, durées, argent, énumérations, listes | `references/livre/5-2-types.md` |
 | Entrée, résultat, `condition`, états, sous-champs | `references/livre/5-3-scopes-toplevel.md` |
@@ -84,7 +84,7 @@ Lisez la page avant d'écrire, pas de mémoire : le site catala-lang.org peut vo
 
 ## Style des titres
 
-Le titre `##` nomme la case du graphe. L’avocat le lit sans le code. `verifier` contrôle sa longueur ; relisez sa forme.
+Le titre `##` nomme l’étape du parcours. L’avocat le lit sans le code. `verifier` contrôle sa longueur ; relisez sa forme.
 
 | Case | Forme | Exemples | À éviter |
 |---|---|---|---|

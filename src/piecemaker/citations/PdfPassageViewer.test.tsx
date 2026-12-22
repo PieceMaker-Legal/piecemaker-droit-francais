@@ -37,3 +37,37 @@ test('closes the PDF reader from its header', () => {
 
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+test('affiche la deuxième page et surligne les deux lignes de la citation', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as CanvasRenderingContext2D);
+  const scroll = vi.fn();
+  const previous = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scroll;
+  const renderPage = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
+  const getPage = async (number: number) => ({
+    getTextContent: async () => ({ items: (number === 2 ? ['Le délai', 'est court.'] : ['Autre page']).map((str, index) => ({
+      str, transform: [12, 0, 0, 12, 20, 150 - index * 20], width: 60, height: 12,
+    })) }),
+    getViewport: () => ({ width: 100, height: 200, scale: 1, transform: [1, 0, 0, -1, 0, 200] }),
+    render: renderPage,
+  });
+  pdfjs.getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 2, getPage }), destroy: vi.fn() });
+  try {
+    const view = render(<PdfPassageViewer file={{ name: 'exemple.pdf', path: '/exemple.pdf' }} projectId="example" passage={{ quote: 'Le délai est court.', nonce: 1 }} isSidebar onClose={vi.fn()} />);
+    await waitFor(() => expect(view.container.querySelectorAll('mark')).toHaveLength(2));
+    expect([...view.container.querySelectorAll('mark')].map((mark) => mark.style.top)).toEqual(['38px', '58px']);
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(renderPage).toHaveBeenCalledOnce();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = previous;
+  }
+});
+
+test.each(['scan', 'illisible'])('revient au texte extrait pour un PDF %s', async (kind) => {
+  const onUnavailable = vi.fn();
+  const pdf = { numPages: 1, getPage: async () => ({ getTextContent: async () => ({ items: [] }) }) };
+  pdfjs.getDocument.mockImplementation(() => ({ promise: kind === 'scan' ? Promise.resolve(pdf) : Promise.reject(new Error('PDF illisible')), destroy: vi.fn() }));
+  render(<PdfPassageViewer file={{ name: 'exemple.pdf', path: '/exemple.pdf' }} projectId="example" passage={{ quote: 'Le délai est court.', nonce: 1 }} isSidebar onClose={vi.fn()} onUnavailable={onUnavailable} />);
+  await waitFor(() => expect(onUnavailable).toHaveBeenCalledOnce());
+});

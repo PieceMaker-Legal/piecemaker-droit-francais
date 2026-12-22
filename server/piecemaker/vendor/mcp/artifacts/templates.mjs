@@ -104,13 +104,13 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
 
   function find(link) {
     const name = templateName(link);
-    return all().find((template) => template.name === name) ?? fail('not_found', `no template ${TEMPLATE_PREFIX}${name}. List them with ArtifactTemplates list.`);
+    return all().find((template) => template.name === name) ?? fail('not_found', `no template ${TEMPLATE_PREFIX}${name}. Call artifacts.ArtifactTemplates.list to see the templates.`);
   }
 
   function fileOf(template, relative) {
     const file = path.resolve(template.folder, String(relative));
-    if (!file.startsWith(`${path.resolve(template.folder)}${path.sep}`)) fail('invalid_argument', `"${relative}" is outside the template.`);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail('not_found', `${template.type_url} has no file "${relative}".`);
+    if (!file.startsWith(`${path.resolve(template.folder)}${path.sep}`)) fail('invalid_argument', `"${relative}" is outside the template. Call artifacts.ArtifactTemplates.list to see the files of this template.`);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail('not_found', `${template.type_url} has no file "${relative}". Call artifacts.ArtifactTemplates.list to see the files of this template.`);
     return file;
   }
 
@@ -130,17 +130,21 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
     clone,
     config,
     list({ intent, query } = {}) {
-      const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const normalize = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+      const words = normalize(String(query || '')).split(/\s+/).filter(Boolean);
       return all()
         .filter((template) => !intent || template.intent === intent)
-        .filter((template) => words.every((word) => `${template.name} ${template.title} ${template.description}`.toLowerCase().includes(word)))
+        .filter((template) => {
+          const text = normalize(`${template.name} ${template.title} ${template.description}`);
+          return words.every((word) => text.includes(word));
+        })
         .map(strip);
     },
     get(link) { return find(link); },
     describe(link) { return strip(find(link)); },
     read(link, relative) {
       const template = find(link);
-      return fs.readFileSync(fileOf(template, relative || template.entry), 'utf8');
+      return fs.readFileSync(fileOf(template, relative ?? template.entry), 'utf8');
     },
     entryFile(link) {
       const template = find(link);
@@ -153,7 +157,8 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
     script(link, name) {
       const template = find(link);
       const entry = template.scripts.find((script) => script.name === name);
-      if (!entry) fail('not_found', `${template.type_url} has no script "${name}"${template.scripts.length ? `; it declares ${template.scripts.map((script) => script.name).join(', ')}` : ''}.`);
+      if (!template.scripts.length) fail('not_found', `${template.type_url} has no scripts. Call artifacts.ArtifactTemplates.list to see the scripts of each template.`);
+      if (!entry) fail('not_found', `${template.type_url} has no script "${name}". It declares ${template.scripts.map((script) => script.name).join(', ')}.`);
       return { ...entry, path: fileOf(template, entry.file), template };
     },
 

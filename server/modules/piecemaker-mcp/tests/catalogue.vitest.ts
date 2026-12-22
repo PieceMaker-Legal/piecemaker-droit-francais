@@ -1026,6 +1026,92 @@ it.each<[Record<string, unknown>, string]>([
   }
 });
 
+it('limits ArtifactTemplates.list to optional intent and query', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.list'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.list');
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('Remove query or intent');
+  expect(inputSchema.required ?? []).toEqual([]);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['intent', 'query']);
+  expect(inputSchema.properties).toMatchObject({
+    intent: { enum: ['document', 'slides', 'design', 'other'], description: expect.stringContaining('slides: a presentation') },
+    query: { description: expect.stringContaining('ignores case and accents') },
+  });
+});
+
+it('limits ArtifactTemplates.read to a required type_url and an optional path', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.read'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.read');
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('artifacts.Artifact.publish with type_url returns the read_first files unless files contains all the data files of the template.');
+  expect(inputSchema.required).toEqual(['type_url']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['type_url', 'path']);
+  expect(inputSchema.properties).toMatchObject({
+    type_url: { minLength: 1, description: expect.stringContaining('artifacts.ArtifactTemplates.list') },
+    path: { minLength: 1, description: expect.stringContaining('read_first, entry, data_files, references and scripts[].file') },
+  });
+});
+
+it.each([
+  [{}, 'type_url: required string.'],
+  [{ type_url: '' }, 'type_url: must not be empty.'],
+  [{ type_url: 'piecemaker://template/page', path: '' }, 'path: must not be empty.'],
+  [{ type_url: 'piecemaker://template/page', url: 'x', query: 'x' }, 'Unknown parameter: url, query. Parameters: type_url, path.'],
+] as const)('rejects invalid ArtifactTemplates.read arguments %#', async (args, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'artifacts.ArtifactTemplates.read', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${message}` });
+  } finally {
+    await session.close();
+  }
+});
+
+it('limits ArtifactTemplates.run to the script and its inputs', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.run'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.run');
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('Run a Python script of a template. The working folder is the case folder.');
+  expect(description).toContain('10 minutes');
+  expect(description).toContain('The script does not change the artifact.');
+  expect(description).toContain('artifacts.Artifact.publish with files. Use type_url for a new artifact or url for an existing artifact.');
+  expect(description).toContain('{"data.js": "Artifacts/<template name>/data.js"}');
+  expect(inputSchema.required).toEqual(['script']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['type_url', 'script', 'args', 'url']);
+  expect(inputSchema.properties).toMatchObject({
+    type_url: { minLength: 1, description: expect.stringContaining('Give type_url or url. If the artifact at url has no template, give type_url.') },
+    script: { minLength: 1 },
+    args: { type: 'array', items: { type: 'string' }, maxItems: 64 },
+    url: { minLength: 1 },
+  });
+});
+
+it.each([
+  [{}, 'script: required string.'],
+  [{ script: '' }, 'script: must not be empty.'],
+  [{ script: 'build', type_url: '' }, 'type_url: must not be empty.'],
+  [{ script: 'build', url: '' }, 'url: must not be empty.'],
+  [{ script: 'build', args: 'x' }, 'args: must be an array of strings.'],
+  [{ script: 'build', args: Array(65).fill('x') }, 'args: must have at most 64 items.'],
+  [{ script: 'build', query: 'x' }, 'Unknown parameter: query. Parameters: type_url, script, args, url.'],
+] as const)('rejects invalid ArtifactTemplates.run arguments %#', async (args, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.ArtifactTemplates.run', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${message}` });
+  } finally {
+    await session.close();
+  }
+});
+
+it('lists valid intents for ArtifactTemplates.list', async ({ onTestFinished }) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  expect(await session.call('read', 'artifacts.ArtifactTemplates.list', { intent: 'unknown' })).toMatchObject({
+    refused: true, message: 'Invalid arguments. intent: must be one of: document, slides, design, other.',
+  });
+});
+
 it('requires only intent for artifact quickstart', () => {
   const result = describeOperations('dossier', { operations: ['artifacts.Artifact.quickstart'] });
   if (!result.ok || !result.operations[0].disponible) throw new Error('Artifact.quickstart');
@@ -1472,6 +1558,82 @@ const docIdPathError = 'must be one name without "/". For a nested collection, p
 const dotNameError = 'must not be "." or "..". Use letters, digits or _ - . ~ : @ +, as in "a.b"';
 const emptyNameError = 'must not contain an empty name between "/". Remove the extra "/"';
 const characterError = 'contains a character that is not allowed: "?". Use letters, digits or _ - . ~ : @ +';
+
+it.each(['read', 'reply', 'resolve', 'annotate'])('lists the contract for ArtifactComments.%s', (action) => {
+  const operation = `artifacts.ArtifactComments.${action}`;
+  const result = describeOperations('dossier', { operations: [operation] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error(operation);
+  const { description, inputSchema, annotations } = result.operations[0];
+  const fields = action === 'annotate' ? ['url', 'ver'] : action === 'reply' ? ['url', 'thread_id', 'text'] : ['url', 'thread_id'];
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(fields);
+  expect(inputSchema.required).toEqual(action === 'reply' || action === 'resolve' ? fields : ['url']);
+  if (action === 'reply' || action === 'resolve') {
+    expect(description).toContain('Get thread_id from artifacts.ArtifactComments.read.');
+  }
+  if (action === 'reply') expect(description).toContain('The reply does not change the resolved state.');
+  if (action === 'resolve') {
+    expect(description).toContain('No tool reopens a thread.');
+    expect(description).toContain('The current review decision stays in effect.');
+  }
+  expect(annotations.readOnlyHint === true).toBe(action === 'read');
+});
+
+it.each([
+  [{ text: 'Done.' }, 'thread_id: required string.'],
+  [{ thread_id: 'x' }, 'text: required string.'],
+  [{ thread_id: 'x', text: 'Done.', ver: 1 }, 'Unknown parameter: ver. Parameters: url, thread_id, text.'],
+])('rejects invalid ArtifactComments.reply arguments %j', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.ArtifactComments.reply', { url: 'piecemaker://artifact/example', ...args }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
+it.each([
+  [{}, 'thread_id: required string.'],
+  [{ thread_id: 'x', text: 'Done.' }, 'Unknown parameter: text. Parameters: url, thread_id.'],
+  [{ thread_id: 'x', ver: 1 }, 'Unknown parameter: ver. Parameters: url, thread_id.'],
+])('rejects invalid ArtifactComments.resolve arguments %j', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.ArtifactComments.resolve', { url: 'piecemaker://artifact/example', ...args }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
+it.each([
+  [{ thread_id: 'x' }, 'Unknown parameter: thread_id. Parameters: url, ver.'],
+  [{ text: 'Done.' }, 'Unknown parameter: text. Parameters: url, ver.'],
+  [{ ver: '1' }, 'ver: must be an integer.'],
+  [{ ver: 0 }, 'ver: must be at least 1.'],
+  [{ ver: 1.5 }, 'ver: must be an integer.'],
+])('rejects invalid ArtifactComments.annotate arguments %j', async (args, reason) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('act', 'artifacts.ArtifactComments.annotate', { url: 'piecemaker://artifact/example', ...args }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${reason}` });
+  } finally {
+    await session.close();
+  }
+});
+
+it('rejects unknown parameters and empty thread ids for ArtifactComments.read', async ({ onTestFinished }) => {
+  const operation = 'artifacts.ArtifactComments.read';
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  onTestFinished(() => session.close());
+  const url = 'piecemaker://artifact/example';
+  for (const key of ['text', 'ver']) {
+    expect(await session.call('read', operation, { url, [key]: '1' }))
+      .toMatchObject({ refused: true, message: `Invalid arguments. Unknown parameter: ${key}. Parameters: url, thread_id.` });
+  }
+  expect(await session.call('read', operation, { url, thread_id: '' }))
+    .toMatchObject({ refused: true, message: 'Invalid arguments. thread_id: must not be empty.' });
+});
 
 it('limits ArtifactData.list to the collection and paging options', async ({ onTestFinished }) => {
   const operation = 'artifacts.ArtifactData.list';

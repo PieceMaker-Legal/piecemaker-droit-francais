@@ -427,6 +427,7 @@ const localRouter = express.Router();
 localRouter.use(parseLocalJson);
 localRouter.use(desktopAuthRoutes());
 localRouter.use(createMistralTabularBridge({ ensureProxy, runInProject: (id, run) => anonymizer.runInProject(id, run) }));
+localRouter.use(createArtifactFrameRouter());
 localRouter.use(knowledge.localRouter);
 localRouter.post('/review-mapping', (request, response) => {
   if (!isLoopback(request)) return response.sendStatus(403);
@@ -442,7 +443,6 @@ localRouter.use(createSessionDossierRouter(sessionsDb, isLoopback));
 localRouter.use(createDocxNoteCitationsLocalRouter(projectsDb, isLoopback, sourceConnectors.source));
 localRouter.use(createWorkflowsLocalRouter(projectsDb, isLoopback, workflowsFile, pmScriptPath));
 localRouter.use(createOpenPanelRequestsRouter());
-localRouter.use(createArtifactFrameRouter());
 localRouter.use(createCatalaUpdatedRouter(isLoopback, () => projectsDb.getProjectPaths().map((row) => row.project_path), createCatalaCitationCheck(catalaScriptPath(applicationRoot), catalaCitations)));
 localRouter.use(vendor.createPieceMakerStampingLocalRouter(isLoopback));
 function proxyOrigin() {

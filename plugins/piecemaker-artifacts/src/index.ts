@@ -44,6 +44,9 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+const isDocx = (file: string) => file.toLowerCase().endsWith('.docx');
+const wordAction = (file: string) => isDocx(file) ? 'Ouvrir' : 'Télécharger';
+
 const cleanups = new WeakMap<HTMLElement, () => void>();
 
 export function mount(container: HTMLElement, api: Host) {
@@ -150,9 +153,9 @@ export function mount(container: HTMLElement, api: Host) {
 
   function wordTemplatesHtml() {
     const cards = wordTemplates.map(({ file, title }) => `
-      <button type="button" class="pma-word" data-word="${escape(file)}" aria-label="Télécharger ${escape(title)}">
+      <button type="button" class="pma-word" data-word="${escape(file)}" aria-label="${wordAction(file)} ${escape(title)}">
         <span class="pma-card-icon">${icon('file')}</span>
-        <span class="pma-card-body">${escape(title)}<span class="pma-muted">Télécharger · ${file.toLowerCase().endsWith('.docx') ? 'DOCX' : 'DOC'}</span></span>
+        <span class="pma-card-body">${escape(title)}<span class="pma-muted">${wordAction(file)} · ${isDocx(file) ? 'DOCX' : 'DOC'}</span></span>
       </button>`).join('');
     return `<section class="pma-words" aria-label="Modèles Word">
       <h2>Modèles Word</h2>
@@ -255,10 +258,16 @@ export function mount(container: HTMLElement, api: Host) {
     if (!target) return;
     const file = target.dataset.word;
     if (file) {
+      const folder = context.project;
       void act(async () => {
+        if (!folder) throw new Error('Ouvrez un dossier pour utiliser un modèle Word.');
         const response = await authenticatedFetch(`/api/piecemaker/legal-okf/word-templates/${encodeURIComponent(file)}`);
-        if (!response.ok) throw new Error('Impossible de télécharger le modèle Word.');
-        download(await response.blob(), file);
+        if (!response.ok) throw new Error('Impossible de lire le modèle Word.');
+        const template = await response.blob();
+        if (!isDocx(file)) { download(template, file); return; }
+        const copy = await authenticatedFetch(`/api/piecemaker/docx-document?${new URLSearchParams({ projectId: folder.name, path: file })}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: template });
+        if (!copy.ok && copy.status !== 428) throw new Error('Impossible de copier le modèle Word dans le dossier.');
+        api.openFileInEditor(`${folder.path}/${file}`);
       });
       return;
     }

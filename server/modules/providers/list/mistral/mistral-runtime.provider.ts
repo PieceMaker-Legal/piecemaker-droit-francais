@@ -425,6 +425,7 @@ async function spawnVibe(
         env.VIBE_ACTIVE_MODEL = resolvedModel;
       }
       env.PIECEMAKER_DOSSIER = workingDir;
+      if (providerSessionId) env.VIBE_CLI = 'python';
       env.VIBE_MODELS = buildVibeModelsEnvironment(resolvedModel ?? undefined, resolvedEffort);
       const disabledSkills = buildVibeDisabledSkills(libraryDisabledSkills, process.env.VIBE_DISABLED_SKILLS);
       if (disabledSkills) {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { openStore } from '../features/store.mjs';
+import { LIMITS, openStore } from '../features/store.mjs';
 import { queryResult, runPmScript, unknownListCursor, unknownQueryCursor, writeFailure } from '../features/server.mjs';
 import { applyEdits, CUSTOM_VIEW_ID, idOf, isCustomView, isText, ID_PATTERN, openArtifacts, required, sourceFile, urlOf } from './artifacts.mjs';
 import { openTemplates } from './templates.mjs';
@@ -22,6 +22,7 @@ const artifactListHint = ' Call artifacts.Artifact.list to see the artifact link
 const STORE_OPTIONS = { base: ['.piecemaker', 'artifacts'], namePattern: OWNER, views: false, checkListCursor: true, dataTool: 'artifacts.ArtifactData' };
 
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], isError });
+const displayNotConfirmed = (url) => text(`not_confirmed: The PieceMaker app did not confirm the display of ${url}. No app window is open on this case. Ask the lawyer to open the case in the app. Then call again.`, true);
 function failure(error) {
   const message = error.code === 'invalid_argument'
     ? `Invalid arguments. ${/^(file_path|path|url):/.test(error.message) ? error.message : error.message.charAt(0).toUpperCase() + error.message.slice(1)}`
@@ -69,8 +70,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
   function readFirst(template) {
     return [
       ...template.read_first.map((relative) => `\n## Read first: ${relative}\n\n${templates.read(template.type_url, relative)}`),
-      ...(template.references.length ? ['\n## References (read when the README points to them)\n', ...template.references.map((relative) => `- ArtifactTemplates read type_url=${template.type_url} path=${relative}`)] : []),
-      ...(template.scripts.length ? ['\n## Scripts (run in the PieceMaker Python environment)\n', ...template.scripts.map((script) => `- ${script.name}${script.args.length ? ` (${script.args.join(' ')})` : ''}: ${script.description} → ArtifactTemplates run type_url=${template.type_url} script=${script.name} args=[...]`)] : []),
+      ...(template.references.length ? ['\n## References (read when the README points to them)\n', ...template.references.map((relative) => `- Call artifacts.ArtifactTemplates.read with {"type_url": "${template.type_url}", "path": ${JSON.stringify(relative)}}.`)] : []),
+      ...(template.scripts.length ? ['\n## Scripts (run in the PieceMaker Python environment)\n', ...template.scripts.map((script) => `- ${script.name}${script.args.length ? ` (${script.args.join(' ')})` : ''}: ${script.description} → Call artifacts.ArtifactTemplates.run with {"type_url": "${template.type_url}", "script": "${script.name}", "args": ${JSON.stringify(script.args)}}.`)] : []),
     ].join('\n');
   }
 
@@ -93,10 +94,11 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
     const result = artifacts.publish({ page, files: { ...copied, ...(files ?? {}) }, title: title || template.title, description, icon: icon ?? template.icon, label, pin, type: template.type_url, capabilities: template.capabilities, sourcePath: filePath });
     fs.rmSync(staging, { recursive: true, force: true });
     if (source && edits?.length) fs.writeFileSync(source, page);
+    const filled = template.data_files.length > 0 && template.data_files.every((name) => files?.[name] != null);
     const filePaths = template.data_files.map((name) => `${JSON.stringify(name)}: "<path of your file>"`).join(', ');
     return [
       header(result, [`created from ${template.type_url}`]),
-      filePaths
+      filled ? null : filePaths
         ? `\nTo fill it, replace only the data files (${template.data_files.join(', ')}). The page does not change.
 1. Follow "Read first" below to make the data files.
 2. Call artifacts.Artifact.publish with {"url": "${result.url}", "files": {${filePaths}}}.`
@@ -105,8 +107,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
 2. Write your version as an .html file in the case folder.
 3. Call artifacts.Artifact.publish with {"url": "${result.url}", "file_path": "<path of your file>"}.`,
       `Follow the skill ${SKILL}.`,
-      readFirst(template),
-    ].join('\n');
+      readFirst(filled ? { ...template, read_first: [] } : template),
+    ].filter((line) => line !== null).join('\n');
   }
 
   server.registerTool('Artifact', artifactToolContracts.Artifact, async (input) => {
@@ -149,7 +151,7 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
         const url = urlOf(id);
         if (isCustomView(artifacts.load(id))) return text(`Shown in the "Agent" panel ("Vue personnalisée"): ${url}.`);
         const result = await pm(caseArgs(['tab', 'afficher', 'artifacts', id]), root);
-        if (result.code !== 0) return text(`not_confirmed: The PieceMaker app did not confirm the display of ${url}. No app window is open on this case. Ask the lawyer to open the case in the app. Then call again.`, true);
+        if (result.code !== 0) return displayNotConfirmed(url);
         return text(`Shown in the Artifacts tab: ${url}.`);
       }
       const customView = action === 'save_view';
@@ -211,9 +213,6 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       }
       if (action === 'publish' || action === 'save_view') {
         if (error.code === 'not_found') {
-          if (error.message.startsWith('no template ')) {
-            error.message = error.message.replace(/List them with ArtifactTemplates list\.$/, 'Call artifacts.Artifact.list with scope types to see the templates.');
-          }
           if (error.message.endsWith('does not exist or is not a file.')) error.message += ' file_path is relative to the case folder.';
         }
         if (error.code === 'permission_denied' && error.message.endsWith('is outside the case folder.')) {
@@ -262,19 +261,40 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
   server.registerTool('ArtifactComments', artifactToolContracts.ArtifactComments, async ({ action, url, thread_id: threadId, text: answer, ver }) => {
     try {
       const id = existing(url);
-      if (action === 'read') return text(await comments.read(id, threadId));
+      const missingThread = (threads) => {
+        if (!threads.length) return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. This artifact has no comment threads.`, true);
+        return text(`Comment thread "${threadId}" not found in ${urlOf(id)}. Call artifacts.ArtifactComments.read with only url to see the thread ids.`, true);
+      };
+      if (action === 'read') {
+        const threads = await comments.read(id);
+        if (threadId === undefined) return text(threads);
+        const thread = threads.find(item => item.id === threadId);
+        if (thread) return text([thread]);
+        return missingThread(threads);
+      }
       if (action === 'annotate') {
-        if (isCustomView(artifacts.load(id))) return text('Preview: Agent › Vue personnalisée');
+        const meta = artifacts.load(id);
+        if (meta.document || isCustomView(meta)) return text('This artifact has no comments pane. Call artifacts.Artifact.open to show it.', true);
         const page = artifacts.read({ url: id, ver });
         const result = await pm(caseArgs(['tab', 'afficher', 'artifacts', `${id}@v${page.version}`]), root);
-        const output = [result.stdout, result.stderr].map((part) => String(part || '').trim()).filter(Boolean).join('\n');
-        if (result.code !== 0) return text(output || `exit code ${result.code}`, true);
-        return text(`Comments opened in PieceMaker for ${urlOf(id)} (version ${page.version}). Read the lawyer's feedback with ArtifactComments read.\n${output}`.trim());
+        if (result.code !== 0) return displayNotConfirmed(urlOf(id));
+        return text(`Comments pane opened for ${urlOf(id)} (version ${page.version}). After the lawyer comments, call artifacts.ArtifactComments.read to read the feedback.`);
       }
       required(threadId, 'thread_id', action);
-      if (action === 'reply') return text(await comments.reply(id, threadId, required(answer, 'text', action)));
-      return text(await comments.resolve(id, threadId));
+      if (action === 'reply') {
+        required(answer, 'text', action);
+        if (!answer.trim()) return text('Invalid arguments. text: must contain a character that is not a space, tab or line break.', true);
+        if (Buffer.byteLength(answer) > LIMITS.reply) return text(`Invalid arguments. text: must be at most ${LIMITS.reply} bytes.`, true);
+      }
+      try {
+        if (action === 'reply') return text(await comments.reply(id, threadId, answer));
+        return text(await comments.resolve(id, threadId));
+      } catch (error) {
+        if (error.code === 'not_found') return missingThread(await comments.read(id));
+        throw error;
+      }
     } catch (error) {
+      if (error.code === 'not_found' && error.message.startsWith('No artifact found at ')) error.message += artifactListHint;
       return failure(error);
     }
   });
@@ -283,10 +303,18 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
     try {
       switch (input.action) {
         case 'list': return text(templates.list({ intent: input.intent, query: input.query }));
-        case 'read': return text(templates.read(required(input.type_url, 'type_url', 'read'), input.path));
+        case 'read':
+          if (!input.type_url) return text(`Invalid arguments. type_url: ${input.type_url === undefined ? 'required string' : 'must not be empty'}.`, true);
+          if (input.path === '') return text('Invalid arguments. path: must not be empty.', true);
+          return text(templates.read(input.type_url, input.path));
         case 'run': {
-          const typeUrl = input.type_url || (input.url ? artifacts.load(existing(input.url)).type : null);
-          const script = templates.script(required(typeUrl, 'type_url', 'run'), required(input.script, 'script', 'run'));
+          if (!input.script) return text(`Invalid arguments. script: ${input.script === undefined ? 'required string' : 'must not be empty'}.`, true);
+          if (input.type_url === '') return text('Invalid arguments. type_url: must not be empty.', true);
+          if (input.url === '') return text('Invalid arguments. url: must not be empty.', true);
+          if (!input.type_url && !input.url) return text('Invalid arguments. Give type_url or url.', true);
+          const typeUrl = input.type_url || artifacts.load(existing(input.url)).type;
+          if (!typeUrl) return text('This artifact has no template. Give type_url.', true);
+          const script = templates.script(typeUrl, input.script);
           const out = path.join(root, 'Artifacts', script.template.name);
           fs.mkdirSync(out, { recursive: true });
           const result = await python(script.path, input.args ?? [], {

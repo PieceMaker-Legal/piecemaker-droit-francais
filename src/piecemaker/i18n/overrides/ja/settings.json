@@ -15,6 +15,11 @@
       "urlPlaceholder": "https://example.com/hooks/piecemaker"
     }
   },
+  "keepAwake": {
+    "title": "エージェントの作業中は PieceMaker のコンピューターをスリープさせない",
+    "description": "エージェントが作業している間は、あなたの回答やツールの承認を待っているときも含め、PieceMaker を実行しているコンピューターが自動的にスリープしないようにして、長時間の実行が途中で止まらないようにします。ノートパソコンの蓋を閉じると、それでもスリープすることがあります。",
+    "unsupported": "PieceMaker を実行しているコンピューターでは利用できません。Linux では systemd（systemd-inhibit）が必要です。WSL には対応していません。"
+  },
   "appearanceSettings": {
     "projectSorting": {
       "label": "案件の並び順",

@@ -13,12 +13,6 @@
       "catala-proof": "git+https://github.com/CatalaLang/catala.git#e86fc2f5af14af40d80bfba655ef1d8cd6dee93c",
       "catala-lsp": "git+https://github.com/CatalaLang/catala-language-server.git#d341d022b3a4d57909d8a6d16f319165b11d5715"
     },
-    "patches": {
-      "catala": {
-        "file": "catala-explain.patch",
-        "sha256": "036d02b58c5269f78bad53d1496514f1a69334f3d83d8d109f736dc28f41e485"
-      }
-    },
     "packages": [
       "catala",
       "catala-lsp",

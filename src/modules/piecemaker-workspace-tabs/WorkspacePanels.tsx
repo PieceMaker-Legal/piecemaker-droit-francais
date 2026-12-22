@@ -1,11 +1,11 @@
-import { ArrowLeft, Columns2, Maximize2, MessageSquare, Minimize2, Plus, X } from 'lucide-react';
+import { ArrowLeft, Columns2, Maximize2, Minimize2, Plus, X } from 'lucide-react';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, PointerEvent, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { BrowserUsePanel, useBrowserUseEnabled } from '@/modules/browser-use';
 import { GitPanel } from '@/modules/git-panel';
-import { PluginTabContent, usePlugins } from '@/modules/plugins';
+import { PluginTabContent } from '@/modules/plugins';
 import { AgentPanel } from '@/modules/piecemaker-workspace-tabs/agent/AgentPanel';
 import { openAgentOutput } from '@/modules/piecemaker-workspace-tabs/agent/openAgentOutput';
 import { NestedWorkspaceContext, SubagentContext, useSubagentHost } from '@/modules/piecemaker-workspace-tabs/agent/subagent';
@@ -20,13 +20,15 @@ import { AgentSessionContext, CloseWorkspacePanelContext, WorkspacePanelsContext
 import { WorkspaceViewerContext } from '@/modules/piecemaker-workspace-tabs/context/WorkspaceViewerContext';
 import { useAutoPanel } from '@/modules/piecemaker-workspace-tabs/useAutoPanel';
 import type { NestedProps, WorkspaceProps } from '@/modules/piecemaker-workspace-tabs/withWorkspacePanels';
+import { useReloadPlugins } from '@/modules/piecemaker-workspace-tabs/useReloadPlugins';
 import { useOptionalProjectCommandState } from '@/piecemaker/projectState';
 import { openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import { IdeTab } from '@/piecemaker/editor-tabs/IdeTab';
 import { IdeWebPanel, WebTab } from '@/piecemaker/editor-tabs/IdeWeb';
 import { useIdeWeb } from '@/piecemaker/editor-tabs/useIdeWeb';
+import { useSelectedProvider } from '@/shared/selectedProvider';
 import type { AppTab } from '@/shared/types';
-import { Card } from '@/shared/ui';
+import { Card, LLMProviderLogo } from '@/shared/ui';
 import '@/modules/piecemaker-workspace-tabs/workspacePanels.css';
 
 const SecondChat = lazy(() => import('@/modules/piecemaker-workspace-tabs/SecondChat'));
@@ -44,11 +46,12 @@ function useChatTools(ide: boolean, projectId: string | undefined, reviewEnabled
   const [reviewOpen, setReviewOpen] = useState<boolean | null>(null);
   if (!reviewEnabled && reviewOpen !== null) setReviewOpen(null);
   const reviewActive = Boolean(reviewEnabled && reviewOpen && !web?.active);
+  const selectReview = () => { web?.select(false); setReviewOpen(true); };
   const review = reviewEnabled ? {
     active: reviewActive,
+    select: selectReview,
     close: () => { if (reviewOpen) setReviewOpen(false); },
-    tab: <IdeTab label="Tabular Review" plugin="piecemaker-tabular-review" selected={reviewActive}
-      onSelect={() => { web?.select(false); setReviewOpen(true); }} />,
+    tab: <IdeTab label="Tabular Review" plugin="piecemaker-tabular-review" selected={reviewActive} onSelect={selectReview} />,
   } : undefined;
   return { target, setTarget, web, capture, review, reviewOpen };
 }
@@ -58,7 +61,7 @@ type BodyProps = WorkspaceProps & NestedProps & { Workspace: ComponentType<any> 
 export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
     const { activeTab, setActiveTab } = props;
     const { t } = useTranslation();
-    const { plugins } = usePlugins();
+    const { plugins, loading: pluginsLoading, pluginsError } = useReloadPlugins();
     const browserEnabled = useBrowserUseEnabled();
     const command = useOptionalProjectCommandState();
     const [parallelProject, setParallelProject] = useState<string | null>(null);
@@ -98,6 +101,7 @@ export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
     const enabledPanels = enabledColumns.flatMap((column) => column.tabs);
     const filesHost = enabledPanels.includes('files') ? filesSlots : null;
     const ide = expanded === 'ide';
+    const selectedProvider = useSelectedProvider();
     const primaryOpen = !mainClosed || mainTab !== 'chat';
     const empty = !primaryOpen && !parallel;
     const reviewEnabled = ide && plugins.some((item) => item.name === 'piecemaker-tabular-review' && item.enabled);
@@ -329,6 +333,7 @@ export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
       const reviewActive = review?.active;
       const visible = second || primaryOpen;
       const session = second ? (parallelSession ? { id: parallelSession } : null) : props.selectedSession;
+      const chatProvider = (!second && props.selectedSession?.__provider) || selectedProvider;
       const title = second ? 'Conversation parallèle' : 'Conversation principale';
       const closeLabel = second ? 'Fermer la conversation parallèle' : 'Fermer la conversation principale';
       const reset = () => {
@@ -351,7 +356,7 @@ export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
           {ide && visible && <div ref={tools.setTarget} className="piecemaker-ide-tools" />}
           {ide && visible && <header className="piecemaker-ide-chat-header" role={web || review ? 'tablist' : undefined}>
             {web || review ? <>
-              <IdeTab label="Chat" icon={MessageSquare} selected={!web?.active && !reviewActive} onSelect={() => { web?.select(false); review?.close(); }} />
+              <IdeTab label="Chat" logo={<LLMProviderLogo provider={chatProvider} className="h-3.5 w-3.5" />} selected={!web?.active && !reviewActive} onSelect={() => { web?.select(false); review?.close(); }} />
               {review?.tab}
               {web && <WebTab web={web} />}
             </> : 'Chat'}
@@ -363,7 +368,7 @@ export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
           {!ide && second && <header className="pwa-header-safe flex h-[46px] shrink-0 items-center border-b pl-3 pr-24">
             <WorkspaceIconTabs activeTab="chat" setActiveTab={select} shouldShowTasksTab={false} shouldShowBrowserTab={browserEnabled} />
           </header>}
-          {visible && !props.nested && command && mainTab === 'chat' && props.selectedProject && <div className="pm-chat-buttons pm-main-chat-buttons">
+          {visible && (second || session) && !props.nested && command && mainTab === 'chat' && props.selectedProject && <div className="pm-chat-buttons pm-main-chat-buttons">
             <button type="button" title="Nouvelle conversation" aria-label="Nouvelle conversation" onClick={reset}><Plus /></button>
             {!props.isMobile && (!parallel || !primaryOpen) && <button type="button" title="Démarrer une autre conversation" aria-label="Démarrer une autre conversation" onClick={() => second ? newMainChat() : setParallelProject(props.selectedProject!.projectId)}><Columns2 /></button>}
             <button type="button" title={closeLabel} aria-label={closeLabel} onClick={closeChat}><X /></button>
@@ -434,7 +439,7 @@ export default function WorkspacePanels({ Workspace, ...props }: BodyProps) {
                       {tab === 'files' ? <WorkspaceFilesPanel label={ide ? 'IDE' : label} selectedProject={props.selectedProject} documentOpen={viewerOpen} expanded={expandedTab === tab} hidden={hidden} style={style} onSlots={setFilesSlots} onToggleExpand={toggleFilesExpand} onClose={() => close(tab)}>
                         {ide && (plugins.some((item) => item.name === 'piecemaker-artifacts' && item.enabled)
                           ? <PluginTabContent pluginName="piecemaker-artifacts" selectedProject={props.selectedProject} selectedSession={props.selectedSession} onOpenFileInEditor={openInEditor} />
-                          : <p className="p-3 text-sm text-muted-foreground">Activez le module Artefacts pour afficher les artefacts du dossier.</p>)}
+                          : <p className="p-3 text-sm text-muted-foreground">{pluginsLoading ? 'Chargement des modules…' : pluginsError ? 'La liste des modules est indisponible pour le moment.' : 'Activez le module Artefacts pour afficher les artefacts du dossier.'}</p>)}
                       </WorkspaceFilesPanel>
                       : <Card className="piecemaker-workspace-panel" hidden={hidden} style={style}>
                         {tab === 'agent' ? <AgentPanel key={props.selectedProject!.fullPath} projectId={props.selectedProject!.projectId} projectPath={props.selectedProject!.fullPath} panelActions={panelActions} onShowSettings={props.onShowSettings} /> : <>

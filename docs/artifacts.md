@@ -57,7 +57,7 @@ Une version est écrite dans un dossier temporaire puis renommée : jamais de ve
 - Le serveur injecte `__piecemaker/runtime.js` en tête de la page : `window.artifact.db` (capability `db`), `window.artifact.theme`, `window.artifact.download`, événements `artifact:data` et `artifact:theme`. Les appels passent par `postMessage` vers l'onglet, qui vérifie la source et appelle `POST /api/piecemaker/artifacts/:id/data`, refusé sans la capability.
 - L'onglet interroge l'artifact affiché toutes les 3 s : nouvelle version → rechargement (si l'avocat regarde la dernière), base modifiée → `artifact:data`.
 - La galerie de l’IDE affiche les **Artefacts** du dossier puis les **Modèles Word** de Legal-OKF sur la même page. Chaque carte d’artefact conserve son épingle.
-- `GET /api/piecemaker/legal-okf/word-templates` liste les fichiers Word des fiches de la bibliothèque locale. Pour une fiche PDF, la galerie cherche le fichier DOCX de même nom. Un clic télécharge une copie via `GET /api/piecemaker/legal-okf/word-templates/:file`.
+- `GET /api/piecemaker/legal-okf/word-templates` liste les fichiers Word des fiches de la bibliothèque locale. Pour une fiche PDF, la galerie cherche le fichier DOCX de même nom. Un clic sur un modèle DOCX en dépose une copie à la racine du dossier (`PUT /api/piecemaker/docx-document`), puis l’ouvre dans l’éditeur ; si un fichier du même nom existe déjà, il est ouvert sans être remplacé. Le modèle de la bibliothèque n’est jamais modifié. L’éditeur ne lit pas le format DOC : ces modèles restent téléchargés.
 - Les modèles d’artefacts restent accessibles à l’assistant avec `ArtifactTemplates`.
 
 ## Ouverture depuis Projet

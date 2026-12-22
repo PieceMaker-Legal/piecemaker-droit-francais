@@ -1,5 +1,7 @@
+import { useSyncExternalStore } from 'react';
+
 import type { LLMProvider } from '@/shared/types';
-import { readUserPreference, writeUserPreference } from '@/shared/userSettings';
+import { readUserPreference, subscribeToUserPreferences, writeUserPreference } from '@/shared/userSettings';
 
 /**
  * The provider the user last chose, shared by chat, the shell, the git panel and
@@ -27,4 +29,9 @@ export function readSelectedProvider(): LLMProvider {
 
 export function writeSelectedProvider(provider: LLMProvider): void {
   writeUserPreference('selectedProvider', provider);
+}
+
+/** The chosen provider, re-rendering the caller as soon as the user switches. */
+export function useSelectedProvider(): LLMProvider {
+  return useSyncExternalStore(subscribeToUserPreferences, readSelectedProvider, readSelectedProvider);
 }
