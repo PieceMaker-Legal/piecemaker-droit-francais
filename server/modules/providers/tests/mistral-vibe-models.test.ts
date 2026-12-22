@@ -49,3 +49,8 @@ test('a model Mistral lists but no preset names is declared to Vibe under its ow
   assert.deepEqual(models['mistral-5-nano'], { name: 'mistral-5-nano', provider: 'mistral', alias: 'mistral-5-nano', display_name: 'mistral-5-nano' });
   assert.equal(JSON.parse(buildVibeModelsEnvironment('local')).local, undefined);
 });
+
+test('Mistral 5 Flash is declared with the only temperature its API accepts', () => {
+  assert.equal(JSON.parse(buildVibeModelsEnvironment('mistral-5-flash'))['mistral-5-flash'].temperature, 1);
+  assert.equal(JSON.parse(buildVibeModelsEnvironment('mistral-5-nano'))['mistral-5-nano'].temperature, undefined);
+});
