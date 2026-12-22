@@ -1,9 +1,11 @@
-# Template « chronologie »
+# chronologie template
 
-Une frise des événements du dossier. Les événements ne sont pas écrits dans la page : un script les met en forme dans `data.js`, que la page charge.
+This timeline shows case events. A script formats the events in `data.js`. The page loads this file.
 
-1. Rassemblez les événements dans un fichier du dossier, au format de `references/format.md` (lisez-le : `ArtifactTemplates read type_url=piecemaker://template/chronologie path=references/format.md`).
-2. Lancez le script : `ArtifactTemplates run type_url=piecemaker://template/chronologie script=build args=["<fichier>"] url=<artifact>`. Il écrit `Artifacts/chronologie/data.js` et rend la commande de publication.
-3. Publiez : `Artifact publish url=<artifact> files={"data.js": "Artifacts/chronologie/data.js"}`.
+1. If the artifact does not exist, call `artifacts.Artifact.publish` with `{"type_url": "piecemaker://template/chronologie"}`. Use the artifact URL from the result for `<artifact>`.
+2. Call `artifacts.ArtifactTemplates.read` with `{"type_url": "piecemaker://template/chronologie", "path": "references/format.md"}`.
+3. Save the events in a file in the case folder. Use the format in `references/format.md`.
+4. Call `artifacts.ArtifactTemplates.run` with `{"type_url": "piecemaker://template/chronologie", "script": "build", "args": ["<file>"], "url": "<artifact>"}`. The script writes `Artifacts/chronologie/data.js` and returns the command to publish it.
+5. Call `artifacts.Artifact.publish` with `{"url": "<artifact>", "files": {"data.js": "Artifacts/chronologie/data.js"}}`.
 
-Pour mettre la frise à jour, relancez le script puis republiez `data.js` : la page ne change pas.
+To update the timeline, run the script again. Then publish `data.js` again. The page stays the same.

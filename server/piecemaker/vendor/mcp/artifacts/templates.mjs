@@ -104,13 +104,13 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
 
   function find(link) {
     const name = templateName(link);
-    return all().find((template) => template.name === name) ?? fail('not_found', `no template ${TEMPLATE_PREFIX}${name}. List them with ArtifactTemplates list.`);
+    return all().find((template) => template.name === name) ?? fail('not_found', `no template ${TEMPLATE_PREFIX}${name}. Call artifacts.ArtifactTemplates.list to see the templates.`);
   }
 
   function fileOf(template, relative) {
     const file = path.resolve(template.folder, String(relative));
-    if (!file.startsWith(`${path.resolve(template.folder)}${path.sep}`)) fail('invalid_argument', `"${relative}" is outside the template.`);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail('not_found', `${template.type_url} has no file "${relative}".`);
+    if (!file.startsWith(`${path.resolve(template.folder)}${path.sep}`)) fail('invalid_argument', `"${relative}" is outside the template. Call artifacts.ArtifactTemplates.list to see the files of this template.`);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail('not_found', `${template.type_url} has no file "${relative}". Call artifacts.ArtifactTemplates.list to see the files of this template.`);
     return file;
   }
 
@@ -144,7 +144,7 @@ export function openTemplates({ home = path.join(os.homedir(), '.piecemaker'), b
     describe(link) { return strip(find(link)); },
     read(link, relative) {
       const template = find(link);
-      return fs.readFileSync(fileOf(template, relative || template.entry), 'utf8');
+      return fs.readFileSync(fileOf(template, relative ?? template.entry), 'utf8');
     },
     entryFile(link) {
       const template = find(link);

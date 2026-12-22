@@ -305,6 +305,13 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
           query: z.string().optional().describe('Each word must appear in the name, title or description. The search ignores case and accents. Titles and descriptions are usually in French.'),
         },
       },
+      read: {
+        description: 'Read one file of a template and return its text. Before you use a template, read the files in read_first (usually README.md). To create an artifact, call artifacts.Artifact.publish with type_url. It returns the read_first files, so do not read them again. This tool changes nothing.',
+        inputSchema: {
+          type_url: z.string().min(1).describe('Template link (piecemaker://template/<name>) from artifacts.ArtifactTemplates.list.'),
+          path: z.string().min(1, 'must not be empty').optional().describe('File path relative to the template. artifacts.ArtifactTemplates.list gives the paths in read_first, entry, data_files, references and scripts[].file. Omit path to get the page (entry).'),
+        },
+      },
     },
     description: 'The template library of the artifacts (the lawyer\'s own types), kept in a separate Git repository cloned under ~/.piecemaker/artifacts-templates, plus the templates bundled with PieceMaker. list (intent, query) returns the templates and their type_url; read returns a file of one (path, default its page: README, a reference, a script); run executes a script the template declares (script, args) with the PieceMaker Python interpreter, in the case folder, and returns its output (url: the artifact it fills); status shows the repository, the last sync and local changes; sync clones or fast-forwards the repository (repository and branch to change it); save turns an artifact (url) into a template of the local clone and commits it (name, title, description, intent, readme); push sends the local commits to the repository, only when the lawyer asks.',
     inputSchema: {

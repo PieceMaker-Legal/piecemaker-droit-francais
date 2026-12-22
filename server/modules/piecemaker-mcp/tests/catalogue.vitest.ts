@@ -1039,6 +1039,34 @@ it('limits ArtifactTemplates.list to optional intent and query', () => {
   });
 });
 
+it('limits ArtifactTemplates.read to a required type_url and an optional path', () => {
+  const result = describeOperations('dossier', { operations: ['artifacts.ArtifactTemplates.read'] });
+  if (!result.ok || !result.operations[0].disponible) throw new Error('ArtifactTemplates.read');
+  const { inputSchema, description } = result.operations[0];
+  expect(description).toContain('It returns the read_first files');
+  expect(inputSchema.required).toEqual(['type_url']);
+  expect(Object.keys(inputSchema.properties ?? {})).toEqual(['type_url', 'path']);
+  expect(inputSchema.properties).toMatchObject({
+    type_url: { minLength: 1, description: expect.stringContaining('artifacts.ArtifactTemplates.list') },
+    path: { minLength: 1, description: expect.stringContaining('read_first, entry, data_files, references and scripts[].file') },
+  });
+});
+
+it.each([
+  [{}, 'type_url: required string.'],
+  [{ type_url: '' }, 'type_url: must not be empty.'],
+  [{ type_url: 'piecemaker://template/page', path: '' }, 'path: must not be empty.'],
+  [{ type_url: 'piecemaker://template/page', url: 'x', query: 'x' }, 'Unknown parameter: url, query. Parameters: type_url, path.'],
+] as const)('rejects invalid ArtifactTemplates.read arguments %#', async (args, message) => {
+  const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
+  try {
+    expect(await session.call('read', 'artifacts.ArtifactTemplates.read', args))
+      .toMatchObject({ refused: true, message: `Invalid arguments. ${message}` });
+  } finally {
+    await session.close();
+  }
+});
+
 it('lists valid intents for ArtifactTemplates.list', async ({ onTestFinished }) => {
   const session = createDispatchSession({ profile: 'dossier', caseRoot: process.cwd() });
   onTestFinished(() => session.close());

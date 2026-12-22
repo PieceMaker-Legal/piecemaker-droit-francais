@@ -2292,16 +2292,6 @@
       "ancre": "Call artifacts.Artifact.list to see the artifact links."
     },
     {
-      "id": "mcp-artifacts--publish-type",
-      "titre": "Modèle inconnu",
-      "quand": "Quand la publication utilise un modèle inconnu.",
-      "de": "mcp:artifacts",
-      "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
-      "guillemet": "'",
-      "ancre": "Call artifacts.Artifact.list with scope types to see the templates."
-    },
-    {
       "id": "mcp-artifacts--docx-existant",
       "titre": "Document Word déjà publié",
       "quand": "Quand le document est déjà publié.",
@@ -2630,7 +2620,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
       "guillemet": "`",
-      "ancre": "- ArtifactTemplates read type_url="
+      "ancre": "- Call artifacts.ArtifactTemplates.read with"
     },
     {
       "id": "mcp-artifacts--section-scripts-d-un-template",
@@ -3045,6 +3035,120 @@
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
       "guillemet": "'",
       "ancre": "List the artifact templates that you can use."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read",
+      "titre": "Description (ArtifactTemplates.read)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Read one file of a template"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-type-url",
+      "titre": "Paramètre type_url (ArtifactTemplates.read)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Template link (piecemaker://template/<name>)"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-path",
+      "titre": "Paramètre path (ArtifactTemplates.read)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "File path relative to the template."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-empty-path",
+      "titre": "Erreur path vide (ArtifactTemplates.read)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.read.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "must not be empty"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-mcp-type",
+      "titre": "Erreur de lecture (type_url)",
+      "quand": "Si le paramètre est absent ou vide dans le MCP autonome.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. type_url: ${input.type_url === undefined"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-mcp-path",
+      "titre": "Erreur de lecture (path)",
+      "quand": "Si le paramètre est vide dans le MCP autonome.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "'",
+      "ancre": "Invalid arguments. path: must not be empty."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-chronologie-readme",
+      "titre": "chronologie — README.md",
+      "quand": "À la lecture du fichier ou à la création depuis le modèle.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates/chronologie/README.md",
+      "guillemet": "fichier"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-document-readme",
+      "titre": "document — README.md",
+      "quand": "À la lecture du fichier ou à la création depuis le modèle.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates/document/README.md",
+      "guillemet": "fichier"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-page-readme",
+      "titre": "page — README.md",
+      "quand": "À la lecture du fichier ou à la création depuis le modèle.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates/page/README.md",
+      "guillemet": "fichier"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-slides-readme",
+      "titre": "slides — README.md",
+      "quand": "À la lecture du fichier ou à la création depuis le modèle.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates/slides/README.md",
+      "guillemet": "fichier"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-tracker-readme",
+      "titre": "tracker — README.md",
+      "quand": "À la lecture du fichier ou à la création depuis le modèle.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates/tracker/README.md",
+      "guillemet": "fichier"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-read-chronologie-format",
+      "titre": "chronologie — format.md",
+      "quand": "À la lecture du fichier du modèle.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates/chronologie/references/format.md",
+      "guillemet": "fichier"
     },
     {
       "id": "mcp-artifacts--description-de-l-outil-artifacttemplates",
@@ -3594,7 +3698,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
       "guillemet": "`",
-      "ancre": "List them with ArtifactTemplates list."
+      "ancre": "Call artifacts.ArtifactTemplates.list to see the templates."
     },
     {
       "id": "mcp-artifacts--erreur-chemin-hors-du-template",

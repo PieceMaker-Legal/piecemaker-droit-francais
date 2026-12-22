@@ -1,7 +1,7 @@
-# Template « page »
+# page template
 
-Point de départ d'une page libre. Remplacez le contenu de `<main>` ; gardez les jetons de couleur de `:root`, les deux thèmes et la largeur téléphone.
+Use this template to create a custom page. Replace the contents of `<main>`. Keep the color variables in `:root` and both themes. Keep the `<meta name="viewport" content="width=device-width, initial-scale=1">` tag. Keep `max-width: 760px` on `main`.
 
-- Titre : `<title>` de deux à quatre mots, c'est le nom de l'artifact.
-- Couleurs : seulement les variables `--bg`, `--fg`, `--muted`, `--line`, `--accent`, `--card`.
-- Aucune donnée du dossier n'est chargée depuis l'extérieur : tout est dans la page ou dans ses fichiers publiés.
+- Use two to four words in `<title>`. This is the artifact name.
+- Use only these color variables: `--bg`, `--fg`, `--muted`, `--line`, `--accent`, `--card`.
+- Keep all case data in the page or its published files. Do not load case data from external sources.

@@ -1,8 +1,10 @@
-# Template « tracker »
+# tracker template
 
-Une liste dont les lignes vivent dans la base de l'artifact (capability `db`), pas dans la page : l'avocat ajoute et coche des lignes dans l'onglet, l'agent les lit et les écrit par `ArtifactData`, sans republier la page.
+The artifact database (capability `db`) stores the list items outside the page. The lawyer adds and checks items in the tab. Use `artifacts.ArtifactData.list` to read items. You can write items without publishing the page again.
 
-- Collection : `items`. Document : `{ "text": string, "done": boolean, "due"?: "AAAA-MM-JJ", "owner"?: string, "order": number }`.
-- Ajouter une ligne : `ArtifactData set url=<artifact> collection=items doc_id=<id> data={...}`.
-- Cocher : `ArtifactData update ... data={"done": true} if_version=<version lue>`.
-- Changez les libellés et les champs affichés dans la page ; gardez `window.artifact.db` pour lire et écrire.
+If the artifact does not exist, call `artifacts.Artifact.publish` with `{"type_url": "piecemaker://template/tracker"}` to get its URL for `<artifact>`.
+
+- Use the `items` collection. Each document has this format: `{ "text": string, "done": boolean, "due"?: "AAAA-MM-JJ", "owner"?: string, "order": number }`.
+- To add an item, call `artifacts.ArtifactData.set` with `{"url": "<artifact>", "collection": "items", "doc_id": "<id>", "data": {"text": "Review", "done": false, "order": 1}}`.
+- To check the item, call `artifacts.ArtifactData.update` with `{"url": "<artifact>", "collection": "items", "doc_id": "<id>", "data": {"done": true}, "if_version": 1}`. Replace `1` with the version you read.
+- Change the labels and fields that the page shows. Keep `window.artifact.db` to read and write items.

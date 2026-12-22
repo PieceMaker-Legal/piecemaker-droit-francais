@@ -248,13 +248,75 @@ test('read, publish and delete suggest listing missing artifacts', async () => {
   assert.deepEqual(await call('Artifact', { action: 'delete', url }), await call('Artifact', { url }));
 });
 
-test('publish suggests listing types for a missing template', async () => {
+test('publish and template read give the same list operation for a missing template', async () => {
   const { call } = await connect();
   const type_url = 'piecemaker://template/example-missing';
-  assert.deepEqual(await call('Artifact', { type_url }), {
-    error: true, text: `not_found: no template ${type_url}. Call artifacts.Artifact.list with scope types to see the templates.`,
+  const expected = { error: true, text: `not_found: no template ${type_url}. Call artifacts.ArtifactTemplates.list to see the templates.` };
+  assert.deepEqual(await call('Artifact', { type_url }), expected);
+  assert.deepEqual(await call('ArtifactTemplates', { action: 'read', type_url }), expected);
+});
+
+test('template read requires a link and distinguishes an empty path from an omitted path', async () => {
+  const { call } = await connect();
+  const read = (args) => call('ArtifactTemplates', { action: 'read', ...args });
+  assert.deepEqual(await read({}), { error: true, text: 'Invalid arguments. type_url: required string.' });
+  assert.deepEqual(await read({ type_url: '' }), { error: true, text: 'Invalid arguments. type_url: must not be empty.' });
+  const type_url = 'piecemaker://template/chronologie';
+  assert.deepEqual(await read({ type_url, path: '' }), { error: true, text: 'Invalid arguments. path: must not be empty.' });
+  for (const file of [undefined, 'references/format.md']) {
+    assert.deepEqual(await read({ type_url, path: file }), {
+      error: false, text: fs.readFileSync(path.join(__dirname, 'templates/chronologie', file ?? 'index.html'), 'utf8'),
+    });
+  }
+});
+
+test('template read points to the file list for missing files and folders', async () => {
+  const { call } = await connect();
+  const type_url = 'piecemaker://template/chronologie';
+  for (const path of ['missing.md', 'references']) {
+    assert.deepEqual(await call('ArtifactTemplates', { action: 'read', type_url, path }), {
+      error: true, text: `not_found: ${type_url} has no file "${path}". Call artifacts.ArtifactTemplates.list to see the files of this template.`,
+    });
+  }
+});
+
+test('template read points to the file list for paths outside the template', async () => {
+  const { call } = await connect();
+  assert.deepEqual(await call('ArtifactTemplates', { action: 'read', type_url: 'piecemaker://template/page', path: '../other.html' }), {
+    error: true, text: 'Invalid arguments. "../other.html" is outside the template. Call artifacts.ArtifactTemplates.list to see the files of this template.',
   });
-  assert.equal((await call('ArtifactTemplates', { action: 'read', type_url })).text, `not_found: no template ${type_url}. List them with ArtifactTemplates list.`);
+});
+
+test('template instructions explain how to get the artifact URL before using it', async () => {
+  const { call } = await connect();
+  for (const name of ['chronologie', 'tracker']) {
+    const type_url = `piecemaker://template/${name}`;
+    const { text } = await call('ArtifactTemplates', { action: 'read', type_url, path: 'README.md' });
+    const [instructions, example] = text.split('"url": "<artifact>"');
+    assert.ok(example);
+    assert.ok(instructions.includes('If the artifact does not exist, call `artifacts.Artifact.publish` with `{"type_url": "' + type_url + '"}`'));
+    assert.match(instructions, /URL .*<artifact>/);
+  }
+});
+
+test('page instructions identify the viewport tag and the width of main', async () => {
+  const { call } = await connect();
+  const { text } = await call('ArtifactTemplates', { action: 'read', type_url: 'piecemaker://template/page', path: 'README.md' });
+  assert.ok(text.includes('<meta name="viewport" content="width=device-width, initial-scale=1">'));
+  assert.ok(text.includes('`max-width: 760px` on `main`'));
+});
+
+test('bundled template instructions use full operation names and JSON arguments', async () => {
+  const { call } = await connect();
+  const templates = JSON.parse((await call('ArtifactTemplates', { action: 'list' })).text);
+  for (const { type_url, read_first, references } of templates) {
+    for (const path of [...read_first, ...references]) {
+      const result = await call('ArtifactTemplates', { action: 'read', type_url, path });
+      assert.equal(result.error, false);
+      assert.doesNotMatch(result.text, /\bArtifact(?:Templates|Data)? (?:read|run|publish|set|update)\b/);
+      for (const [, args] of result.text.matchAll(/`artifacts\.\w+\.\w+` with `([^`]+)`/g)) JSON.parse(args);
+    }
+  }
 });
 
 test('Word publish names each rejected parameter', async () => {
@@ -748,8 +810,8 @@ test('a template script runs in the PieceMaker Python environment and is never c
   const { call, write, root } = await connect();
   const created = await call('Artifact', { type_url: 'piecemaker://template/chronologie', title: 'Chronologie' });
   assert.equal(created.error, false, created.text);
-  assert.match(created.text, /ArtifactTemplates read type_url=piecemaker:\/\/template\/chronologie path=references\/format\.md/);
-  assert.match(created.text, /- build \(<événements\.json\|csv>\): .* → ArtifactTemplates run/);
+  assert.ok(created.text.includes('- Call artifacts.ArtifactTemplates.read with {"type_url": "piecemaker://template/chronologie", "path": "references/format.md"}.'));
+  assert.ok(created.text.includes('→ Call artifacts.ArtifactTemplates.run with {"type_url": "piecemaker://template/chronologie", "script": "build", "args": ["<événements.json|csv>"]}.'));
   const url = urlIn(created.text);
   assert.ok(created.text.includes(`created from piecemaker://template/chronologie
 

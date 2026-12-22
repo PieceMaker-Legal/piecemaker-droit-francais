@@ -70,8 +70,8 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
   function readFirst(template) {
     return [
       ...template.read_first.map((relative) => `\n## Read first: ${relative}\n\n${templates.read(template.type_url, relative)}`),
-      ...(template.references.length ? ['\n## References (read when the README points to them)\n', ...template.references.map((relative) => `- ArtifactTemplates read type_url=${template.type_url} path=${relative}`)] : []),
-      ...(template.scripts.length ? ['\n## Scripts (run in the PieceMaker Python environment)\n', ...template.scripts.map((script) => `- ${script.name}${script.args.length ? ` (${script.args.join(' ')})` : ''}: ${script.description} → ArtifactTemplates run type_url=${template.type_url} script=${script.name} args=[...]`)] : []),
+      ...(template.references.length ? ['\n## References (read when the README points to them)\n', ...template.references.map((relative) => `- Call artifacts.ArtifactTemplates.read with {"type_url": "${template.type_url}", "path": ${JSON.stringify(relative)}}.`)] : []),
+      ...(template.scripts.length ? ['\n## Scripts (run in the PieceMaker Python environment)\n', ...template.scripts.map((script) => `- ${script.name}${script.args.length ? ` (${script.args.join(' ')})` : ''}: ${script.description} → Call artifacts.ArtifactTemplates.run with {"type_url": "${template.type_url}", "script": "${script.name}", "args": ${JSON.stringify(script.args)}}.`)] : []),
     ].join('\n');
   }
 
@@ -212,9 +212,6 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
       }
       if (action === 'publish' || action === 'save_view') {
         if (error.code === 'not_found') {
-          if (error.message.startsWith('no template ')) {
-            error.message = error.message.replace(/List them with ArtifactTemplates list\.$/, 'Call artifacts.Artifact.list with scope types to see the templates.');
-          }
           if (error.message.endsWith('does not exist or is not a file.')) error.message += ' file_path is relative to the case folder.';
         }
         if (error.code === 'permission_denied' && error.message.endsWith('is outside the case folder.')) {
@@ -305,7 +302,10 @@ export function createServer({ root = process.cwd(), pm = runPmScript, templates
     try {
       switch (input.action) {
         case 'list': return text(templates.list({ intent: input.intent, query: input.query }));
-        case 'read': return text(templates.read(required(input.type_url, 'type_url', 'read'), input.path));
+        case 'read':
+          if (!input.type_url) return text(`Invalid arguments. type_url: ${input.type_url === undefined ? 'required string' : 'must not be empty'}.`, true);
+          if (input.path === '') return text('Invalid arguments. path: must not be empty.', true);
+          return text(templates.read(input.type_url, input.path));
         case 'run': {
           const typeUrl = input.type_url || (input.url ? artifacts.load(existing(input.url)).type : null);
           const script = templates.script(required(typeUrl, 'type_url', 'run'), required(input.script, 'script', 'run'));
