@@ -1,6 +1,6 @@
 import { citeCatala, loadCatala, verifyCatala } from './api.js';
 import { mountExplanation } from './graph-view.js';
-import { human, reasoning, reasoningGraph, reasoningIssues, reasoningBrief, reasoningText, type Reasoning, type Coverage, type Step } from './graph.js';
+import { human, reasoning, reasoningSteps, reasoningIssues, reasoningBrief, reasoningText, type Reasoning, type Coverage, type Step } from './graph.js';
 import type { NativeProvenance } from './native-provenance.js';
 import { STYLES } from './styles.js';
 
@@ -59,7 +59,7 @@ export function mount(container: HTMLElement, api: Host) {
   let stopped = false;
   let stopGraph = () => {};
   let sequence = 0;
-  let viewMode = 'graph';
+  let viewMode = 'path';
   let alertsOpen = false;
   let fixRequest = '';
   let draftOpen = false;
@@ -106,7 +106,7 @@ export function mount(container: HTMLElement, api: Host) {
       const traced = Boolean(scenario ? scenario.passed && (scenario.graphe || provenance?.trace.length) : !several && !program.perimee && program.explication?.passed && (program.graphe || provenance?.trace.length));
       const dot = scenario?.graphe ?? (several ? null : program.graphe);
       let model: Reasoning;
-      let failure = scenario && !scenario.passed ? 'Ce scénario ne produit pas de graphe. Corrigez son exécution Catala.' : '';
+      let failure = scenario && !scenario.passed ? 'Ce scénario ne produit pas de raisonnement. Corrigez son exécution Catala.' : '';
       try { model = reasoning(traced ? dot || 'digraph G {}' : 'digraph G {}', program.fichiers, program.citations?.results, program.tests?.coverage, traced ? provenance : undefined, mode); }
       catch (problem) { failure = problem instanceof Error ? problem.message : String(problem); model = reasoning('digraph G {}', program.fichiers, program.citations?.results, program.tests?.coverage, undefined, mode); }
       return { model, failure, traced, scope: traced ? scenario?.scope ?? program.explication?.scope ?? '' : '' };
@@ -117,7 +117,7 @@ export function mount(container: HTMLElement, api: Host) {
     steps = model.steps;
     shownScenario = scope;
     const issues = reasoningIssues(model);
-    const graph = reasoningGraph(model);
+    const path = reasoningSteps(model);
     const empty = `<p class="pmc-muted">${failure ? escape(failure) : 'Aucun raisonnement calculé pour ce scénario.'}</p>`;
     const choice = data!.programmes.length > 1 ? `<select data-program-choice aria-label="Tâche" title="Tâche">${data!.programmes.map((entry) => `<option value="${escape(entry.nom)}"${entry === program ? ' selected' : ''}>${escape(entry.tache?.tache || entry.nom)}</option>`).join('')}</select>` : '';
     const named = (entry: Part) => [entry.rang, entry.objectif].filter(Boolean).join(' — ') || entry.champ;
@@ -141,8 +141,7 @@ export function mount(container: HTMLElement, api: Host) {
     const dates = check?.dates_reference ?? [];
     const reference = check ? `<p class="pmc-scenario" data-part="reference-date">Droit apprécié au : <strong>${dates.length ? dates.map(day).join(', ') : `${day(check.date_controle)} (jour du contrôle)`}</strong>${check.passed ? '' : ' <span class="pmc-warn">vigueur à vérifier</span>'}</p>` : '';
     const tab = (mode: string, label: string) => `<button role="tab" data-mode="${mode}" aria-selected="${viewMode === mode}">${label}</button>`;
-    const zoom = graph && viewMode === 'graph' ? '<span class="pmc-map-tools"><button data-map-zoom="out" aria-label="Dézoomer" title="Dézoomer">−</button><button data-map-zoom="in" aria-label="Zoomer" title="Zoomer">+</button><button data-map-zoom="fit" aria-label="Ajuster à la largeur" title="Ajuster à la largeur">↔</button></span>' : '';
-    return `<section class="pmc-view" data-mode="${viewMode}"><div class="pmc-bar"><div class="pmc-tabs" role="tablist" aria-label="Présentation du raisonnement">${tab('graph', 'Graphe')}${tab('written', 'Raisonnement')}</div>${choice}${partChoice}${scenario}${zoom}${run}</div>${list}${drafts}<div class="pmc-written" role="tabpanel"${viewMode === 'written' ? '' : ' hidden'}>${task}${reference}${model.steps.length ? '' : empty}${reasoningText(model)}</div><div class="pmc-explanation" role="tabpanel"${viewMode === 'graph' ? '' : ' hidden'}>${graph ? `<div class="pmc-map-scroll" aria-label="Graphe du raisonnement">${graph}</div>` : empty}</div></section>`;
+    return `<section class="pmc-view" data-mode="${viewMode}"><div class="pmc-bar"><div class="pmc-tabs" role="tablist" aria-label="Présentation du raisonnement">${tab('path', 'Parcours')}${tab('written', 'Raisonnement')}</div>${choice}${partChoice}${scenario}${run}</div>${list}${drafts}<div class="pmc-written" role="tabpanel"${viewMode === 'written' ? '' : ' hidden'}>${task}${reference}${model.steps.length ? '' : empty}${reasoningText(model)}</div><div class="pmc-explanation" role="tabpanel"${viewMode === 'path' ? '' : ' hidden'}>${path ? `<div class="pmc-path-scroll" aria-label="Parcours du raisonnement">${path}</div>` : empty}</div></section>`;
   };
   const paint = () => {
     stopGraph();
