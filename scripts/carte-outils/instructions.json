@@ -2082,6 +2082,26 @@
       "ancre": "Merge fields into an existing document. The page of the artifact reads and writes the same database. Pass data or file_path, not both. Nested objects merge field by field. Arrays and other values replace the old value. To remove a field, set it to {\"__delete__\": true}. Use artifacts.ArtifactData.set to create a document or replace it. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Limit the merged document to 256 KiB. Return path and version."
     },
     {
+      "id": "mcp-artifacts--artifactdata-batch-if-version",
+      "titre": "ArtifactData.batch · if_version",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.batch.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Version from artifacts.ArtifactData.get or artifacts.ArtifactData.list. Required for update, delete and set on an existing document."
+    },
+    {
+      "id": "mcp-artifacts--artifactdata-batch-description",
+      "titre": "ArtifactData.batch · description",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.batch.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Apply up to 50 set, update or delete writes to one artifact in one call. The page of the artifact reads and writes the same database. If one write fails, none take effect. Include each document only once. Use set with data to create or replace a document. Use update with data and if_version to merge fields. Use {\"__delete__\": true} to remove a field. For delete, pass if_version and omit data. For each existing document, pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Limit each document to 256 KiB. Return one result per write in the same order. Each result contains path and version, or path and deleted: true."
+    },
+    {
       "id": "mcp-artifacts--artifactdata-str-replace-description",
       "titre": "ArtifactData.str_replace · description",
       "quand": "Quand l’agent consulte le contrat de ArtifactData.str_replace.",
@@ -2113,8 +2133,8 @@
     },
     {
       "id": "mcp-artifacts--artifactdata-set-doc_id",
-      "titre": "ArtifactData.set · doc_id",
-      "quand": "Quand l’agent consulte le contrat de ArtifactData.set.",
+      "titre": "ArtifactData.set et batch · doc_id",
+      "quand": "Quand l’agent consulte le contrat de ArtifactData.set ou ArtifactData.batch.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",

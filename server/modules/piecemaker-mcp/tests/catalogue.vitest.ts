@@ -1526,6 +1526,56 @@ it('limits ArtifactData.set to document replacement parameters', async ({ onTest
   }
 });
 
+describe('ArtifactData.batch', () => {
+  const operation = 'artifacts.ArtifactData.batch';
+  const schema = (id: string) => {
+    const result = describeOperations('dossier', { operations: [id] });
+    if (!result.ok || !result.operations[0].disponible) throw new Error(id);
+    return result.operations[0];
+  };
+
+  it('requires only url and writes and describes each write field', () => {
+    const { inputSchema } = schema(operation);
+    expect(inputSchema.required).toEqual(['url', 'writes']);
+    expect(Object.keys(inputSchema.properties ?? {})).toEqual(['url', 'writes']);
+    const writes = schema('features.FeatureData.batch').inputSchema.properties?.writes;
+    expect(inputSchema.properties?.writes).toEqual(JSON.parse(JSON.stringify(writes).replaceAll('features.FeatureData.', 'artifacts.ArtifactData.')));
+    expect(JSON.stringify(inputSchema)).not.toContain('features.');
+  });
+
+  it('explains atomic writes and the shared database', () => {
+    const { description } = schema(operation);
+    expect(description).not.toContain('features.');
+    expect(description).toContain('The page of the artifact reads and writes the same database.');
+    expect(description).toContain('If one write fails, none take effect.');
+    expect(description).toContain('artifacts.ArtifactData.get or artifacts.ArtifactData.list');
+  });
+
+  it('rejects unknown fields and commits valid writes together in order', async ({ onTestFinished }) => {
+    const caseRoot = await mkdtemp(path.join(tmpdir(), 'artifact-batch-'));
+    const session = createDispatchSession({ profile: 'dossier', caseRoot });
+    onTestFinished(async () => {
+      await session.close();
+      await rm(caseRoot, { recursive: true, force: true });
+    });
+    const { url } = openArtifacts(caseRoot).publish({ page: '<html><title>Example</title><body>Example</body></html>' });
+    const set = { op: 'set', collection: 'items', doc_id: 'a', data: { x: 1 } };
+    const batch = (writes: object[], extra = {}) => session.call('act', operation, { url, writes, ...extra });
+    for (const [key, value] of Object.entries({ collection: 'items', doc_id: 'a', data: {}, file_path: 'example.json', query: {}, if_version: 1 })) {
+      expect(await batch([set], { [key]: value })).toMatchObject({ refused: true, message: expect.stringContaining(key) });
+    }
+    expect(await batch([{ ...set, foo: true }])).toMatchObject({ refused: true, message: expect.stringContaining('foo') });
+    const update = { ...set, op: 'update', doc_id: 'b', if_version: 1 };
+    expect(await batch([set, update])).toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining('writes[1]') }] } });
+    await batch([{ ...set, doc_id: 'b' }, { ...set, doc_id: 'c' }]);
+    const response = await batch([set, update, { op: 'delete', collection: 'items', doc_id: 'c', if_version: 1 }]);
+    if (response.refused) throw new Error(response.message);
+    const content = response.result.content[0];
+    if (content.type !== 'text') throw new Error('Expected text');
+    expect(JSON.parse(content.text)).toEqual([{ path: 'items/a', version: 1 }, { path: 'items/b', version: 2 }, { path: 'items/c', deleted: true }]);
+  });
+});
+
 it('describes only the parameters and effects of ArtifactData.str_replace', () => {
   const operation = 'artifacts.ArtifactData.str_replace';
   const result = describeOperations('dossier', { operations: [operation] });

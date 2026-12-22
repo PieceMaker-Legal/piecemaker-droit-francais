@@ -13,6 +13,15 @@ const artifactDataFields = {
   file_path: z.string().min(1).optional().describe('A JSON file in the case folder that contains the fields instead of data.'),
 };
 const { field, old_str, new_str, replace_all } = featureToolContracts.FeatureData.actions.str_replace.inputSchema;
+const artifactWriteDocId = getDocId('For an existing document, get the id from artifacts.ArtifactData.list.');
+const { writes } = featureToolContracts.FeatureData.actions.batch.inputSchema;
+const artifactWrites = writes.clone({
+  ...writes.def,
+  element: writes.element.extend({
+    doc_id: artifactWriteDocId,
+    if_version: writes.element.shape.if_version.describe('Version from artifacts.ArtifactData.get or artifacts.ArtifactData.list. Required for update, delete and set on an existing document.'),
+  }),
+}).describe(writes.description);
 const versionSchema = z.number().int().min(1);
 const artifactDataDocId = getDocId('Get the document id from artifacts.ArtifactData.list.');
 const artifactDataVersion = versionSchema.describe('Get the version from artifacts.ArtifactData.get or artifacts.ArtifactData.list.');
@@ -159,7 +168,7 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
         inputSchema: {
           url: artifactDataUrl,
           collection: getCollection,
-          doc_id: getDocId('For an existing document, get the id from artifacts.ArtifactData.list.'),
+          doc_id: artifactWriteDocId,
           ...artifactDataFields,
           if_version: versionSchema.optional().describe('Version from artifacts.ArtifactData.get or artifacts.ArtifactData.list. Required for an existing document.'),
         },
@@ -173,6 +182,10 @@ The custom view (the interactive HTML view of the case, made with artifacts.Arti
           ...artifactDataFields,
           if_version: artifactDataVersion,
         },
+      },
+      batch: {
+        description: 'Apply up to 50 set, update or delete writes to one artifact in one call. The page of the artifact reads and writes the same database. If one write fails, none take effect. Include each document only once. Use set with data to create or replace a document. Use update with data and if_version to merge fields. Use {"__delete__": true} to remove a field. For delete, pass if_version and omit data. For each existing document, pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Limit each document to 256 KiB. Return one result per write in the same order. Each result contains path and version, or path and deleted: true.',
+        inputSchema: { url: artifactDataUrl, writes: artifactWrites },
       },
       str_replace: {
         description: 'Replace exact text in one top-level string field of an existing document. The page of the artifact reads and writes the same database. The match is case-sensitive and literal (no pattern). old_str must occur once unless replace_all is true. No match is an error. Use artifacts.ArtifactData.update to change other fields or nested fields. Pass version from artifacts.ArtifactData.get or artifacts.ArtifactData.list as if_version. Return only path and version. Call artifacts.ArtifactData.get to see the new text.',
