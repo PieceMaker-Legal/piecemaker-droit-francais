@@ -25,8 +25,10 @@ export function useAgentState(project: string) {
   useEffect(() => {
     alive.current = true;
     setState(null);
-    void refresh();
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, POLL_MS);
+    let pending = false;
+    const poll = () => { pending = true; void refresh().finally(() => { pending = false; }); };
+    poll();
+    const timer = window.setInterval(() => { if (!document.hidden && !pending) poll(); }, POLL_MS);
     return () => { alive.current = false; window.clearInterval(timer); };
   }, [refresh]);
 

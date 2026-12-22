@@ -408,6 +408,7 @@ const pmScriptPath = fileURLToPath(pmScript);
 const localRouter = express.Router();
 localRouter.use(desktopAuthRoutes());
 localRouter.use(createMistralTabularBridge({ ensureProxy, runInProject: (id, run) => anonymizer.runInProject(id, run) }));
+localRouter.use(createArtifactFrameRouter());
 localRouter.use(knowledge.localRouter);
 localRouter.use(createOrchestratorLocalRouter(orchestrator, isLoopback));
 localRouter.use(createSuiviLocalRouter(suivi, isLoopback, board));
@@ -415,7 +416,6 @@ localRouter.use(createSessionDossierRouter(sessionsDb, isLoopback));
 localRouter.use(createDocxNoteCitationsLocalRouter(projectsDb, isLoopback, sourceConnectors.source));
 localRouter.use(createWorkflowsLocalRouter(projectsDb, isLoopback, workflowsFile, pmScriptPath));
 localRouter.use(createOpenPanelRequestsRouter());
-localRouter.use(createArtifactFrameRouter());
 localRouter.use(createCatalaUpdatedRouter(isLoopback, () => projectsDb.getProjectPaths().map((row) => row.project_path), createCatalaCitationCheck(catalaScriptPath(applicationRoot), catalaCitations)));
 localRouter.use(vendor.createPieceMakerStampingLocalRouter(isLoopback));
 localRouter.use(createTabularReviewLocalRouter({
