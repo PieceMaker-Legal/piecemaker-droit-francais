@@ -53,7 +53,10 @@ export function CaseProtectionShield({ projectPath, anonymized, anonymizedLabel 
 
   const loadState = useCallback(async () => {
     try {
-      const { selectedCase } = await ensureDossierRegistration(projectPath);
+      const { cases } = await ensureDossierRegistration();
+      const knownCase = cases.find((entry) => entry.location === projectPath);
+      if (!knownCase && !anonymized) return setState(null);
+      const selectedCase = knownCase ?? (await ensureDossierRegistration(projectPath)).selectedCase;
       if (!selectedCase) return;
       setCaseId(selectedCase.path);
       const listed = (await readBypasses()).find((entry) => entry.case === selectedCase.path);
@@ -61,7 +64,7 @@ export function CaseProtectionShield({ projectPath, anonymized, anonymizedLabel 
     } catch {
       setState(null);
     }
-  }, [projectPath]);
+  }, [anonymized, projectPath]);
 
   useEffect(() => {
     void loadState();
