@@ -10,7 +10,7 @@ import { initializeDatabase } from '@/modules/database/init-db.js';
 import { credentialsDb, userDb } from '@/modules/database/index.js';
 
 import { createMistralHistory } from './history.js';
-import { createMistralSdkFork, createMistralSdkRuntime, installMistralSdk, installMistralTokenUsage, withVibeUnifiedServer } from './runtime.js';
+import { createMistralSdkFork, createMistralSdkRuntime, installMistralSdk, installMistralTokenUsage, vibeTokenUsage, withVibeUnifiedServer } from './runtime.js';
 import { unifiedMcpSession } from '../orchestrator-mcp.js';
 import type { UnifiedMcpLaunch, UnifiedMcpRuntime } from '../unified-mcp-runtime.js';
 import type { createMistralTools } from './tools.js';
@@ -416,4 +416,36 @@ test('Vibe turns receive the piecebridge server of their own session in compact 
   assert.equal(withVibeUnifiedServer(plain, unified), plain);
   const refused = { serverDeclaration: () => ({ ok: false, reason: 'unknown_role', message: 'Rôle inconnu' }) } as unknown as UnifiedMcpRuntime;
   assert.throws(() => withVibeUnifiedServer({ [unifiedMcpSession]: launch }, refused), /Rôle inconnu/);
+});
+
+test('le compteur des conversations Vibe se lit dans son journal et part avant la fin du tour', async t => {
+  const { home, history } = await setup(t);
+  const previousVibeHome = process.env.VIBE_HOME;
+  process.env.VIBE_HOME = home;
+  t.after(() => { if (previousVibeHome === undefined) delete process.env.VIBE_HOME; else process.env.VIBE_HOME = previousVibeHome; });
+  const journal = path.join(home, 'logs', 'session', 'unified', 'vibe-exemple', 'journal');
+  await fs.mkdir(journal, { recursive: true });
+  const envelope = (inputTokens: number, outputTokens: number) => JSON.stringify({ type: 'projection_delta', payload: { delta: [{ op: 'set_envelope', state: { session: { contextUsage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens } } } }] } });
+  await fs.writeFile(path.join(journal, '0000000000000001.jsonl'), `${envelope(9_000, 100)}\n${JSON.stringify({ type: 'action_result' })}\n${envelope(10_000, 200)}\n`);
+  await fs.writeFile(path.join(journal, '0000000000000009.jsonl'), '');
+  const budget = { used: 10_200, total: 128_000, inputTokens: 10_000, outputTokens: 200, breakdown: { input: 10_000, output: 200 } };
+  assert.deepEqual(await vibeTokenUsage('vibe-exemple'), budget);
+  assert.equal(await vibeTokenUsage('vibe-absente'), null);
+
+  const service = { getSessionTokenUsage: async (_sessionId: string): Promise<unknown> => ({ used: -1 }) };
+  installMistralTokenUsage(service, id => ({ 'app-vibe': { provider: 'mistral', provider_session_id: 'vibe-exemple' }, 'app-vide': { provider: 'mistral', provider_session_id: 'vibe-absente' } })[id], history);
+  assert.deepEqual(await service.getSessionTokenUsage('app-vibe'), budget);
+  assert.deepEqual(await service.getSessionTokenUsage('app-vide'), { used: -1 });
+
+  const vibe = { async run(_command: string, _options: unknown, writer: { send(data: unknown): void }) {
+    writer.send({ kind: 'session_created', newSessionId: 'vibe-exemple' });
+    writer.send({ kind: 'complete' });
+  }, abort: () => false };
+  const provider = { auth: { getStatus: async () => ({}) }, models: {}, runtime: vibe, sessions: { fetchHistory: async () => ({ messages: [] }) } } as unknown as Parameters<typeof installMistralSdk>[0];
+  installMistralSdk(provider, home);
+  const events: NormalizedMessage[] = [];
+  await provider.runtime.run('Bonjour', { sessionId: 'app-nouvelle' }, { userId: 1, send: (event: unknown) => events.push(event as NormalizedMessage) }, { ...context, resolveProviderSessionId: () => null });
+  assert.deepEqual(events.map(event => event.kind), ['session_created', 'status', 'complete']);
+  assert.deepEqual(events[1].tokenBudget, budget);
+  assert.equal(events[1].sessionId, 'app-nouvelle');
 });
