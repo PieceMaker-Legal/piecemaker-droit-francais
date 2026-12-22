@@ -227,3 +227,23 @@ test('a resumed Vibe turn runs the Python CLI, which accepts --resume with -p', 
   }
   assert.deepEqual(spawned.map((env) => env.VIBE_CLI), ['python', process.env.VIBE_CLI]);
 });
+
+test('a session whose first Vibe turn never ran starts a new Vibe session instead of resuming its own app id', async (t) => {
+  const spawnedArgs: string[][] = [];
+  t.mock.method(childProcess, 'spawn', (_command: string, args: string[]) => {
+    spawnedArgs.push(args);
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
+    setImmediate(() => child.emit('close', 0));
+    return child;
+  });
+  const context = {
+    resolveProviderSessionId: (id: string) => id,
+    resolveResumeModel: async () => undefined,
+    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
+    normalizeMessage: () => [],
+    isProviderInstalled: async () => true,
+  } as unknown as ProviderRuntimeContext;
+  const writer = { send() {}, userId: null } as unknown as ProviderRuntimeWriter;
+  await mistralRuntime.run('bonjour', { sessionId: 'app-4', cwd: os.tmpdir() }, writer, context);
+  assert.equal(spawnedArgs[0]?.includes('--resume'), false);
+});

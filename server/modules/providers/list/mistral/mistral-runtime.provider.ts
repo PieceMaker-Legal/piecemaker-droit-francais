@@ -227,7 +227,8 @@ async function spawnVibe(
 
     // Callers pass the stable app session id; Vibe resumes with the
     // provider-native session id recorded on the session row.
-    const providerSessionId = context.resolveProviderSessionId(sessionId);
+    const storedSessionId = context.resolveProviderSessionId(sessionId);
+    const providerSessionId = storedSessionId === sessionId ? null : storedSessionId;
     const workingDir = cwd || projectPath || process.cwd();
     const planCommand = readPlanCommand(command?.trim() || '');
     const planning = planCommand.plan || permissionMode === 'plan';
