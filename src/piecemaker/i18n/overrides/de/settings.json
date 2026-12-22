@@ -15,6 +15,11 @@
       "urlPlaceholder": "https://example.com/hooks/piecemaker"
     }
   },
+  "keepAwake": {
+    "title": "PieceMaker-Computer wach halten, während Agenten arbeiten",
+    "description": "Verhindert, dass der Computer, auf dem PieceMaker läuft, von selbst in den Ruhezustand wechselt, solange ein Agent arbeitet – auch während er auf deine Antwort oder die Freigabe eines Tools wartet –, damit lange Läufe nicht abgebrochen werden. Das Zuklappen eines Laptops kann ihn trotzdem in den Ruhezustand versetzen.",
+    "unsupported": "Auf dem Computer, auf dem PieceMaker läuft, nicht verfügbar. Unter Linux wird systemd (systemd-inhibit) benötigt; WSL wird nicht unterstützt."
+  },
   "appearanceSettings": {
     "projectSorting": {
       "label": "Dossiersortierung",
