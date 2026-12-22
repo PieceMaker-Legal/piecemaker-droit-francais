@@ -522,3 +522,4 @@ export function createPieceMakerRouter(options: { getRuntimeStatus?: () => Piece
 }
 export type { PieceMakerRuntimeStatus };
 export { createExternalFileRouter };
+export { createIndexedProjectListRouter } from './project-list.js';

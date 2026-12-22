@@ -31,7 +31,7 @@ import { commandsRoutes } from './modules/commands/index.js';
 import { settingsRoutes } from './modules/settings/index.js';
 import { createSystemModule, keepAwakeService } from './modules/system/index.js';
 import { createAgentModule } from './modules/agent/index.js';
-import { createExternalFileRouter, createPieceMakerLocalRouter, createPieceMakerRouter, stopOriginalsJobs } from './piecemaker/index.js';
+import { createExternalFileRouter, createIndexedProjectListRouter, createPieceMakerLocalRouter, createPieceMakerRouter, stopOriginalsJobs } from './piecemaker/index.js';
 import { createPieceMakerDesktopUpdateRouter } from './piecemaker/desktop-update/index.js';
 import projectModuleRoutes from './modules/projects/projects.routes.js';
 import notificationRoutes from './modules/notifications/notifications.routes.js';
@@ -174,6 +174,7 @@ app.use('/api/file-tree', authenticateToken, parseAuthenticatedBody, createExter
 app.use('/api/file-tree', authenticateToken, parseAuthenticatedBody, fileTreeRoutes);
 
 // Projects API Routes (protected)
+app.use('/api/projects', authenticateToken, createIndexedProjectListRouter());
 app.use('/api/projects', authenticateToken, parseAuthenticatedBody, projectModuleRoutes);
 
 // Chat attachment upload/serving (global ~/.cloudcli/assets store, protected)
