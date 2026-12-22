@@ -22,7 +22,7 @@ const stateOf = (active: boolean) => ({ case: 'case-1', active, savedAt: null, s
 
 beforeEach(() => {
   ensureDossierRegistration.mockReset().mockResolvedValue({ cases: [], selectedCase: { path: 'case-1' } });
-  pmGet.mockReset().mockResolvedValue(stateOf(false));
+  pmGet.mockReset().mockResolvedValue([stateOf(false)]);
   pmPut.mockReset().mockImplementation(async (_path: string, body: { active: boolean }) => ({ ok: true, ...stateOf(body.active) }));
 });
 
@@ -34,7 +34,7 @@ test('bouclier vert, levée en bouclier rouge barré puis rétablissement avec c
     </div>,
   );
   const shield = await screen.findByRole('switch');
-  await waitFor(() => assert.deepEqual(pmGet.mock.calls[0], ['/protection/bypass', { case: 'case-1' }]));
+  await waitFor(() => assert.deepEqual(pmGet.mock.calls[0], ['/protection/bypasses']));
   assert.equal(ensureDossierRegistration.mock.calls[0][0], '/dossiers/alpha');
   assert.equal(shield.getAttribute('aria-checked'), 'true');
   assert.ok(shield.querySelector('.lucide-shield-check'));
@@ -64,10 +64,22 @@ test('rien sans anonymisation tant que la protection est active, bouclier barré
   assert.equal(screen.queryByRole('switch'), null);
   unmount();
 
-  pmGet.mockResolvedValue(stateOf(true));
+  pmGet.mockResolvedValue([stateOf(true)]);
   render(<CaseProtectionShield projectPath="/dossiers/beta" anonymized={false} anonymizedLabel="Anonymisation effectuée" />);
   const shield = await screen.findByRole('switch');
   assert.equal(shield.getAttribute('aria-checked'), 'false');
+});
+
+test('plusieurs boucliers partagent une seule demande, un dossier absent de la liste est lu seul', async () => {
+  ensureDossierRegistration.mockImplementation(async (path: string) => ({ cases: [], selectedCase: { path } }));
+  pmGet.mockImplementation(async (path: string, params?: { case: string }) => (
+    path === '/protection/bypasses'
+      ? ['a', 'b'].map((id) => ({ ...stateOf(true), case: id }))
+      : { ...stateOf(true), case: params?.case }
+  ));
+  render(<>{['a', 'b', 'c'].map((id) => <CaseProtectionShield key={id} projectPath={id} anonymized={false} anonymizedLabel="" />)}</>);
+  await waitFor(() => assert.equal(screen.getAllByRole('switch').length, 3));
+  assert.deepEqual(pmGet.mock.calls, [['/protection/bypasses'], ['/protection/bypass', { case: 'c' }]]);
 });
 
 test('une erreur serveur reste affichée dans la confirmation', async () => {

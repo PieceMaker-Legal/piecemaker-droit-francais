@@ -5,9 +5,23 @@
  */
 const { activateBypass, bypassState, deactivateBypass } = require('./bypass.cjs');
 
-function createProtectionBypassRouter({ resolveCase, protection }) {
+function createProtectionBypassRouter({ resolveCase, listCases, protection }) {
   const express = require('express');
   const router = express.Router();
+
+  router.get('/protection/bypasses', (_request, response) => {
+    try {
+      response.json(listCases().flatMap(({ id, root }) => {
+        try {
+          return [{ case: id, ...bypassState(root, protection) }];
+        } catch {
+          return [];
+        }
+      }));
+    } catch (error) {
+      response.status(503).json({ error: error.message });
+    }
+  });
 
   router.get('/protection/bypass', (request, response) => {
     try {

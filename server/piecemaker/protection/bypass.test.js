@@ -109,6 +109,7 @@ test('les routes valident leur entrée et rendent l’état du dossier', async (
       if (reference !== 'dossier-test') throw new Error('Ce dossier juridique n’est pas enregistré.');
       return { id: 'dossier-test', root };
     },
+    listCases: () => [{ id: 'dossier-test', root }],
     protection,
   }));
 
@@ -131,6 +132,7 @@ test('les routes valident leur entrée et rendent l’état du dossier', async (
     const state = await (await fetch(`${base}?case=dossier-test`)).json();
     assert.equal(state.active, true);
     assert.equal(state.case, 'dossier-test');
+    assert.deepEqual(await (await fetch(base.replace(/bypass$/, 'bypasses'))).json(), [state]);
 
     assert.equal((await (await put({ case: 'dossier-test', active: false })).json()).active, false);
     assert.equal(protection.isProtectedFile(path.join(root, 'assignation.pdf'), root), true);

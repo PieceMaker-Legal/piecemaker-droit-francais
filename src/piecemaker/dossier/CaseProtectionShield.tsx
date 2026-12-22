@@ -27,6 +27,15 @@ type CaseProtectionShieldProps = {
   anonymizedLabel: string;
 };
 
+let bypassesRequest: Promise<ProtectionBypassState[]> | null = null;
+
+function readBypasses(): Promise<ProtectionBypassState[]> {
+  bypassesRequest ??= pmGet<ProtectionBypassState[]>('/protection/bypasses').catch(() => []).finally(() => {
+    bypassesRequest = null;
+  });
+  return bypassesRequest;
+}
+
 function errorMessage(cause: unknown): string {
   return cause instanceof PieceMakerApiError ? cause.message : String(cause);
 }
@@ -47,7 +56,8 @@ export function CaseProtectionShield({ projectPath, anonymized, anonymizedLabel 
       const { selectedCase } = await ensureDossierRegistration(projectPath);
       if (!selectedCase) return;
       setCaseId(selectedCase.path);
-      setState(await pmGet<ProtectionBypassState>('/protection/bypass', { case: selectedCase.path }));
+      const listed = (await readBypasses()).find((entry) => entry.case === selectedCase.path);
+      setState(listed ?? await pmGet<ProtectionBypassState>('/protection/bypass', { case: selectedCase.path }));
     } catch {
       setState(null);
     }
