@@ -20,8 +20,6 @@ Une pièce, un fichier `.piecemaker/okf/faits/<nom>.md`. `<nom>` est celui de sa
 ```markdown
 ---
 type: Faits
-title: Avenant n° 1
-description: Porte le prix à 1 200 euros.
 resource: "/Pièces/Avenant.pdf"
 ---
 - statut | signé | « Signé par les deux parties le 2 avril 2026 »
@@ -36,6 +34,7 @@ resource: "/Pièces/Avenant.pdf"
 - L'extrait est le plus court passage continu qui prouve le fait, recopié mot pour mot, sans « … ». 240 caractères au plus ; le fait, 160.
 - Pas d'extrait, pas de ligne. Ne déduisez ni lien, ni statut, ni identité.
 - `signé` exige la preuve de la signature. « Version d'exécution » ou une ligne de signature vide n'en est pas une : n'écrivez pas de statut.
+- L'en-tête ne contient que `type` et `resource` ; `resource` est entre guillemets.
 - Ne répétez pas ce que porte `documents/` : date, nature, résumé.
 
 `dossier.md`, `documents/` et `persons/` sont générés par le serveur : n'y écrivez jamais. Pour un Document, corrigez le Case index (`pm dossier case-index`). Pour une personne, écrivez dans la base avec l'outil `sql`, avec sa citation ; l'avocat seul fixe le côté client ou adverse.

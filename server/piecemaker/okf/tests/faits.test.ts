@@ -50,7 +50,7 @@ function dossier() {
 }
 
 function facts(root: string, name: string, lines: string) {
-  write(root, `faits/${name}.md`, `---\ntype: Faits\ntitle: ${name}\ndescription: Faits.\nresource: "/Pièces/${name}.md"\n---\n${lines}\n`);
+  write(root, `faits/${name}.md`, `---\ntype: Faits\nresource: "/Pièces/${name}.md"\n---\n${lines}\n`);
 }
 
 test('des fiches exactes passent la vérification et donnent la vue du dossier', async () => {
