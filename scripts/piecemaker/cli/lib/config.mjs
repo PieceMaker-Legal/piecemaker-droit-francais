@@ -29,4 +29,4 @@ export const PORTS = {
 
 export const APP_URL = `http://localhost:${PORTS.appClient}`;
 
-export const MINIMUM_NODE_MAJOR = 20;
+export const MINIMUM_NODE_MAJOR = 24;

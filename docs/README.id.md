@@ -78,7 +78,7 @@ Cara tercepat untuk memulai — tanpa setup lokal. Dapatkan lingkungan pengemban
 
 #### npm
 
-Coba CloudCLI UI langsung dengan **npx** (memerlukan **Node.js** v22+):
+Coba CloudCLI UI langsung dengan **npx** (memerlukan **Node.js** v24+):
 
 ```
 npx @cloudcli-ai/cloudcli
