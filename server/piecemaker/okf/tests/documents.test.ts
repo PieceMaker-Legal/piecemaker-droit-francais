@@ -108,7 +108,7 @@ test('documents/ est régénéré depuis l\'Index : fiche manuelle remplacée, l
   assert.match(fiche, /- Classement : Pièces\/Contrats\n/);
   assert.match(fs.readFileSync(path.join(root, 'positions', 'creance.md'), 'utf8'), new RegExp(`\\(\\.\\./documents/${CONTRACT_FILE}\\)`));
   assert.match(fs.readFileSync(path.join(root, 'index.md'), 'utf8'), /\[Documents\]\(documents\/index\.md\)/);
-  assert.match(fs.readFileSync(path.join(root, 'documents', 'index.md'), 'utf8'), /^# Documents\n[\s\S]*- \[Contrat\]\(pieces-contrats-contrat-de-prestation\.md\) — 2021-03-12 · Contrat\n/);
+  assert.match(fs.readFileSync(path.join(root, 'documents', 'index.md'), 'utf8'), /^# Documents\n[\s\S]*- \[Contrat\]\(pieces-contrats-contrat-de-prestation\.md\) — 2021-03-12 · Contrat · `Pièces\/Contrats\/Contrat de prestation\.pdf`\n/);
   const fiches = okf.read('p').fiches.filter((entry) => entry.lof === 'Document');
   assert.deepEqual(fiches.map((entry) => [entry.id, entry.nature]), [[`/documents/${CONTRACT_FILE}`, 'Contrat'], ['/documents/pieces-courrier.md', 'Courrier']]);
 });

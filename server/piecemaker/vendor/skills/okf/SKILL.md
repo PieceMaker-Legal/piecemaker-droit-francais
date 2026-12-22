@@ -15,7 +15,14 @@ L'index dit où chercher. La pièce fait foi : rouvrez-la avant de la citer.
 
 ## Écrire une fiche
 
-Une pièce, un fichier `.piecemaker/okf/faits/<nom>.md`. `<nom>` est celui de sa fiche dans `documents/index.md`. Lisez la pièce entière d'abord.
+Une pièce, un fichier `.piecemaker/okf/faits/<nom>.md`. `<nom>` est celui de sa fiche dans `documents/index.md`.
+
+Chaque tour renvoie toute la conversation : faites-en le moins possible.
+
+1. Lisez `.piecemaker/okf/documents/index.md` avec l'outil de lecture de fichiers : il donne le nom de chaque fiche et le chemin de chaque pièce. Ne cherchez pas d'autre outil. Lisez `dossier.md`, s'il existe, seulement pour compléter un index : il liste les pièces sans fiche.
+2. Lisez en un seul tour, en parallèle, toutes les pièces du lot, en entier : 15 pièces au plus, moins si elles sont longues.
+3. Écrivez en un seul tour, en parallèle, toutes leurs fiches.
+4. S'il reste des pièces, confiez chaque lot à un sous-agent, avec ce skill. Sans sous-agent, arrêtez-vous après le lot et dites combien de pièces restent : une nouvelle session reprendra.
 
 ```markdown
 ---
@@ -43,7 +50,7 @@ S'il manque, créez `index.md` avec le seul frontmatter `okf_version: "0.3"` et 
 
 ## Vérifier
 
-Le Hérisson lance `pm okf verify` après chaque écriture. Il signale une ligne illisible, un lien cassé et un extrait introuvable dans la pièce. Corrigez chaque ligne ou supprimez-la. Il ne juge pas si l'extrait prouve le fait : c'est à vous de le relire.
+Le Hérisson lance `pm okf verify` après chaque écriture et vous renvoie les erreurs : ligne illisible, lien cassé, extrait introuvable dans la pièce. Corrigez ou supprimez chaque ligne signalée, sans relire les autres fiches. Ne lancez pas la vérification vous-même et n'écrivez pas de script de contrôle. Sans erreur signalée, terminez en une phrase. Le Hérisson ne juge pas si l'extrait prouve le fait : pesez-le en écrivant la ligne.
 
 Un événement du suivi renvoie à un événement d'une fiche par son texte : `evenements.<nom>.okf` = `Signature de l'avenant n° 1`.
 
