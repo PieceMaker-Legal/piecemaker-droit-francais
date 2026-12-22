@@ -275,6 +275,10 @@ function isPunctuation(ch) {
   return !/[\p{L}\p{N}\s]/u.test(ch);
 }
 
+function separatesDigits(text, index) {
+  return /[.,:/-]/.test(text[index]) && /\d\\?$/.test(text.slice(Math.max(0, index - 2), index)) && /\d/.test(text[index + 1] ?? '');
+}
+
 /**
  * Construit une copie de `text` aux espaces réduits et en minuscules, plus une
  * table faisant correspondre chaque index de la forme normalisée à l'index
@@ -301,7 +305,7 @@ function normalizeWithMap(text, opts = {}) {
         origIdx.push(i);
         prevSpace = true;
       }
-    } else if (stripPunctuation && isPunctuation(ch)) {
+    } else if (stripPunctuation && isPunctuation(ch) && !separatesDigits(text, i)) {
       // Ignore la ponctuation sans perturber l'état de fusion des espaces,
       // donc "foo, bar" -> "foo bar" mais "U.S." -> "us".
       continue;
