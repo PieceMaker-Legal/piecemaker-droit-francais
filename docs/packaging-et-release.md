@@ -168,9 +168,9 @@ La section GitHub Packages (registre distinct) reste inchangée.
 
 ## Régénérer package-lock.json
 
-Toujours le faire avec la même version de Node/npm que la CI (`Node 22` → npm 10.x), pas avec la version par défaut du poste (souvent plus récente, ex. Node 24/npm 11). Une résolution faite avec un npm plus récent peut ajouter des entrées imbriquées différentes (versions dupliquées de dépendances transitives) que `npm ci` sous npm 10 ne reconnaît pas, avec l'erreur `Missing: <pkg> from lock file`.
+Toujours le faire avec la même version de Node/npm que la CI (`Node 24` → npm 11.x). Une résolution faite avec une autre version majeure de npm peut ajouter des entrées imbriquées différentes (versions dupliquées de dépendances transitives) que `npm ci` ne reconnaît pas, avec l'erreur `Missing: <pkg> from lock file`.
 
-Commande : `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use 22 && rm -rf node_modules package-lock.json && npm install`. Valider ensuite avec `npm ci` (toujours sous Node 22) avant de commit/push — c'est le test qui simule exactement ce que la CI va faire.
+Commande : `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use 24 && rm -rf node_modules package-lock.json && npm install`. Valider ensuite avec `npm ci` (toujours sous Node 24) avant de commit/push — c'est le test qui simule exactement ce que la CI va faire.
 
 ## Nom des Releases GitHub (rebrand CloudCLI → PieceMaker)
 

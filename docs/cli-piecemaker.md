@@ -67,7 +67,7 @@ et la suite s'exécute quand même.
 Code dans `scripts/piecemaker/cli/` :
 
 - `piecemaker.sh` — amorce POSIX installée dans le PATH. Autonome : elle résout
-  un Node ≥ 20 (courant, sinon la version nvm la plus récente) et clone le dépôt
+  un Node ≥ 24 (courant, sinon la version nvm la plus récente) et clone le dépôt
   s'il est absent, ce qui rend la commande utilisable sur une machine nue.
 - `piecemaker.ps1` — équivalent PowerShell de `piecemaker.sh` pour Windows,
   même résolution de Node (PATH puis nvm-windows) et même clonage à la volée.

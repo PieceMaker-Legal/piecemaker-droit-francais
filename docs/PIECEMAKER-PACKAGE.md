@@ -50,7 +50,7 @@ npm install -g @piecemaker-legal/piecemaker
 piecemaker
 ```
 
-The package's `dependencies` are installed by npm. Node.js 22 or newer is
+The package's `dependencies` are installed by npm. Node.js 24 or newer is
 required. The browser PWA is served by the backend at `http://localhost:3001`.
 
 PieceMaker is based on [CloudCLI UI](https://github.com/siteboon/claudecodeui).

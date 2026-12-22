@@ -74,7 +74,7 @@
 
 #### npm
 
-啟動 CloudCLI UI，只需一行 `npx`（需要 Node.js v22+）：
+啟動 CloudCLI UI，只需一行 `npx`（需要 Node.js v24+）：
 
 ```bash
 npx @cloudcli-ai/cloudcli

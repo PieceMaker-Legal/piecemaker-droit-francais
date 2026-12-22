@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $AppDir = if ($env:PIECEMAKER_APP_DIR) { $env:PIECEMAKER_APP_DIR } else { Join-Path $HOME 'Documents\GitHub\piecemaker-droit-francais' }
 $AppRemote = 'https://github.com/PieceMaker-Legal/piecemaker-droit-francais.git'
 $Entry = 'scripts/piecemaker/cli/piecemaker.mjs'
-$MinimumMajor = 20
+$MinimumMajor = 24
 
 function Get-NodeMajor([string]$NodePath) {
   try {
