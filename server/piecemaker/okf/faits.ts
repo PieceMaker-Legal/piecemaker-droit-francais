@@ -110,9 +110,10 @@ export function renderDossier(entries: Piece[]): string {
   const section = (title: string, lines: string[]): string[] => lines.length ? [`## ${title}\n\n${lines.join('\n')}`] : [];
   const capped = (lines: string[], limit: number): string[] => lines.length > limit ? [...lines.slice(0, limit), `- ${lines.length - limit} de plus : voir les fiches`] : lines;
   const status = (entry: Piece): string => entry.facts.find((fact) => fact.kind === 'statut')?.text ?? '';
-  const linkLines = (kind: string): string[] => read.flatMap((entry) => entry.facts.filter((fact) => fact.kind === kind).map((fact) => {
+  const reservation = (entry: Piece): string => ({ signé: '', projet: ' (projet)' })[status(entry)] ?? ' (signature non relevée)';
+  const linkLines = (kind: string, suffix = (_entry: Piece): string => ''): string[] => read.flatMap((entry) => entry.facts.filter((fact) => fact.kind === kind).map((fact) => {
     const detail = fact.text.replace(/\[[^\]]*\]\([^)]*\)/, '').trim();
-    return `- ${nameOf(entry.id)} → ${nameOf(fact.target)}${detail ? ` ${detail}` : ''}`;
+    return `- ${nameOf(entry.id)} → ${nameOf(fact.target)}${detail ? ` ${detail}` : ''}${suffix(entry)}`;
   }));
   const events = read.flatMap((entry) => entry.facts.filter((fact) => fact.kind === 'événement').map((fact) => `- ${fact.date} ${plain(fact.text)} (${nameOf(entry.id)})`)).sort();
   const description = `${entries.length} pièce(s), ${read.length} avec fiche.`;
@@ -122,8 +123,8 @@ export function renderDossier(entries: Piece[]): string {
     ...section('Versions', versionFamilies(entries).map((family) => family.controlling
       ? `- ${nameOf(family.controlling)} fait foi, pas ${family.pieces.filter((id) => id !== family.controlling).map(nameOf).join(', ')}`
       : `- Version qui fait foi indéterminée : ${family.pieces.map(nameOf).join(', ')}`)),
-    ...section('Modifications', linkLines('modifie')),
-    ...section('Remplacements', linkLines('remplace')),
+    ...section('Modifications', linkLines('modifie', reservation)),
+    ...section('Remplacements', linkLines('remplace', reservation)),
     ...section('Contradictions', linkLines('contredit')),
     ...section('Chronologie', capped(events, MAX_EVENTS)),
     ...section('Pièces sans fiche', capped(entries.filter((entry) => !entry.file).map((entry) => `- ${entry.title}`), MAX_EVENTS)),

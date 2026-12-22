@@ -66,6 +66,17 @@ test('des fiches exactes passent la vérification et donnent la vue du dossier',
   assert.deepEqual(premiseDate(projectPath, 'Signature de l’avenant'), { date: '2026-04-02', intitule: 'Signature de l’avenant', preuve: [{ piece: 'Pièces/avenant.md', citation: 'le 2 avril 2026' }] });
 });
 
+test('la vue signale une modification issue d’un projet ou sans signature relevée', async () => {
+  const { root, okf } = dossier();
+  const change = '- modifie | [Contrat](../documents/contrat.md) art. 5 | « L’article 5 du Contrat est remplacé »';
+  facts(root, 'projet', '- statut | projet | « Projet de contrat, non signé »\n- remplace | [Contrat](../documents/contrat.md) | « Projet de contrat »');
+  facts(root, 'avenant', change);
+  await okf.verify('p');
+  const view = fs.readFileSync(path.join(root, 'dossier.md'), 'utf8');
+  assert.match(view, /→ F\d art\. 5 \(signature non relevée\)/);
+  assert.match(view, /## Remplacements\n\n- F\d → F\d \(projet\)/);
+});
+
 test('verify signale un extrait introuvable, un nombre modifié, une coupe et une ligne illisible', async () => {
   const { root, okf } = dossier();
   facts(root, 'contrat', '- clause | prix : 1000 € | « Le prix est de 1000 euros »\n- clause | délai | « sous trente jours »\n- clause | prix | « Contrat … 1.000 euros »\n- lien inventé | x | « Contrat »\n- événement | mars Signature | « Contrat »');
