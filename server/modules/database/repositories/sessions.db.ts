@@ -186,7 +186,8 @@ export const sessionsDb = {
     provider: string,
     projectPath: string,
     customName?: string,
-    hidden = false, nameIsProvisional = false,
+    hidden = false,
+    nameIsProvisional = false,
   ): string {
     const db = getConnection();
     const normalizedProjectPath = normalizeProjectPathForProvider(provider, projectPath);

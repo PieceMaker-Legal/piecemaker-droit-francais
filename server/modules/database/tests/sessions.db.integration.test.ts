@@ -33,7 +33,7 @@ async function withIsolatedDatabase(runTest: () => void | Promise<void>): Promis
 
 test('une session interne reste masquée après indexation de son historique', async () => {
   await withIsolatedDatabase(() => {
-    sessionsDb.createAppSession('interne', 'codex', '/projet-fictif', 'Coordination interne', false, true);
+    sessionsDb.createAppSession('interne', 'codex', '/projet-fictif', 'Coordination interne', true);
     sessionsDb.assignProviderSessionId('interne', 'session-native');
     sessionsDb.createSession('session-native', 'codex', '/projet-fictif');
     assert.ok(sessionsDb.getSessionById('interne'));
