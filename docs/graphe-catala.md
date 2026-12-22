@@ -128,7 +128,7 @@ PieceMaker présente le raisonnement comme un parcours, lu de haut en bas :
 4. À côté de l’étape, la sortie indique l’issue si la condition n’est pas remplie, ou « Sauf … » pour une exception. Dans un volet étroit, la sortie passe sous l’étape.
 5. Une étape non remplie arrête le parcours : les étapes suivantes sont estompées. Une étape indéterminée le laisse continuer, en trait pointillé.
 6. Une alternative, un « si … sinon » ou un « selon … sous forme » ouvre des voies côte à côte. La voie du scénario est mise en évidence. L’issue d’une autre voie s’affiche seulement si les données la donnent.
-7. La conclusion ferme le parcours : « Prétention fondée », « Prétention non fondée », « Issue indéterminée », ou la valeur calculée (un montant, une date). Elle nomme l’étape décisive et liste ses réserves, chacune cliquable.
+7. La conclusion ferme le parcours : « Prétention fondée », « Prétention non fondée », « Issue indéterminée », ou la valeur calculée (un montant, une date). Elle nomme l’étape décisive et liste ses réserves, chacune cliquable. Sans réserve, elle dit ce que le contrôle automatique a vérifié et rappelle qu’il ne valide ni les faits ni l’analyse juridique.
 
 Chaque case indique son rôle (« Prétention », « Condition », « Exception », « Fait »), sa valeur, l’étiquette de sa preuve, puis ses sources. Un fait affiche « Oui », « Non », « Indéterminé » ou « Contesté » ; une condition « Remplie », « Non remplie » ou « Indéterminée ». Sous un fait, l’énoncé de sa prémisse OKF reprend ce que la pièce établit. Une condition affiche une source seulement si cette source diffère de celle de la règle. Un calcul simple affiche sa formule, sauf si la condition dessinée la montre déjà.
 

@@ -165,7 +165,7 @@ export function reasoningPath(model: Reasoning, human: (text: string) => string,
   const laneOf = (kind: string, title: string, active: boolean, expression: Expression, alone = false) => {
     const value = valueOf(expression);
     const state = value === null ? met(expression) : truth({ ...goal, kind: 'rule', type: '', value } as Step);
-    const result = value === null ? conditionLabel(state) : conditionLabel(state) || display({ ...goal, type: expression.kind === 'leaf' ? expression.ref?.type ?? '' : '', value } as Step);
+    const result = value === null ? conditionLabel(state) : conditionLabel(state) || display({ ...goal, name: '', title: '', type: '', ...(expression.kind === 'leaf' ? expression.ref : {}), value } as Step);
     return lane(kind, title, active, active ? state : '', alone ? '' : nested(referencesOf(expression)), escape(result));
   };
   const chosenKind = mode === 'transactional' ? 'Voie du cas de figure' : 'Voie du scénario';
@@ -291,7 +291,7 @@ export function reasoningPath(model: Reasoning, human: (text: string) => string,
     const reserves = groups.filter(([entries]) => entries.length).map(([entries, noun]) => `<li>${plural(entries.length, noun)} : ${entries.map(link).join(', ')}</li>`);
     const cause = stopped >= 0 ? `<p>Étape décisive : <button type="button" class="pmc-text-action" data-goto="#${stopped + 1}">${stopped + 1}. ${escape(path[stopped].title)}</button></p>` : '';
     const applied = goalExceptions.find((entry) => entry.met === 'ok');
-    return `<article class="pmc-outcome" data-outcome="${goal.id}" data-state="${state}"><span class="pmc-box-kind">${words.outcome}</span><h3>${escape(main)}</h3>${cause}${applied ? `<p>${words.exception} appliquée : ${escape(applied.origin.title || applied.when)}</p>` : ''}${reserves.length ? `<p class="pmc-reserve">${words.reserve} :</p><ul class="pmc-reserves">${reserves.join('')}</ul>` : `<p class="pmc-reserve">Aucune réserve${stopped >= 0 ? ' sur cette étape' : ''}.</p>`}</article>`;
+    return `<article class="pmc-outcome" data-outcome="${goal.id}" data-state="${state}"><span class="pmc-box-kind">${words.outcome}</span><h3>${escape(main)}</h3>${cause}${applied ? `<p>${words.exception} appliquée : ${escape(applied.origin.title || applied.when)}</p>` : ''}${reserves.length ? `<p class="pmc-reserve">${words.reserve} :</p><ul class="pmc-reserves">${reserves.join('')}</ul>` : `<p class="pmc-reserve">Contrôle automatique${stopped >= 0 ? ' de l’étape décisive' : ''} : ${words.clear}. Il ne valide ni les faits ni l’analyse juridique.</p>`}</article>`;
   };
 
   const overview = path.length > 1 ? `<ol class="pmc-overview" aria-label="Vue d’ensemble des étapes">${path.map((entry, index) => `<li data-state="${entry.state}"${stopped >= 0 && index > stopped ? ' data-out' : ''}><button type="button" data-goto="#${index + 1}" title="${escape(entry.title)}" aria-label="Étape ${index + 1} : ${escape(entry.title)}${conditionLabel(entry.state) ? `, ${conditionLabel(entry.state).toLowerCase()}` : ''}"><span class="pmc-dot">${MARKS[entry.state]}</span><span class="pmc-overview-label">${escape(entry.title)}</span></button></li>`).join('')}<li data-state="${truth(goal)}"><button type="button" data-goto="#end" title="${words.outcome}"><span class="pmc-dot">${MARKS[truth(goal)]}</span><span class="pmc-overview-label">${words.outcome}</span></button></li></ol>` : '';

@@ -133,6 +133,9 @@ test('keeps the argument readable and attaches references directly to rules and 
   assert.equal(document.querySelectorAll('[data-node][data-kind="origin"], [data-node][data-kind="action"]').length, 0);
   assert.match(document.querySelector('.pmc-unused').textContent, /Article 1104/);
   const otherQuote = citations.map((citation) => ({ ...citation, quote: 'Autre passage fictif.', status: 'passed' }));
+  const clear = new JSDOM(reasoningSteps(reasoning(dot, [module], citations.map((citation) => ({ ...citation, status: 'passed' }))))).window.document.querySelector('.pmc-outcome').textContent;
+  assert.match(clear, /Contrôle automatique : aucun fait indéterminé.*Il ne valide ni les faits ni l’analyse juridique\./);
+  assert.doesNotMatch(clear, /Aucune réserve/);
   const unchecked = reasoning(dot, [module], otherQuote);
   assert.equal(unchecked.steps.find((step) => step.kind === 'fact').sources[0].status, '');
   assert.equal(reasoningSteps(reasoning('digraph G {}')), '');
