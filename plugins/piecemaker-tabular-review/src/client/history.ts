@@ -1,6 +1,7 @@
 import type { Draft, ReviewCategory, ReviewSummary } from '../shared.js';
 import { CATEGORY_LABELS, DEFAULT_MODEL, DEFAULT_PROVIDER, isCaseIndex, reviewStatusLabel } from '../shared.js';
 import type { App, View } from './app.js';
+import { RESIZE_HANDLE } from './column-resize.js';
 import { confirmDialog, errorMessage, escapeHtml, formatDate, toast } from './dom.js';
 import type { HostProject } from './host.js';
 import { nextSort, sortBy, sortButton } from './ordering.js';
@@ -69,9 +70,9 @@ export function createHistoryView(app: App): View {
       list.innerHTML = '<div class="ptr-empty">Aucune analyse tabulaire pour ce filtre.</div>';
       return;
     }
-    const header = (key: string, label: string) => `<th scope="col"><div class="ptr-th-sortable"><span>${label}</span>${sortButton(sort, key, label.toLowerCase())}</div></th>`;
+    const header = (key: string, label: string, handle = '') => `<th scope="col"><div class="ptr-th-sortable"><span>${label}</span>${sortButton(sort, key, label.toLowerCase())}</div>${handle}</th>`;
     list.innerHTML = `<div class="ptr-table-wrap ptr-history-wrap"><table class="ptr-table ptr-history-table">
-      <thead><tr>${header('title', 'Nom')}${header('status', 'Statut')}${header('project', 'Dossier')}${header('rows', 'Lignes')}${header('date', 'Date')}<th scope="col">Action</th></tr></thead>
+      <thead><tr>${header('title', 'Nom', RESIZE_HANDLE)}${header('status', 'Statut')}${header('project', 'Dossier')}${header('rows', 'Lignes')}${header('date', 'Date')}<th scope="col">Action</th></tr></thead>
       <tbody>${visible.map((review, index) => `
         <tr class="ptr-history-row" data-index="${index}" role="button" tabindex="0" title="${escapeHtml(review.draft ? 'Projet non lancé' : review.file)}">
           <td><strong class="ptr-link">${escapeHtml(review.title)}</strong>${review.category === 'documents' ? '' : ` <span class="ptr-chip ptr-chip-category">${escapeHtml(CATEGORY_LABELS[review.category])}</span>`}<div class="ptr-small ptr-muted ptr-ellipsis">${escapeHtml(review.query ? `Requête : ${review.query}` : review.templateName)}</div></td>

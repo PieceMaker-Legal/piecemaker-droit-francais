@@ -17,6 +17,29 @@ function fakePm(stdout = '') {
   return { calls, run: async (args, cwd, timeoutMs) => { calls.push({ args: args.join(' '), cwd, timeoutMs }); return { code: 0, stdout, stderr: '' }; } };
 }
 
+test('pmArgv vérifie les paramètres obligatoires du registre', async () => {
+  const { CATALOGUE, pmArgv } = await loadFeatures();
+  const values = { folders: [], ontology: { arborescence: [] }, file: 'Example.json', name: 'Example', questions: [{ consigne: 'Summarize.' }] };
+  for (const feature of CATALOGUE) {
+    for (const command of feature.commandes ?? []) {
+      if (!command.required?.length) continue;
+      const args = Object.fromEntries(command.required.map(key => [key, values[key]]));
+      assert.doesNotThrow(() => pmArgv(feature.nom, command.nom, args));
+      for (const key of command.required) {
+        for (const value of [undefined, null, '', '  ']) {
+          assert.throws(() => pmArgv(feature.nom, command.nom, { ...args, [key]: value }), {
+            code: 'invalid_argument',
+            message: `${command.nom}: missing parameter(s) ${key}. Parameters: ${Object.keys(command.parametres).join(', ')}.`,
+          });
+        }
+      }
+    }
+  }
+  assert.throws(() => pmArgv('tabular_review', 'add_columns'), {
+    message: 'add_columns: missing parameter(s) file, questions. Parameters: file, questions.',
+  });
+});
+
 test('le registre classe chaque fichier dans sa feature', async () => {
   const { featureOf } = await loadFeatures();
   const of = (relative) => featureOf(path.join(root, '.piecemaker', relative));
@@ -95,6 +118,27 @@ test('la garde refuse, avant l’écriture, un programme Catala hors format', as
   assert.equal(await reason('Write', { file_path: 'notes/sources.md', content: grouped }), null);
   fs.writeFileSync(absolute, grouped);
   assert.equal(await reason('Edit', { file_path, old_string: '« Texte fictif 1. »', new_string: '« Texte fictif 1 corrigé. »' }), null);
+});
+
+test('la garde accepte un titre de clause dans un contrat et le refuse dans un contentieux', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { hookDecision } = await import(pathToFileURL(path.join(__dirname, 'guard-ontologie.mjs')).href);
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'herisson-contrat-'));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  const directory = path.join(dossier, '.piecemaker/catala/penalites');
+  fs.mkdirSync(directory, { recursive: true });
+  const content = "## Article 5 — Pénalités de retard\n\n« Tout retard ouvre droit à une pénalité. »\n\n```catala\nchamp d'application Penalite:\n  définition due égal à vrai\n```\n";
+  const reason = async () => (await hookDecision({ cwd: dossier, tool_name: 'Write', tool_input: { file_path: '.piecemaker/catala/penalites/penalites.catala_fr', content } }, async () => ({ code: 0, stdout: '', stderr: '' })))?.hookSpecificOutput.permissionDecisionReason ?? null;
+  assert.match(await reason(), /règle sans source juridique/);
+  for (const invalid of ['{', 'null']) {
+    fs.writeFileSync(path.join(directory, 'tache.json'), invalid);
+    assert.match(await reason(), /règle sans source juridique/);
+  }
+  fs.writeFileSync(path.join(directory, 'tache.json'), JSON.stringify({ type: 'litigation' }));
+  assert.match(await reason(), /règle sans source juridique/);
+  fs.writeFileSync(path.join(directory, 'tache.json'), JSON.stringify({ type: 'transactional' }));
+  assert.equal(await reason(), null);
 });
 
 test('la garde refuse une erreur de compilation nouvelle, garde les erreurs déjà présentes et laisse passer sans pack', async (t) => {

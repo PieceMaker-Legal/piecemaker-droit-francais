@@ -77,7 +77,7 @@ Corrélatif : [devoir de payer](devoir-de-payer.md). Titulaire : [prestataire](.
 1. Écrivez les concepts directement avec Write et Edit dans `.piecemaker/okf/`.
 2. Après chaque écriture, le Hérisson lance le validateur en mode strict. Corrigez chaque `ERROR` et chaque `LINT` qu'il rend : lien cassé, concept orphelin, frontmatter incomplet.
 3. Pour vérifier tout le bundle, lancez `pm okf verify`.
-4. Partez du Case index : `pm dossier case-index lire` rend la revue tabulaire, une ligne par pièce avec ses informations principales et son classement. Le serveur en tire `documents/` : une fiche Document par pièce d'un dossier de type `Pièces`. Pour corriger un Document, corrigez le Case index (`pm dossier case-index`), jamais la fiche.
+4. Partez du Case index : `pm dossier case-index lire` rend la revue tabulaire, une ligne par pièce avec ses informations principales et son classement. The reply has pages of 50 rows. Le serveur en tire `documents/` : une fiche Document par pièce d'un dossier de type `Pièces`. Pour corriger un Document, corrigez le Case index (`pm dossier case-index`), jamais la fiche.
 5. Liez une pièce par sa fiche : `../documents/<nom>.md`, nom listé dans `documents/index.md`, tiré du chemin de la pièce (`Pièces/Contrat de prestation.pdf` → `pieces-contrat-de-prestation.md`).
 6. Lisez la pièce entière seulement pour ce que le Case index ne donne pas : actes, contenus, rôles, positions, chaînes, versions, conflits, dans l'ordre de la méthode de lecture. Ne réécrivez pas ce que le Case index donne déjà (date, nature, résumé, classement). Le Case index oriente ; il ne remplace pas la citation.
 7. Ajoutez une entrée datée à `log.md` à chaque création, modification ou extinction.

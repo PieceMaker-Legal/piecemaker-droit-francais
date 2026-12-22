@@ -4,7 +4,6 @@ import path from 'node:path';
 
 import Database from 'better-sqlite3';
 
-import { isInstitutionalEntity } from './institutional-terms.js';
 import { codeRegistry, nodePosition, partyCodeChange } from './party-codes.js';
 
 import { EXCLUSIONS_NODE_ID, NODE_KINDS } from './types.js';
@@ -111,6 +110,15 @@ CREATE INDEX IF NOT EXISTS piecemaker_mappings_masked ON piecemaker_mappings(pro
 CREATE INDEX IF NOT EXISTS piecemaker_mappings_code ON piecemaker_mappings(masked_value, project_id);
 CREATE INDEX IF NOT EXISTS piecemaker_nodes_code ON piecemaker_nodes(json_extract(data_json, '$.code'), project_id);
 CREATE INDEX IF NOT EXISTS piecemaker_citations_link ON piecemaker_citations(project_id, from_node_id, to_node_id, relation);
+CREATE VIEW IF NOT EXISTS historique_judiciaire AS
+SELECT l.project_id, l.from_node_id AS partie_id, p.label AS partie, l.relation, n.id AS fiche_id,
+       n.doc_date AS date, n.label AS nature, json_extract(n.data_json, '$.tribunal') AS juridiction,
+       json_extract(n.data_json, '$.reference') AS reference, json_extract(n.data_json, '$.source') AS source,
+       json_extract(l.data_json, '$.consulteLe') AS consultation
+FROM piecemaker_links l
+JOIN piecemaker_nodes p ON p.project_id=l.project_id AND p.id=l.from_node_id
+JOIN piecemaker_nodes n ON n.project_id=l.project_id AND n.id=l.to_node_id
+WHERE l.relation IN ('procedure_collective','decision_a_verifier','publication','registre');
 `;
 
 const at = (): string => new Date().toISOString();
@@ -146,7 +154,6 @@ const exclusionRulesOf = (data: JsonData | null): ExclusionRules => ({
 const isExcludedValue = (rules: ExclusionRules, nodeId: string, value: string): boolean => rules.terms.has(searchable([value])) || rules.aliases.has(aliasKey(nodeId, value));
 const searchPattern = (value: string): string => `%${searchable([value]).replace(/[\\%_]/g, '\\$&')}%`;
 const toNode = (row: NodeRow): KnowledgeNode => ({ id: row.id, projectId: row.project_id, kind: row.kind, label: row.label, aliases: parseJson<string[]>(row.aliases_json, []), data: parseJson<JsonData>(row.data_json, {}), date: row.doc_date, createdAt: row.created_at, updatedAt: row.updated_at });
-const withoutInstitutionalAliases = (node: KnowledgeNode): KnowledgeNode => ({ ...node, aliases: node.aliases.filter((alias) => !isInstitutionalEntity(alias)) });
 const toCitation = (projectId: string, row: CitationRow): KnowledgeCitation => ({ id: row.id, projectId, fromNodeId: row.from_node_id, toNodeId: row.to_node_id, relation: row.relation, texte: row.texte, pieceId: row.piece_id, source: row.source, createdAt: row.created_at });
 const toMapping = (row: MappingRow): KnowledgeMapping => ({ projectId: row.project_id, nodeId: row.node_id, real: row.real_value, masked: row.masked_value, data: parseJson<JsonData>(row.data_json, {}) });
 
@@ -275,7 +282,6 @@ export class KnowledgeStore {
     const operations = input.operations.map((operation) => this.validateOperation(operation));
     const counts = this.database.transaction(() => {
       const applied = this.applyOperations(projectId, operations);
-      this.removeInstitutionalEntities(projectId);
       return applied;
     })();
     return { projectId, applied: operations.length, ...counts };
@@ -292,7 +298,6 @@ export class KnowledgeStore {
         if (operation.op === 'upsertNode' && operation.node.kind !== 'document' && operation.node.id !== EXCLUSIONS_NODE_ID && context.rules.terms.has(searchable([optionalText(operation.node.label)]))) context.skipped.add(optionalText(operation.node.id));
       }
       for (const operation of validated) this.mergeOperation(projectId, operation, counts, context);
-      this.removeInstitutionalEntities(projectId);
       return { projectId, applied: validated.length, ...counts };
     })();
   }
@@ -302,10 +307,7 @@ export class KnowledgeStore {
     const storedNodes = (this.database.prepare('SELECT * FROM piecemaker_nodes WHERE project_id=? ORDER BY kind,label,id').all(projectId) as NodeRow[]).map(toNode);
     const exclusionsNode = storedNodes.find((node) => node.data.systemRole === 'gliner-exclusions');
     const exclusions = arrayValue(exclusionsNode?.data.values, 'exclusions');
-    const nodes = storedNodes
-      .filter((node) => node.data.systemRole !== 'gliner-exclusions')
-      .filter((node) => node.kind === 'document' || !isInstitutionalEntity(node.label))
-      .map(withoutInstitutionalAliases);
+    const nodes = storedNodes.filter((node) => node.data.systemRole !== 'gliner-exclusions');
     const retained = new Set(nodes.map((node) => node.id));
     const links = (this.database.prepare('SELECT from_node_id,to_node_id,relation,data_json FROM piecemaker_links WHERE project_id=? ORDER BY relation,from_node_id,to_node_id').all(projectId) as LinkRow[]).map((row): KnowledgeLink => ({
       projectId,
@@ -316,7 +318,7 @@ export class KnowledgeStore {
     })).filter((link) => retained.has(link.fromNodeId) && retained.has(link.toNodeId));
     const mappings = (this.database.prepare('SELECT project_id,node_id,real_value,masked_value,data_json FROM piecemaker_mappings WHERE project_id=? ORDER BY real_value').all(projectId) as MappingRow[])
       .map(toMapping)
-      .filter((mapping) => retained.has(mapping.nodeId) && !isInstitutionalEntity(mapping.real));
+      .filter((mapping) => retained.has(mapping.nodeId));
     const citations = (this.database.prepare('SELECT id,from_node_id,to_node_id,relation,texte,piece_id,source,created_at FROM piecemaker_citations WHERE project_id=? ORDER BY id').all(projectId) as CitationRow[])
       .map((row) => toCitation(projectId, row))
       .filter((citation) => retained.has(citation.fromNodeId) && retained.has(citation.toNodeId));
@@ -351,34 +353,6 @@ export class KnowledgeStore {
 
   public close(): void { if (this.ownsDatabase) this.database.close(); }
   public tableNames(): string[] { return (this.database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'piecemaker_%' ORDER BY name").all() as Array<{ name: string }>).map(({ name }) => name); }
-
-  private removeInstitutionalEntities(projectId: string): number {
-    const rows = this.database.prepare("SELECT id,kind,label,aliases_json FROM piecemaker_nodes WHERE project_id=? AND id NOT LIKE 'system:%'").all(projectId) as Array<{ id: string; kind: string; label: string; aliases_json: string }>;
-    const dropNode = this.database.prepare('DELETE FROM piecemaker_nodes WHERE project_id=? AND id=?');
-    const dropNodeMappings = this.database.prepare('DELETE FROM piecemaker_mappings WHERE project_id=? AND node_id=?');
-    const dropNodeLinks = this.database.prepare('DELETE FROM piecemaker_links WHERE project_id=? AND (from_node_id=? OR to_node_id=?)');
-    const dropMapping = this.database.prepare('DELETE FROM piecemaker_mappings WHERE project_id=? AND node_id=? AND real_value=?');
-    const rewriteAliases = this.database.prepare('UPDATE piecemaker_nodes SET aliases_json=?,search_text=?,updated_at=? WHERE project_id=? AND id=?');
-    const readMappings = this.database.prepare('SELECT real_value FROM piecemaker_mappings WHERE project_id=? AND node_id=?');
-    const timestamp = new Date().toISOString();
-    let removed = 0;
-    for (const row of rows) {
-      if (row.kind !== 'document' && isInstitutionalEntity(row.label)) {
-        dropNodeMappings.run(projectId, row.id);
-        dropNodeLinks.run(projectId, row.id, row.id);
-        dropNode.run(projectId, row.id);
-        removed += 1;
-        continue;
-      }
-      const aliases = parseJson<string[]>(row.aliases_json, []);
-      const kept = aliases.filter((alias) => !isInstitutionalEntity(alias));
-      if (kept.length !== aliases.length) rewriteAliases.run(JSON.stringify(kept), searchable([row.label, ...kept]), timestamp, projectId, row.id);
-      for (const mapping of readMappings.all(projectId, row.id) as Array<{ real_value: string }>) {
-        if (isInstitutionalEntity(mapping.real_value)) dropMapping.run(projectId, row.id, mapping.real_value);
-      }
-    }
-    return removed;
-  }
 
   private resolveProject(value: string | undefined): string {
     const candidate = requiredText(value, 'projectId or projectPath');

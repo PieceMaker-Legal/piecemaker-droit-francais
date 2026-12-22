@@ -52,7 +52,7 @@ export function createNodeAdapter(engine: NodeEngineName, context: NodeAdapterCo
       if (closed) throw new Error(`Adaptateur ${engine} fermé : plus aucun appel n’est accepté.`);
       clientPromise ??= connect();
       const client = await clientPromise;
-      return await client.callTool({ name: tool, arguments: input }) as CallToolResult;
+      return await client.callTool({ name: tool, arguments: input }, undefined, { timeout: 600_000 }) as CallToolResult;
     },
     async close() {
       closed = true;

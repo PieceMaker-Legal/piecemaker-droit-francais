@@ -7,12 +7,6 @@
  * « BODACC », « RCS »… Ce ne sont pas des données personnelles ; les coder
  * rendrait un acte de procédure illisible et n'apporte aucune protection.
  *
- * On ne débranche pas la détection : GLiNER continue de les trouver. C'est au
- * moment de bâtir le mapping qu'elles sont écartées — `normalizeMappingDocument`
- * (mapping.cjs) appelle `isInstitutionalEntity` sur chaque entité lue, et le
- * magasin du dossier les retire de la base. Une entité bannie n'est donc jamais
- * substituée par les hooks.
- *
  * La liste est globale (tous dossiers confondus), éditable depuis les paramètres
  * de l'administration, et la comparaison est insensible à la casse et aux
  * accents. Un terme correspond dès qu'il apparaît comme groupe de mots complet
@@ -117,7 +111,8 @@ function statSignature(file) {
   }
 }
 
-function compileMatchers(terms) {
+function institutionalMatcher(terms) {
+  const exact = new Set(terms.map(normalizeForMatch));
   const matchers = [];
   for (const term of terms) {
     const normalized = normalizeForMatch(term);
@@ -127,7 +122,11 @@ function compileMatchers(terms) {
     // fragment collé à d'autres lettres/chiffres.
     matchers.push(new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, 'u'));
   }
-  return matchers;
+  return (entity, code) => {
+    const normalized = normalizeForMatch(entity);
+    if (/^(?:ADRESSE|LOCATION|DONNEE_FICHE)_(?!IP_|MAC_)/i.test(code)) return exact.has(normalized);
+    return matchers.some((regex) => regex.test(normalized));
+  };
 }
 
 function currentMatchers() {
@@ -135,21 +134,18 @@ function currentMatchers() {
   const key = `${file}#${statSignature(file)}`;
   if (!cache || cache.key !== key) {
     const terms = readTermsFrom(file);
-    cache = { key, terms, matchers: compileMatchers(terms) };
+    cache = { key, matches: institutionalMatcher(terms) };
   }
   return cache;
 }
 
 /** Vrai si `entity` contient un terme institutionnel banni (casse/accents ignorés). */
-function isInstitutionalEntity(entity) {
-  const { matchers } = currentMatchers();
-  if (!matchers.length) return false;
-  const normalized = normalizeForMatch(entity);
-  if (!normalized) return false;
-  return matchers.some((regex) => regex.test(normalized));
+function isInstitutionalEntity(entity, code) {
+  return currentMatchers().matches(entity, code);
 }
 
 module.exports = {
+  institutionalMatcher,
   dedupeTerms,
   institutionalTermsFile,
   isInstitutionalEntity,

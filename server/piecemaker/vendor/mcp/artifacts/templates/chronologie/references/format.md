@@ -1,13 +1,13 @@
-# Format du fichier d'événements
+# Event file format
 
-JSON : une liste d'objets. CSV : une ligne d'en-tête avec les mêmes noms de colonnes, séparateur `,` ou `;`.
+For JSON, use an array of objects. For CSV, use the same field names in the header row. Separate fields with `,` or `;`.
 
-| Champ | Requis | Sens |
+| Field | Required | Meaning |
 |---|---|---|
-| `date` | oui | `AAAA-MM-JJ` (ou `AAAA-MM`, `AAAA` quand le jour est inconnu) |
-| `titre` | oui | ce qui s'est passé, une phrase |
-| `piece` | non | numéro de bordereau ou chemin de la pièce qui l'établit |
-| `detail` | non | précision, citation courte de la pièce |
-| `type` | non | `fait`, `procedure` ou `echeance` (couleur de la pastille) |
+| `date` | Yes | `AAAA-MM-JJ` (year, month, day). If the day is unknown, use `AAAA-MM` or `AAAA`. |
+| `titre` | Yes | What happened, in one sentence |
+| `piece` | No | Number in the exhibit list or path to the exhibit that supports the event |
+| `detail` | No | More information or a short quote from the exhibit |
+| `type` | No | `fait`, `procedure` or `echeance`. The script uses `fait` for a missing, null or empty type and rejects other unknown values. This value sets the marker color. |
 
-Un événement sans pièce s'affiche « non sourcé ». Les dates invalides sont refusées par le script, qui dit lesquelles.
+The page marks events without an exhibit as “non sourcé”. The script rejects invalid dates and identifies them.

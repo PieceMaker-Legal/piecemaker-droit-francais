@@ -1,7 +1,7 @@
-# Template « slides »
+# slides template
 
-Un `<section class="slide">` par diapositive. Flèches ← → ou espace pour naviguer ; l'impression sort une diapositive par page (PDF).
+Use one `<section class="slide">` for each slide. Use the ← and → keys or the space bar to move between slides. Printing gives one slide per page (PDF).
 
-- Une idée par diapositive, un titre qui dit la conclusion (« Le délai de prescription est acquis »), pas le sujet (« Prescription »).
-- Six lignes au plus par diapositive.
-- La dernière diapositive donne la décision attendue ou la prochaine étape.
+- Give one idea per slide. State the conclusion in the title (“Le délai de prescription est acquis”). Avoid a topic alone (“Prescription”).
+- Use a maximum of six lines per slide.
+- Give the expected decision or the next step on the last slide.

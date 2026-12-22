@@ -61,14 +61,16 @@ test('returns the resolved legal form in the company search response', async (co
     if (request.method === 'notifications/initialized') return new globalThis.Response(null, { status: 204 });
     const text = request.params.name === 'rechercher_entreprise'
       ? '- SOCIETE EXEMPLE | SIREN 123456789 | en activité | NAF 62.01Z | 12 RUE DES LILAS PARIS'
-      : '# SOCIETE EXEMPLE (En activité)\nSIREN : 123456789 | SIRET siège : 12345678900010\nForme juridique (code) : 5710 | NAF : 62.01Z\nAdresse du siège : 12 rue des Lilas, Paris';
+      : '# SOCIETE EXEMPLE (En activité)\nSIREN : 123456789 | SIRET siège : 12345678900010\nForme juridique (code) : 5710 | NAF : 62.01Z\nAdresse du siège : 12 rue des Lilas, Paris\nCapital social : 500 EUR\nDirigeants :\n- Jean Dupont (Président)\n- Jeanne Exemple (Directrice) depuis le 14/03/2024';
     return globalThis.Response.json({ result: request.method === 'initialize' ? {} : { content: [{ type: 'text', text }] } });
   });
-  let payload: { results: Array<{ fields: { legalForm: string; legalFormCode: string } }> } | undefined;
+  let payload: { results: Array<{ fields: { legalForm: string; legalFormCode: string; capital: string; directors: unknown[] } }> } | undefined;
   const router = createCompanySearchRouter();
   await router.stack[0].route!.stack[0].handle({ body: { query: 'Société Exemple' } } as Request, { json: (value: typeof payload) => { payload = value; } } as Response, () => {});
   assert.equal(payload?.results[0].fields.legalForm, 'SAS');
   assert.equal(payload?.results[0].fields.legalFormCode, '5710');
+  assert.equal(payload?.results[0].fields.capital, '500 EUR');
+  assert.deepEqual(payload?.results[0].fields.directors, [{ name: 'Jean Dupont', role: 'Président' }, { name: 'Jeanne Exemple', role: 'Directrice', startDate: '2024-03-14' }]);
 });
 
 test('preserves a sole-shareholder form in a heading containing a parenthesized trade name', async (context) => {

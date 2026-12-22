@@ -33,9 +33,9 @@ Seul le serveur écrit `workflows.json` (route locale `POST /api/piecemaker/loca
 
 ## Vérifier les sources
 
-`pm docx sources <document.docx>` relit chaque appel de note du document (`server/modules/piecemaker-docx/docx-sources-check.service.ts`) :
+`pm docx sources <document.docx>` contrôle chaque extrait par document ou article cité (`server/modules/piecemaker-docx/docx-sources-check.service.ts`) :
 
-- vert : chaque source liée retrouve l’extrait mot pour mot ;
+- vert : le contrôle retrouve l’extrait dans la source liée ;
 - jaune : doute (extrait présent à plusieurs endroits, copie partielle, version postérieure à la date demandée) ;
 - rouge : à vérifier (aucune source liée, note modifiée depuis la liaison, source introuvable ou modifiée).
 

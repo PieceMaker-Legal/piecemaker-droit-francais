@@ -154,6 +154,9 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
   const config = agentConfig[agent];
   const isHermes = agent === 'hermes';
   if (agent === 'mistral') return <MistralAccountSettings />;
+  // On Amazon Bedrock the CLI authenticates with AWS. The server's label names
+  // the provider and its credential source. A CLI login changes nothing there.
+  const usesBedrock = authStatus.method === 'bedrock';
 
   return (
     <div className="space-y-6">
@@ -225,6 +228,8 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
                 <div className={`text-sm ${config.subtextClass}`}>
                   {authStatus.loading ? (
                     t('agents.authStatus.checkingAuth')
+                  ) : authStatus.authenticated && usesBedrock ? (
+                    authStatus.email
                   ) : authStatus.authenticated ? (
                     t('agents.authStatus.loggedInAs', {
                       email: authStatus.email || t('agents.authStatus.authenticatedUser'),
@@ -262,7 +267,7 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
               subtextClass={config.subtextClass}
             />
 
-            {authStatus.method !== 'api_key' && (
+            {authStatus.method !== 'api_key' && !usesBedrock && (
               <div className="border-t border-border/50 pt-4">
                 <div className="flex items-center justify-between">
                   <div>

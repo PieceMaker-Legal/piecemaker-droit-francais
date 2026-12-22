@@ -35,25 +35,28 @@ export async function tabularIndex(tabularFn, { action, project, ...input }) {
   if (action === 'arborescence') return tabularFn({ ...input, action, project });
   const found = await tabularFn({ action: 'index', project });
   if (action === 'ouvrir') return found;
+  if (action === 'lancer' || action === 'lire' || action === 'colonnes') input.language = 'en';
   if (action === 'lancer' && found.fichier) return tabularFn({ ...input, action: 'relancer', project, fichier: found.fichier });
   if (action === 'lancer') {
-    if (input.ia || input.modele_ia) await tabularFn({ ia: input.ia, modele_ia: input.modele_ia, action: 'preparer', project, projet: found.projet });
+    if (input.ia || input.modele_ia) await tabularFn({ ia: input.ia, modele_ia: input.modele_ia, language: 'en', action: 'preparer', project, projet: found.projet });
     return tabularFn({ ...input, action, project, projet: found.projet });
   }
   if (action === 'preparer') {
     if (!found.projet) throw new Error('L’index est déjà lancé : utilisez colonnes pour ses questions, ou lancer pour les nouvelles pièces.');
     return tabularFn({ ...input, action, project, projet: found.projet });
   }
+  if (!found.fichier && input.language === 'en') throw new Error("No index exists. Get the lawyer's approval before you call build_index.");
   if (!found.fichier) throw new Error('L’index n’est pas encore lancé : lancez-le avec pm dossier case-index lancer, sur accord de l’avocat.');
   return tabularFn({ ...input, action, project, fichier: found.fichier });
 }
 
-export async function refuseIndex(tabularFn, project, { fichier, projet }) {
+export async function refuseIndex(tabularFn, project, { fichier, projet, language }) {
   const name = typeof fichier === 'string' ? path.basename(fichier.trim()) : '';
   const draft = typeof projet === 'string' ? projet.trim() : '';
   if (!name && !draft) return;
   const { analyses = [], projets = [] } = await tabularFn({ action: 'lister', project });
   const isIndex = [...analyses, ...projets].some((entry) => entry.index && ((name && entry.fichier === name) || (draft && entry.projet === draft)));
+  if (isIndex && language === 'en') throw new Error('This file is the case index. Use read_index.');
   if (isIndex) throw new Error('Le Case index s’affiche toujours dans l’onglet Dossier : utilisez pm dossier case-index.');
 }
 

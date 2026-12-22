@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { withWorkspacePanels, WorkspaceIconTabs } from '@/modules/piecemaker-workspace-tabs';
 import { AgentChatCard } from '@/modules/piecemaker-workspace-tabs/agent/AgentCards';
@@ -240,6 +240,9 @@ const Workspace = withWorkspacePanels((props) => <>
   <WorkspaceIconTabs activeTab={props.activeTab} setActiveTab={props.setActiveTab} shouldShowTasksTab={false} shouldShowBrowserTab={false} />
   {props.selectedProject?.fullPath === CENTRAL && <AgentChatCard card={{ messageId: 'm1', decisions: [], outputs: [{ kind: 'file', ref: `${PROJECT}/note.docx`, title: 'Note Dupont' }] }} project={CENTRAL} />}
 </>);
+
+// The panel body is loaded on first use; under load that can outlast findBy's delay.
+beforeAll(async () => { await import('@/modules/piecemaker-workspace-tabs/WorkspacePanels'); });
 
 function Harness({ sessionId, project = PROJECT }: { sessionId: string; project?: string }) {
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
@@ -512,6 +515,17 @@ it('range les tâches arrêtées en Inactif et ne les supprime qu’après confi
   fireEvent.click(screen.getByRole('button', { name: 'Confirmer' }));
   await act(async () => undefined);
   expect(calls.list).toContainEqual({ url: '/api/piecemaker/orchestrateur/schedule/delete', body: { project: PROJECT, kind: 'cron', id: 's5' }, method: undefined });
+});
+
+it('montre les aperçus des artefacts avant les fils et ouvre celui qu’on choisit', async () => {
+  const url = 'piecemaker://artifact/rapport-fictif';
+  calls.state = { ...state(), artifacts: [{ url, title: 'Rapport fictif' }] };
+  render(<MemoryRouter><AgentPanel projectPath={PROJECT} projectId="projet-fictif" /></MemoryRouter>);
+  const cards = await screen.findByRole('region', { name: 'Artéfacts' });
+  const threadGroup = screen.getByRole('button', { name: /À traiter/ });
+  expect(cards.compareDocumentPosition(threadGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(cards).getByRole('button', { name: 'Rapport fictif' }));
+  expect(screen.getByRole('dialog', { name: 'Rapport fictif' })).toBeTruthy();
 });
 
 it('ouvre le document Word à gauche et la session de publication à droite depuis Contexte', async () => {

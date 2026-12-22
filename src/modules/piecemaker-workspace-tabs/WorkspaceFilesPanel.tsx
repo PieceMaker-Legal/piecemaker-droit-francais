@@ -1,10 +1,11 @@
-import { EllipsisVertical, EyeOff, FolderTree, LayoutGrid, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
+import { EllipsisVertical, EyeOff, List, Maximize2, Minimize2, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { FileTree } from '@/modules/file-tree';
 import { FileArtifactMenu } from '@/modules/piecemaker-workspace-tabs/FileArtifactMenu';
 import { OPEN_PANEL_EVENT } from '@/modules/piecemaker-workspace-tabs/requestWorkspacePanel';
+import { PluginIcon } from '@/modules/plugins';
 import { OPEN_IN_EDITOR_EVENT, openInEditor } from '@/piecemaker/editor-tabs/editorPanels';
 import type { Project } from '@/shared/types';
 import { Card, Tooltip } from '@/shared/ui';
@@ -15,7 +16,6 @@ const HIDE_DOT_FOLDERS_LABEL = 'Masquer les dossiers commençant par un point';
 
 type WorkspaceFilesPanelProps = {
   children?: ReactNode;
-  dossier?: ReactNode;
   label: string;
   selectedProject: Project | null;
   documentOpen: boolean;
@@ -27,7 +27,7 @@ type WorkspaceFilesPanelProps = {
   onClose: () => void;
 };
 
-export function WorkspaceFilesPanel({ children, dossier, label, selectedProject, documentOpen, expanded, hidden, style, onSlots, onToggleExpand, onClose }: WorkspaceFilesPanelProps) {
+export function WorkspaceFilesPanel({ children, label, selectedProject, documentOpen, expanded, hidden, style, onSlots, onToggleExpand, onClose }: WorkspaceFilesPanelProps) {
   const [treeVisible, setTreeVisible] = useState(true);
   const [toolsVisible, setToolsVisible] = useState(false);
   const [hideDotFolders, setHideDotFolders] = useState(true);
@@ -35,11 +35,10 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
   const [tabs, setTabs] = useState<HTMLElement | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const ide = Boolean(children);
-  const [view, setView] = useState<'gallery' | 'document' | 'index'>('gallery');
+  const [view, setView] = useState<'gallery' | 'document'>('gallery');
   const showDocument = useCallback(() => setView('document'), []);
   const documentVisible = documentOpen && (!ide || view === 'document');
-  const showDossier = ide && dossier && view === 'index';
-  const showGallery = ide && !showDossier && !documentVisible;
+  const showGallery = ide && !documentVisible;
   const hasContent = documentOpen || ide;
   const showTree = treeVisible || !hasContent;
 
@@ -128,8 +127,7 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
       </header>}
       <header className="piecemaker-workspace-panel-header">
         {!ide && treeToggle}
-        {ide && <button type="button" className="piecemaker-gallery-toggle" aria-label="Artefacts du dossier" title="Artefacts du dossier" aria-pressed={showGallery} onClick={() => setView('gallery')}><LayoutGrid />Artefacts</button>}
-        {showDossier && <strong className="text-xs font-medium">Index</strong>}
+        {ide && <Tooltip content="Artefacts du dossier" position="bottom"><button type="button" aria-label="Artefacts du dossier" aria-pressed={showGallery} onClick={() => setView('gallery')}><PluginIcon pluginName="piecemaker-artifacts" iconFile="icon.svg" className="h-3.5 w-3.5 [&>svg]:h-full [&>svg]:w-full" /></button></Tooltip>}
         <div ref={setTabs} className="piecemaker-files-tabs-slot" />
         {!ide && !documentOpen && <span className="truncate text-sm font-medium">{label}</span>}
         {!ide && fileTools}
@@ -145,13 +143,9 @@ export function WorkspaceFilesPanel({ children, dossier, label, selectedProject,
           row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY }));
         }}>
           {selectedProject && <FileArtifactMenu tree={treeRef} projectId={selectedProject.projectId} />}
-          {ide && dossier && <nav aria-label="Vues du dossier" className="piecemaker-ide-views">
-            <button type="button" aria-pressed={view === 'index'} onClick={() => setView('index')}><FolderTree />Index</button>
-          </nav>}
           <FileTree selectedProject={selectedProject} onFileOpen={openInEditor} />
         </div>
         <div ref={setViewer} className="piecemaker-files-viewer" hidden={!documentVisible} />
-        {showDossier && <div className="piecemaker-files-viewer" data-ide-dossier="index">{dossier}</div>}
         {ide && <div className="piecemaker-files-viewer" hidden={!showGallery}>{children}</div>}
       </div>
     </Card>

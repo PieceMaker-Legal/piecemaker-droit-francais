@@ -7,6 +7,8 @@ import JSZip from 'jszip';
 
 import type { SpreadsheetNoteSourceResult } from '../../../shared/piecemaker/docx-spreadsheet-source.js';
 
+import { PieceLocationError } from './docx-document-errors.js';
+
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_XML_BYTES = 10 * 1024 * 1024;
 const MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -41,23 +43,25 @@ function columnName(value: number) {
   return name;
 }
 
+export class InvalidCellError extends Error {}
+
 function address(value: string) {
   const match = /^([A-Z]{1,3})([1-9]\d{0,6})$/i.exec(value);
-  if (!match) throw new Error('Adresse de cellule invalide.');
+  if (!match) throw new InvalidCellError('Adresse de cellule invalide.');
   const column = columnNumber(match[1].toUpperCase());
   const row = Number(match[2]);
-  if (column > 16_384 || row > 1_048_576) throw new Error('Adresse de cellule invalide.');
+  if (column > 16_384 || row > 1_048_576) throw new InvalidCellError('Adresse de cellule invalide.');
   return { column, row };
 }
 
 function parseRange(value: string) {
   const parts = value.split(':');
-  if (parts.length > 2) throw new Error('Plage invalide.');
+  if (parts.length > 2) throw new InvalidCellError('Plage invalide.');
   const start = address(parts[0]);
   const end = address(parts[1] ?? parts[0]);
   const rows = end.row - start.row + 1;
   const columns = end.column - start.column + 1;
-  if (rows < 1 || columns < 1 || rows * columns > 100) throw new Error('Plage trop grande ou inversée.');
+  if (rows < 1 || columns < 1 || rows * columns > 100) throw new InvalidCellError('Plage trop grande ou inversée.');
   return { start, end, rows, columns };
 }
 
@@ -83,10 +87,10 @@ export async function resolveSpreadsheetNoteSource(input: {
   const selection = parseRange(input.range);
   const root = await realpath(input.project);
   const unresolved = path.resolve(root, input.reference);
-  if (!within(root, unresolved)) throw new Error('Classeur hors du dossier.');
+  if (!within(root, unresolved)) throw new PieceLocationError('Classeur hors du dossier.');
   const file = await realpath(unresolved);
   const metadata = await stat(file);
-  if (!within(root, file) || !metadata.isFile() || !file.toLowerCase().endsWith('.xlsx')) throw new Error('Classeur hors du dossier.');
+  if (!within(root, file) || !metadata.isFile() || !file.toLowerCase().endsWith('.xlsx')) throw new PieceLocationError('Classeur hors du dossier.');
   if (metadata.size > MAX_FILE_BYTES) throw new Error('Classeur trop volumineux.');
   const bytes = await readFile(file);
   const fingerprint = digest(bytes);

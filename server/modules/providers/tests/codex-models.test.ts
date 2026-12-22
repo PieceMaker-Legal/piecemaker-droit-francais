@@ -156,13 +156,13 @@ test('falls back to the curated catalog when the Codex CLI cannot list models, a
   const previous = process.env.CLOUDCLI_CODEX_LIVE_MODELS;
   delete process.env.CLOUDCLI_CODEX_LIVE_MODELS;
   try {
-    const failing = new CodexProviderModels(async () => {
+    const failing = new CodexProviderModels({ readBedrockTarget: async () => null }, async () => {
       throw new Error('spawn failed');
     });
     assert.equal(await failing.getSupportedModels(), CODEX_PREDEFINED_MODELS);
 
     let calls = 0;
-    const live = new CodexProviderModels(async () => {
+    const live = new CodexProviderModels({ readBedrockTarget: async () => null }, async () => {
       calls += 1;
       return [{ model: 'gpt-7-sol', displayName: 'GPT-7-Sol', isDefault: true }];
     });
@@ -180,9 +180,20 @@ test('falls back to the curated catalog when the Codex CLI cannot list models, a
 
 test('the bundled Codex CLI answers model/list with the curated models', async () => {
   const { codexAppServer } = await import('@/modules/providers/list/codex/codex-app-server.client.js');
+  const { createCodexProcessEnv, resolveCodexCli } = await import('@/modules/providers/list/codex/codex-cli.js');
   const codexHome = await mkdtemp(path.join(os.tmpdir(), 'cloudcli-codex-model-list-'));
   const previousHome = process.env.CODEX_HOME;
   process.env.CODEX_HOME = codexHome;
+  // Upstream now prefers the user's own Codex when it is newer than the
+  // bundled one; this test is about the bundled package's own catalog.
+  const previousResolveCommand = codexAppServer.resolveCommand;
+  codexAppServer.resolveCommand = () => {
+    const cli = resolveCodexCli({ PATH: '' });
+    if (!cli) {
+      throw new Error('The bundled Codex CLI is not installed.');
+    }
+    return { command: cli.command, args: cli.commandArgs, env: createCodexProcessEnv(cli) };
+  };
   try {
     const catalog = buildCodexModelsFromAppServer(await codexAppServer.listModels());
     assert.ok(catalog, 'model/list returned no usable model');
@@ -190,6 +201,7 @@ test('the bundled Codex CLI answers model/list with the curated models', async (
     assert.deepEqual(CODEX_PREDEFINED_MODELS.OPTIONS.map((option) => option.value).filter((value) => !listed.has(value)), []);
     assert.equal(catalog.DEFAULT, CODEX_PREDEFINED_MODELS.DEFAULT);
   } finally {
+    codexAppServer.resolveCommand = previousResolveCommand;
     if (previousHome === undefined) {
       delete process.env.CODEX_HOME;
     } else {

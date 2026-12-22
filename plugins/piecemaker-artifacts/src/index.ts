@@ -1,4 +1,4 @@
-import { requestJson } from '../../../src/shared/authToken.js';
+import { authenticatedFetch, requestJson } from '../../../src/shared/authToken.js';
 import { STYLES } from './styles.js';
 
 type Context = { theme: 'dark' | 'light'; project: { name: string; path: string } | null };
@@ -12,9 +12,7 @@ type Version = { version: number; label: string | null; published_at: string; fi
 type Detail = Summary & { versions: Version[]; data_stamp: number; format?: 'docx' | 'file'; document_path?: string | null };
 type Thread = { id: string; anchor: Record<string, unknown> | null; resolved: boolean; messages: Array<{ author: string; text: string; at: string }> };
 type Bridge = { channel?: string; id?: string; op?: string; args?: Record<string, unknown> };
-type TemplateItem = { type_url: string; name: string; title: string; description: string; intent: string; icon: string | null; source: string };
-type TemplateStatus = { repository: string; branch: string; last_sync: string | null; clone: string; cloned: boolean; head: string | null; local_changes: string[]; templates: string[] };
-type GalleryFilter = 'all' | 'pinned' | 'templates';
+type WordTemplate = { file: string; title: string };
 
 const TAB = 'plugin:piecemaker-artifacts';
 const SHOW_EVENT = 'piecemaker:artifacts-show';
@@ -40,6 +38,15 @@ const date = (value: string) => {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? '' : new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed);
 };
+function download(blob: Blob, name: string) {
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+const isDocx = (file: string) => file.toLowerCase().endsWith('.docx');
+const wordAction = (file: string) => isDocx(file) ? 'Ouvrir' : 'Télécharger';
+
 const cleanups = new WeakMap<HTMLElement, () => void>();
 
 export function mount(container: HTMLElement, api: Host) {
@@ -53,11 +60,8 @@ export function mount(container: HTMLElement, api: Host) {
 
   let context = api.context;
   let items: Summary[] = [];
-  let filter: GalleryFilter = 'all';
-  let templates: TemplateItem[] = [];
-  let templateStatus: TemplateStatus | null = null;
-  let notice = '';
-  let syncing = false;
+  let wordTemplates: WordTemplate[] = [];
+  let wordMessage = 'Chargement des modèles Word…';
   let current: Detail | null = null;
   let shownVersion: number | null = null;
   let frame: HTMLIFrameElement | null = null;
@@ -79,18 +83,21 @@ export function mount(container: HTMLElement, api: Host) {
     items = await call<Summary[]>(`artifacts?${query()}`);
   }
 
-  async function loadTemplates() {
-    const [list, status] = await Promise.all([
-      call<TemplateItem[]>(`artifact-templates?${query()}`),
-      call<TemplateStatus>(`artifact-templates/status?${query()}`),
-    ]);
-    templates = list;
-    templateStatus = status;
+  async function loadWordTemplates() {
+    try {
+      const list = await call<WordTemplate[]>('legal-okf/word-templates');
+      if (!Array.isArray(list)) throw new Error();
+      wordTemplates = list;
+      wordMessage = 'Aucun modèle Word. Mettez à jour la Library de l’agent central.';
+    } catch {
+      wordMessage = 'Bibliothèque de modèles Word indisponible.';
+    }
+    if (!stopped && !current) render();
   }
 
   async function loadGallery() {
-    if (filter === 'templates') await loadTemplates();
-    else await loadList();
+    void loadWordTemplates();
+    await loadList();
   }
 
   async function open(id: string, version: number | null = null) {
@@ -131,9 +138,7 @@ export function mount(container: HTMLElement, api: Host) {
     try {
       if (message.op === 'download') {
         const { name, content, type } = message.args as { name: string; content: string; type: string };
-        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([content], { type })), download: name });
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        download(new Blob([content], { type }), name);
         reply({ saved: name });
         return;
       }
@@ -146,34 +151,20 @@ export function mount(container: HTMLElement, api: Host) {
   };
   window.addEventListener('message', onMessage);
 
-  function templatesHtml() {
-    const status = templateStatus;
-    const cards = templates.map((template) => `
-      <article class="pma-card" data-template="${escape(template.name)}" tabindex="0" title="Copier le lien du template pour le donner à l’assistant">
-        <div class="pma-card-icon">${icon(ICONS[template.icon ?? ''] ?? 'file')}</div>
-        <div class="pma-card-body">
-          <h3>${escape(template.title)}</h3>
-          ${template.description ? `<p>${escape(template.description)}</p>` : ''}
-          <span class="pma-muted">${escape(template.name)} · ${escape(template.intent)} · ${template.source === 'repository' ? 'dépôt GitHub' : 'embarqué'}</span>
-        </div>
-      </article>`).join('');
-    const head = status?.head ? ` · ${escape(status.head.split(' ')[0] ?? '')}` : '';
-    const changes = status?.local_changes.length ? ` · ${status.local_changes.length} modification(s) locale(s)` : '';
-    const git = status ? `
-      <div class="pma-git">
-        <div class="pma-git-info">
-          <span><b>${status.cloned ? 'Dépôt GitHub connecté' : 'Dépôt non cloné'}</b> · ${escape(status.repository)} (${escape(status.branch)})</span>
-          <span class="pma-muted"${status.local_changes.length ? ` title="${escape(status.local_changes.join('\n'))}"` : ''}>${status.last_sync ? `dernière synchro ${escape(date(status.last_sync))}` : 'jamais synchronisé'}${head}${changes}</span>
-        </div>
-        <button data-sync${syncing ? ' disabled' : ''}>${syncing ? 'Synchronisation…' : 'Synchroniser'}</button>
-      </div>` : '';
-    return `${git}
-      ${templates.length ? `<div class="pma-grid">${cards}</div>` : '<p class="pma-empty">Aucun template. Synchronisez le dépôt GitHub pour charger la bibliothèque, les templates embarqués restent disponibles.</p>'}`;
+  function wordTemplatesHtml() {
+    const cards = wordTemplates.map(({ file, title }) => `
+      <button type="button" class="pma-word" data-word="${escape(file)}" aria-label="${wordAction(file)} ${escape(title)}">
+        <span class="pma-card-icon">${icon('file')}</span>
+        <span class="pma-card-body">${escape(title)}<span class="pma-muted">${wordAction(file)} · ${isDocx(file) ? 'DOCX' : 'DOC'}</span></span>
+      </button>`).join('');
+    return `<section class="pma-words" aria-label="Modèles Word">
+      <h2>Modèles Word</h2>
+      ${cards ? `<div class="pma-grid">${cards}</div>` : `<p class="pma-empty">${wordMessage}</p>`}
+    </section>`;
   }
 
   function galleryHtml() {
-    const shown = filter === 'pinned' ? items.filter((item) => item.pinned) : items;
-    const cards = shown.map((item) => `
+    const cards = items.map((item) => `
       <article class="pma-card" data-open="${escape(item.id)}" tabindex="0">
         <div class="pma-card-icon">${icon(ICONS[item.icon ?? ''] ?? 'file')}</div>
         <div class="pma-card-body">
@@ -183,23 +174,14 @@ export function mount(container: HTMLElement, api: Host) {
         </div>
         <button class="pma-pin" data-pin="${escape(item.id)}" title="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-label="${item.pinned ? 'Désépingler' : 'Épingler'}" aria-pressed="${item.pinned}">${icon('pin')}</button>
       </article>`).join('');
-    const body = filter === 'templates'
-      ? templatesHtml()
-      : !project() ? '<p class="pma-empty">Ouvrez un dossier.</p>'
-      : shown.length ? `<div class="pma-grid">${cards}</div>`
-      : `<p class="pma-empty">${filter === 'pinned' ? 'Aucun artefact épinglé.' : 'Aucun artefact. Demandez à l’assistant une page, un tableau de bord, un suivi ou une présentation : il la publie ici.'}</p>`;
+    const body = !project() ? '<p class="pma-empty">Ouvrez un dossier.</p>'
+      : cards ? `<div class="pma-grid">${cards}</div>`
+      : '<p class="pma-empty">Aucun artefact dans ce dossier.</p>';
     return `
-      <header class="pma-bar">
-        <h2>Artefacts</h2>
-        <div class="pma-tabs" role="tablist">
-          <button role="tab" aria-selected="${filter === 'all'}" data-filter="all">Artefacts</button>
-          <button role="tab" aria-selected="${filter === 'pinned'}" data-filter="pinned">Épinglés</button>
-          <button role="tab" aria-selected="${filter === 'templates'}" data-filter="templates">Templates</button>
-        </div>
-      </header>
+      <header class="pma-bar"><h2>Artefacts</h2></header>
       ${error ? `<p class="pma-error">${escape(error)}</p>` : ''}
-      ${notice ? `<p class="pma-notice">${escape(notice)}</p>` : ''}
-      ${body}`;
+      ${body}
+      ${wordTemplatesHtml()}`;
   }
 
   function threadsHtml() {
@@ -265,7 +247,6 @@ export function mount(container: HTMLElement, api: Host) {
 
   const act = async (work: () => Promise<void>) => {
     error = '';
-    notice = '';
     try { await work(); } catch (failure) { error = (failure as Error).message; }
     serialized = '';
     parts.head = '';
@@ -275,6 +256,21 @@ export function mount(container: HTMLElement, api: Host) {
   root.addEventListener('click', (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>('button, [data-open]');
     if (!target) return;
+    const file = target.dataset.word;
+    if (file) {
+      const folder = context.project;
+      void act(async () => {
+        if (!folder) throw new Error('Ouvrez un dossier pour utiliser un modèle Word.');
+        const response = await authenticatedFetch(`/api/piecemaker/legal-okf/word-templates/${encodeURIComponent(file)}`);
+        if (!response.ok) throw new Error('Impossible de lire le modèle Word.');
+        const template = await response.blob();
+        if (!isDocx(file)) { download(template, file); return; }
+        const copy = await authenticatedFetch(`/api/piecemaker/docx-document?${new URLSearchParams({ projectId: folder.name, path: file })}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: template });
+        if (!copy.ok && copy.status !== 428) throw new Error('Impossible de copier le modèle Word dans le dossier.');
+        api.openFileInEditor(`${folder.path}/${file}`);
+      });
+      return;
+    }
     const pin = target.dataset.pin;
     if (pin) {
       event.stopPropagation();
@@ -286,29 +282,8 @@ export function mount(container: HTMLElement, api: Host) {
       });
       return;
     }
-    if (target.dataset.filter) { filter = target.dataset.filter as GalleryFilter; void act(loadGallery); return; }
     if (target.dataset.open) { void act(() => open(target.dataset.open!)); return; }
     if (target.hasAttribute('data-back')) { current = null; commentsOpen = false; void act(loadGallery).then(focus); return; }
-    if (target.dataset.template) {
-      const link = `piecemaker://template/${target.dataset.template}`;
-      const show = () => { notice = `Lien copié : ${link} — demandez à l’assistant de créer un artefact à partir de ce template.`; render(); };
-      void navigator.clipboard?.writeText(link).then(show, () => { notice = `Template à donner à l’assistant : ${link}`; render(); });
-      return;
-    }
-    if (target.hasAttribute('data-sync')) {
-      void (async () => {
-        syncing = true;
-        render();
-        await act(async () => {
-          await call(`artifact-templates/sync?${query()}`, {});
-          await loadTemplates();
-          notice = 'Dépôt synchronisé (aucune publication sur GitHub).';
-        });
-        syncing = false;
-        render();
-      })();
-      return;
-    }
     if (!current) return;
     const id = current.id;
     if (target.hasAttribute('data-comments')) { commentsOpen = !commentsOpen; render(); return; }
@@ -359,8 +334,7 @@ export function mount(container: HTMLElement, api: Host) {
     if (stopped || document.hidden) return;
     try {
       if (!current) {
-        if (filter === 'templates') templates = await call<TemplateItem[]>(`artifact-templates?${query()}`);
-        else await loadList();
+        await loadList();
         render(); return;
       }
       const fresh = await call<Detail>(`artifacts/${current.id}?${query()}`);

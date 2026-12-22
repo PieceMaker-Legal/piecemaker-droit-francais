@@ -16,6 +16,7 @@ async function artifactRequest<T>(projectPath: string, route = '', body?: unknow
 }
 
 export const artifactsApi = {
+  list: (project: string) => artifactRequest<ArtifactSummary[]>(project),
   forSession: (project: string, sessionId: string) => artifactRequest<ArtifactSummary[]>(project, `/session/${encodeURIComponent(sessionId)}`),
   detail: (project: string, id: string) => artifactRequest<ArtifactDetail>(project, `/${encodeURIComponent(id)}`),
   customView: (project: string) => artifactRequest<ArtifactDetail & { created_at: string }>(project, '/vue-personnalisee').catch((error: Error & { code?: string }) => {
@@ -333,6 +334,9 @@ export const api = {
   sessionDetails: (sessionId: string) =>
     get(`/api/providers/sessions/${encodeURIComponent(sessionId)}`),
   runningSessions: () => get('/api/providers/sessions/running'),
+  pinnedSessions: (options: ApiRequestOptions = {}) => get('/api/providers/sessions/pinned', options),
+  setSessionPinned: (sessionId: string, isPinned: boolean, options: ApiRequestOptions = {}) =>
+    put(`/api/providers/sessions/${encodeURIComponent(sessionId)}/pin`, { isPinned }, options),
   recentConversations: ({ limit = 40, offset = 0 }: { limit?: number; offset?: number } = {}) =>
     get(`/api/providers/sessions/recent${query({ limit, offset })}`),
   providerSessionId: (sessionId: string) =>
@@ -389,6 +393,8 @@ export const api = {
   // Uploads with a progress bar go through XMLHttpRequest, which needs the URL.
   uploadFilesUrl: (projectId: string) =>
     `/api/file-tree/projects/${encodeURIComponent(projectId)}/files/upload`,
+  // Per-file size cap (server-configurable) and per-request file count the upload endpoint enforces.
+  fileUploadLimits: () => get('/api/file-tree/upload-limits'),
 
   // Browse filesystem for project suggestions
   browseFilesystem: (dirPath: string | null = null) =>
@@ -494,6 +500,7 @@ export const api = {
       del(`/api/providers/${provider}/models/${recordId}`),
     setCustomModelsOnly: (provider: string, enabled: boolean) =>
       put(`/api/providers/${provider}/models/custom-only`, { enabled }),
+    refreshModels: (provider: string) => post(`/api/providers/${provider}/models/refresh`),
     dismissSideQuestion: (sessionId: string, sideQuestionId: string) =>
       del(
         `/api/providers/sessions/${encodeURIComponent(sessionId)}/side-questions/${encodeURIComponent(sideQuestionId)}`,
@@ -503,6 +510,10 @@ export const api = {
       provider: string;
       projectPath: string;
       initialMessage?: unknown;
+      // The composer's selection, from the same untyped options a send carries.
+      model?: unknown;
+      effort?: unknown;
+      permissionMode?: unknown;
     }) => post('/api/providers/sessions', payload),
     sessionMessages: (
       sessionId: string,
@@ -511,8 +522,8 @@ export const api = {
     ) => get(sessionMessagesUrl(sessionId, pagination), options),
     sessionTokenUsage: (sessionId: string) =>
       get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/token-usage`),
-    sessionActiveModel: (provider: string, sessionId: string) =>
-      get(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-model`),
+    sessionActiveModel: (provider: string, sessionId: string, options: ApiRequestOptions = {}) =>
+      get(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-model`, options),
     setSessionActiveModel: (provider: string, sessionId: string, model: string) =>
       post(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-model`, {
         model,
@@ -521,6 +532,12 @@ export const api = {
       post(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-effort`, {
         effort,
       }),
+    setSessionActivePermissionMode: (provider: string, sessionId: string, permissionMode: string) =>
+      post(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-permission-mode`, {
+        permissionMode,
+      }),
+    projectSelection: (provider: string, workspacePath: string) =>
+      get(`/api/providers/${provider}/project-selection${query({ workspacePath })}`),
 
     mcpServers: (
       provider: string,
@@ -554,10 +571,10 @@ export const api = {
 
   // Chat attachments, stored globally under ~/.cloudcli/assets
   assets: {
-    uploadFiles: (formData: FormData) =>
+    uploadFiles: (formData: FormData, requestId?: string) =>
       authenticatedFetch('/api/assets/files', {
         method: 'POST',
-        headers: {}, // Let browser set Content-Type for FormData
+        headers: requestId ? { 'X-Upload-Request-ID': requestId } : {},
         body: formData,
       }),
     file: (storedName: string) => get(`/api/assets/files/${encodeURIComponent(storedName)}`),
@@ -697,6 +714,9 @@ export const api = {
 
   system: {
     update: () => post('/api/system/update'),
+    // Whether the computer running the server is kept awake while agents work.
+    keepAwake: () => get('/api/system/keep-awake'),
+    saveKeepAwake: (enabled: boolean) => put('/api/system/keep-awake', { enabled }),
   },
 };
 

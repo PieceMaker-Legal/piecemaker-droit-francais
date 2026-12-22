@@ -1,25 +1,36 @@
-import { Plus, X } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { DocxChatInstanceContext } from '@/piecemaker/chat/useDocxCommentQuestions';
-import { NewPanelChat } from '@/piecemaker/docx/DocxChatTab';
 import { SessionTab } from '@/piecemaker/editor-tabs/SessionTab';
+import { api } from '@/shared/api';
+import { readSelectedProvider } from '@/shared/selectedProvider';
 
-export default function SecondChat({ onClose }: { onClose: () => void }) {
-  const instance = useId();
-  const [session, setSession] = useState<string | null>(null);
+async function startSession(projectPath: string) {
+  const response = await api.providers.createSession({ projectPath, provider: readSelectedProvider() });
+  const id = response.ok && (await response.json()).data?.sessionId;
+  if (typeof id !== 'string' || !id) throw new Error('Session indisponible');
+  return id;
+}
+
+export default function SecondChat({ instance, projectPath, session, onSession }: {
+  instance: string;
+  projectPath: string;
+  session: string | null;
+  onSession: (id: string) => void;
+}) {
+  const request = useRef<Promise<string> | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (session) return;
+    let active = true;
+    request.current ??= startSession(projectPath);
+    request.current.then((id) => { if (active) onSession(id); }, () => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [session, projectPath, onSession]);
+  if (!session) return <p role="status" className="p-3 text-sm text-muted-foreground">
+    {failed ? 'Impossible de créer la conversation. Cliquez sur + pour réessayer.' : 'Ouverture de la conversation…'}
+  </p>;
   return <DocxChatInstanceContext.Provider value={instance}>
-    <section className="flex min-w-0 flex-1 flex-col border-l" aria-label="Conversation parallèle">
-      <header className="flex h-[42px] shrink-0 items-center justify-between border-b px-3 text-[13px] font-medium">
-        Conversation parallèle
-        <div className="pm-chat-buttons">
-          {session && <button type="button" aria-label="Nouvelle conversation parallèle" onClick={() => setSession(null)}><Plus /></button>}
-          <button type="button" aria-label="Fermer la conversation parallèle" onClick={onClose}><X /></button>
-        </div>
-      </header>
-      <div className="min-h-0 flex-1">
-        {session ? <SessionTab key={session} id={session} onNavigateToSession={setSession} /> : <NewPanelChat onEstablished={setSession} />}
-      </div>
-    </section>
+    <SessionTab key={session} id={session} onNavigateToSession={onSession} />
   </DocxChatInstanceContext.Provider>;
 }

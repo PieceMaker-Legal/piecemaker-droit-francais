@@ -56,17 +56,21 @@ test('keeps an ordinary note without opening a source reader', async () => {
   assert.equal(vi.mocked(authenticatedFetch).mock.calls.length, 1);
 });
 
-test('moves to a note without leaving the list', async () => {
-  const source = { id: 'source-fictive-1', kind: 'text' as const, reference: 'piece-fictive.txt', title: 'Pièce fictive', fingerprint: 'a'.repeat(64), provenance: 'Pièce conservée', completeness: 'complete' as const, documentPath: 'piece-fictive.txt', quotes: [{ quote: 'passage fictif', start: 5, end: 19 }] };
+test('affiche chaque citation avec une pastille et conserve la navigation dans le texte', async () => {
   const onSelectNote = vi.fn();
-  vi.mocked(authenticatedFetch)
-    .mockResolvedValueOnce(new Response(JSON.stringify({ notes: [{ type: 'footnote', id: 7, number: 1, excerpt: 'Phrase fictive.', status: 'vert', sources: [source] }] }), { status: 200 }));
-
+  const anchor = { type: 'footnote', id: 7, number: 1, excerpt: 'Phrase fictive.' };
+  const citations = [
+    { ...anchor, title: 'Pièce fictive', quote: 'passage fictif', status: 'vert' },
+    { ...anchor, title: 'Article fictif', quote: 'autre passage', status: 'jaune', explanation: 'Copie partielle' },
+    { ...anchor, title: 'Contrat fictif', status: 'rouge', explanation: 'Source non liée.' },
+  ];
+  vi.mocked(authenticatedFetch).mockResolvedValueOnce(Response.json({ citations }));
   render(<DocxSourcesPanel projectId="project-fictif" path="document-fictif.docx" onSelectNote={onSelectNote} onClose={vi.fn()} />);
 
-  fireEvent.click(await screen.findByRole('button', { name: /Note 1/ }));
-  assert.equal(vi.mocked(authenticatedFetch).mock.calls.length, 1);
-  assert.deepEqual(onSelectNote.mock.calls[0], ['footnote', 7, 'Phrase fictive.']);
+  fireEvent.click(await screen.findByRole('button', { name: /Pièce fictive.*passage fictif/ }));
+  assert.ok(screen.getByRole('img', { name: 'Extrait retrouvé' }).classList.contains('bg-green-500'));
+  assert.equal(screen.getAllByRole('img', { name: 'Vérification requise' }).filter((dot) => dot.classList.contains('bg-red-500')).length, 2);
+  assert.equal(screen.queryByText(/Note 1|À vérifier|Sources vérifiées/), null);
+  assert.deepEqual(onSelectNote.mock.calls[0], [citations[0]]);
   assert.equal(screen.queryByRole('button', { name: 'Retour à la liste' }), null);
-  await screen.findByRole('heading', { name: 'Sources des notes' });
 });

@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { SessionArtifacts } from '@/modules/piecemaker-artifacts';
-import { ProjectArtifact, ProjectCustomView } from '@/modules/piecemaker-artifacts/ArtifactsPanel';
+import { ProjectArtifact, ProjectChosenView, ProjectCustomView } from '@/modules/piecemaker-artifacts/ArtifactsPanel';
 import { ThemeProvider } from '@/shared/context/ThemeContext';
 import type { ArtifactThread } from '@/shared/types';
 import { mount, unmount } from '@/../plugins/piecemaker-artifacts/src/index';
@@ -102,6 +102,29 @@ test('the Agent view loads the latest version and waits for its ready signal', a
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
 });
 
+test('the Word panel shows the chosen HTML artifact and remembers the choice', async () => {
+  const project = '/dossiers/choix-fictif';
+  const page = { id: 'tableau-fictif', title: 'Tableau fictif', version: 1, url: 'piecemaker://artifact/tableau-fictif', data_stamp: 0, created_at: '2026-01-01' };
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    const { pathname } = new URL(input, 'http://localhost');
+    if (pathname.endsWith('/vue-personnalisee')) return Response.json({ error: 'absent', code: 'not_found' }, { status: 404 });
+    if (pathname.endsWith('/artifacts')) return Response.json([page, { ...page, id: 'note-word', title: 'Note Word', format: 'docx' }]);
+    if (pathname.endsWith('/tableau-fictif')) return Response.json({ ...page, versions: [{ version: 1, published_at: '2026-01-01' }] });
+    if (pathname.endsWith('/frame')) return Response.json({ src: '/frame-tableau' });
+    return Response.json([]);
+  }));
+  const view = <ThemeProvider><ProjectChosenView project={project} /></ThemeProvider>;
+  const { unmount: close } = render(view);
+  await screen.findByRole('option', { name: 'Tableau fictif' });
+  expect(screen.queryByRole('option', { name: 'Note Word' })).toBeNull();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Artefact affiché' }), { target: { value: page.id } });
+  await screen.findByTitle('Tableau fictif');
+  close();
+  render(view);
+  await screen.findByTitle('Tableau fictif');
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Artefact affiché' }).value).toBe(page.id);
+});
+
 test('the original gallery opens HTML and Word artifacts from the thread', async () => {
   const project = '/dossiers/projet-fictif';
   const id = 'note-fictive';
@@ -113,6 +136,7 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
   const versions = [{ version: 2, published_at: '2026-01-02' }, { version: 1, published_at: '2026-01-01' }];
   const request = vi.fn(async (input: string, options?: RequestInit) => {
     const { pathname, searchParams } = new URL(input, 'http://localhost');
+    if (pathname.endsWith('/word-templates')) return Response.json([{ title: 'Acte fictif', file: 'acte.docx' }]);
     if (pathname.endsWith('/session/fil-fictif') || pathname.endsWith('/artifacts')) return Response.json([artifact, word]);
     if (pathname.endsWith(`/artifacts/${id}`)) return Response.json({ ...artifact, versions });
     if (pathname.endsWith(`/artifacts/${wordId}`)) return Response.json(word);
@@ -137,7 +161,9 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
   try {
     const tab = within(container);
     await tab.findByRole('heading', { name: title });
-    expect(tab.getByRole('tab', { name: 'Artefacts' }).getAttribute('aria-selected')).toBe('true');
+    expect(tab.queryByRole('tablist')).toBeNull();
+    expect(tab.getByRole('heading', { name: 'Artefacts' })).toBeTruthy();
+    await tab.findByRole('button', { name: 'Ouvrir Acte fictif' });
     render(<SessionArtifacts project={project} sessionId="fil-fictif" subscribe={() => () => undefined} />);
     const threadArtifacts = within(await screen.findByRole('group', { name: 'Artefacts de la session' }));
     fireEvent.click(threadArtifacts.getByRole('button', { name: title }));
@@ -162,11 +188,65 @@ test('the original gallery opens HTML and Word artifacts from the thread', async
     });
 
     fireEvent.click(tab.getByRole('button', { name: 'Retour à la galerie' }));
-    await tab.findByRole('tab', { name: 'Épinglés' });
+    await tab.findByRole('heading', { name: 'Modèles Word' });
     fireEvent.click(threadArtifacts.getByRole('button', { name: 'Rapport Word' }));
     await waitFor(() => expect(openFileInEditor).toHaveBeenCalledWith(documentPath));
   } finally {
     unmount(container);
     container.remove();
+  }
+});
+
+test('les modèles Word restent accessibles sans artefact dans le dossier', async () => {
+  vi.stubGlobal('fetch', async (input: string) => Response.json(input.endsWith('/word-templates')
+    ? [{ file: 'acte.docx', title: 'Acte fictif' }] : []));
+  const container = document.createElement('div');
+  mount(container, {
+    context: { theme: 'light', project: { name: 'Exemple', path: '/exemple' } },
+    onContextChange: () => () => undefined,
+    openFileInEditor: vi.fn(),
+  });
+  try {
+    await within(container).findByText('Aucun artefact dans ce dossier.');
+    await within(container).findByRole('button', { name: 'Ouvrir Acte fictif' });
+  } finally {
+    unmount(container);
+  }
+});
+
+test.each([200, 428, 500])('un modèle Word est copié dans le dossier puis ouvert, statut %i', async (status) => {
+  const request = vi.fn(async (input: string, options?: RequestInit) => {
+    if (input.endsWith('/word-templates')) return Response.json([{ file: 'acte.docx', title: 'Acte fictif' }]);
+    if (input.endsWith('/word-templates/acte.docx')) return new Response('modele');
+    if (options?.method === 'PUT') return Response.json({}, { status });
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', request);
+  const openFileInEditor = vi.fn();
+  const container = document.createElement('div');
+  mount(container, {
+    context: { theme: 'light', project: { name: 'projet-1', path: '/exemple' } },
+    onContextChange: () => () => undefined,
+    openFileInEditor,
+  });
+  try {
+    await waitFor(() => {
+      expect(request.mock.calls.some(([url]) => url.includes('/artifacts?'))).toBe(true);
+      expect(within(container).getByText('Aucun artefact dans ce dossier.')).toBeTruthy();
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    fireEvent.click(within(container).getByRole('button', { name: 'Ouvrir Acte fictif' }));
+    if (status === 500) {
+      await within(container).findByText('Impossible de copier le modèle Word dans le dossier.');
+      expect(openFileInEditor).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(openFileInEditor).toHaveBeenCalledWith('/exemple/acte.docx'));
+    }
+    const put = request.mock.calls.find(([, options]) => options?.method === 'PUT');
+    expect(put?.[0]).toBe('/api/piecemaker/docx-document?projectId=projet-1&path=acte.docx');
+    expect(new Headers(put?.[1]?.headers).has('If-Match')).toBe(false);
+    expect(new Headers(put?.[1]?.headers).get('Content-Type')).toBe('application/octet-stream');
+  } finally {
+    unmount(container);
   }
 });

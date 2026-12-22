@@ -6,9 +6,11 @@ import Database from 'better-sqlite3';
 
 import { findApplicationRoot, getApplicationDataRoot, getModuleDirectory } from '../../shared/utils.js';
 import { KnowledgeStore, searchable } from '../../../plugins/piecemaker-dossier/src/knowledge.js';
-import { partyCodeChange } from '../../../plugins/piecemaker-dossier/src/party-codes.js';
+import { codeRegistry, nodeCode, partyCodeChange } from '../../../plugins/piecemaker-dossier/src/party-codes.js';
 import type { PartyIdentity } from '../../../plugins/piecemaker-dossier/src/party-codes.js';
 import type { KnowledgeUpdateOperation } from '../../../plugins/piecemaker-dossier/src/types.js';
+
+import { renameError } from './rename-error.js';
 
 type DatabaseConnection = InstanceType<typeof Database>;
 type Statement = Database.Statement<unknown[]>;
@@ -49,6 +51,7 @@ const SECRET_QUERIES = [
   "SELECT value FROM app_config WHERE key LIKE '%secret%'",
 ];
 const MIN_SECRET_LENGTH = 6;
+const SECRET_TABLE_ERROR = 'Access to secret tables is denied.';
 const SECRET_TABLE_PATTERN = new RegExp(`(?<![\\p{L}\\p{N}_$])(?:${SECRET_TABLES.join('|')})(?![\\p{L}\\p{N}_$])`, 'u');
 const CODE_LITERALS = /entity:((?:[^']|'')*)|((?:masked_value|\$\.(?:code|originalCode))\W{0,3}\s*(?:=|==|!=|<>|like)\s*)'((?:[^']|'')*)'/gi;
 const TRANSACTION_CONTROL = /(?:^|;)\s*(?:begin|commit|rollback|savepoint|release|end\s+transaction)\b|^\s*end\s*;?\s*$/i;
@@ -94,7 +97,12 @@ CREATE TEMP TRIGGER IF NOT EXISTS pm_auteur_lien_maj AFTER UPDATE OF from_node_i
   UPDATE main.piecemaker_links SET data_json=json_set(data_json, '$.auteur', 'agent') WHERE project_id=NEW.project_id AND from_node_id=NEW.from_node_id AND to_node_id=NEW.to_node_id AND relation=NEW.relation;
   SELECT tic(1);
 END;
-CREATE TEMP TRIGGER IF NOT EXISTS pm_nouvelle_entite AFTER INSERT ON main.piecemaker_nodes WHEN suivi() AND NEW.kind IN ('person','company') AND NEW.id NOT LIKE 'system:%' BEGIN
+CREATE TEMP TRIGGER IF NOT EXISTS pm_nouvelle_entite AFTER INSERT ON main.piecemaker_nodes WHEN suivi() AND NEW.kind<>'document' AND NEW.id NOT LIKE 'system:%' BEGIN
+  INSERT INTO temp.nouvelles_entites VALUES(NEW.project_id, NEW.id);
+  SELECT tic(1);
+END;
+CREATE TEMP TRIGGER IF NOT EXISTS pm_entite_modifiee AFTER UPDATE OF label, aliases_json, id, kind ON main.piecemaker_nodes
+WHEN suivi() AND NEW.kind<>'document' AND NEW.id NOT LIKE 'system:%' AND (NEW.label IS NOT OLD.label OR NEW.aliases_json IS NOT OLD.aliases_json OR NEW.id IS NOT OLD.id OR NEW.kind IS NOT OLD.kind) BEGIN
   INSERT INTO temp.nouvelles_entites VALUES(NEW.project_id, NEW.id);
   SELECT tic(1);
 END;
@@ -128,6 +136,22 @@ const realPath = (value: string): string => { try { return fs.realpathSync(value
 const contains = (root: string, directory: string): boolean => directory === root || directory.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`);
 const projectName = (project: ProjectRow): string => text(project.custom_project_name) || path.basename(project.project_path) || project.project_path;
 
+function isSelectBatch(database: DatabaseConnection, sql: string): boolean {
+  const tokens = /'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\/|;/g;
+  let start = 0;
+  let count = 0;
+  for (const token of (sql + '\n;').matchAll(tokens)) {
+    if (token[0] !== ';') continue;
+    const part = sql.slice(start, token.index);
+    start = token.index + 1;
+    const command = stripComments(part).trim();
+    if (!command) continue;
+    if (!/^select\b/i.test(command) && !(/^with\b/i.test(command) && database.prepare(part).readonly)) return false;
+    count++;
+  }
+  return count > 1;
+}
+
 function isoWeekLabel(date: Date): string {
   const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   day.setUTCDate(day.getUTCDate() + 4 - (day.getUTCDay() || 7));
@@ -138,7 +162,7 @@ function isoWeekLabel(date: Date): string {
 
 function renderValue(value: SqlValue, dictionary: Dictionary, context?: MaskContext): string {
   if (value === null || value === undefined) return '∅';
-  if (Buffer.isBuffer(value)) return `[blob ${value.length} octets]`;
+  if (Buffer.isBuffer(value)) return `[blob ${value.length} bytes]`;
   if (typeof value !== 'string') return String(value);
   return anonymize(value, dictionary, context).replace(/\t/g, '\\t').replace(/\r?\n/g, '\\n');
 }
@@ -175,21 +199,21 @@ export function createSqlTool(options: SqlToolOptions) {
 
   const listProjects = (): ProjectRow[] => lookup.prepare('SELECT project_id, project_path, custom_project_name FROM projects').all() as ProjectRow[];
 
-  const ambiguity = (matches: ProjectRow[]): Error => new Error(`ambigu : ${matches.slice(0, MAX_AMBIGUOUS).map((project) => `${project.project_id.slice(0, 6)} ${projectName(project)}`).join(' ; ')}`);
+  const ambiguity = (matches: ProjectRow[]): Error => new Error(`Multiple cases match: ${matches.slice(0, MAX_AMBIGUOUS).map((project) => `${project.project_id.slice(0, 6)} ${projectName(project)}`).join(' ; ')}`);
 
   const singleMatch = (matches: ProjectRow[]): string => {
     if (matches.length === 1) return matches[0].project_id;
     if (matches.length > 1) throw ambiguity([...matches].sort((a, b) => projectName(a).localeCompare(projectName(b))));
-    throw new Error('aucun dossier');
+    throw new Error('No matching case.');
   };
 
   const currentProject = (projects: ProjectRow[]): string => {
-    if (!currentCwd) throw new Error('pas de dossier courant');
+    if (!currentCwd) throw new Error('No current case.');
     const find = (directory: string, rootOf: (project: ProjectRow) => string) => projects
       .filter((project) => contains(rootOf(project), directory))
       .sort((a, b) => rootOf(b).length - rootOf(a).length)[0];
     const found = find(path.resolve(currentCwd), (project) => path.resolve(project.project_path)) ?? find(realPath(path.resolve(currentCwd)), (project) => realPath(path.resolve(project.project_path)));
-    if (!found) throw new Error('pas de dossier courant');
+    if (!found) throw new Error('No current case.');
     return found.project_id;
   };
 
@@ -212,7 +236,7 @@ export function createSqlTool(options: SqlToolOptions) {
     const projects = listProjects();
     let found: string;
     if (value === null) found = currentProject(projects);
-    else if (!value) throw new Error('aucun dossier');
+    else if (!value) throw new Error('No matching case.');
     else {
       const byId = ID_PREFIX.test(value) ? projects.filter((project) => project.project_id.toLowerCase().startsWith(value.toLowerCase())) : [];
       found = byId.length ? singleMatch(byId) : projectByName(projects, value);
@@ -239,7 +263,15 @@ export function createSqlTool(options: SqlToolOptions) {
   const hideSecrets = (output: string, secrets: string[]): string => secrets.reduce((hidden, secret) => hidden.split(secret).join('[secret]'), output);
 
   const refuseSecretTables = (sql: string): void => {
-    if (SECRET_TABLE_PATTERN.test(sql.toLowerCase().replace(/["'`[\]]/g, ''))) throw new Error('accès refusé : table de secrets');
+    let checked = sql.toLowerCase();
+    if (checked.includes('/users/')) {
+      const tokens = /'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\/|['"`\[]|\/\*/g;
+      checked = checked.replace(tokens, token => {
+        if (token.length === 1 || token === '/*') throw new Error(SECRET_TABLE_ERROR);
+        return token.startsWith("'") ? token.replace(/\/users(?=\/)/g, '/') : token;
+      });
+    }
+    if (SECRET_TABLE_PATTERN.test(checked.replace(/["'`[\]]/g, ''))) throw new Error(SECRET_TABLE_ERROR);
   };
 
   const revertCodes = (sql: string, dictionary: Dictionary): string => {
@@ -281,12 +313,25 @@ export function createSqlTool(options: SqlToolOptions) {
     for (const [projectId, projectOperations] of operations) if (projectExists(projectId)) store.update({ projectId, operations: projectOperations });
   };
 
-  const maskNewEntity = (projectId: string, id: string): string | null => {
+  const maskEntity = (projectId: string, id: string): string | null => {
     const snapshot = store.snapshot(projectId);
     const node = snapshot.nodes.find((candidate) => candidate.id === id);
-    if (!node || (node.kind !== 'person' && node.kind !== 'company') || snapshot.mappings.some((mapping) => mapping.nodeId === id)) return null;
-    const reals = unique([node.label, ...node.aliases]);
+    if (!node || node.kind === 'document') return null;
+    const mappings = snapshot.mappings.filter(mapping => mapping.nodeId === id);
+    const reals = unique([node.label, ...node.aliases]).filter(real => !mappings.some(mapping => mapping.real === real));
     if (!reals.length) return null;
+    if (mappings.length) {
+      const masked = mappings[0].masked;
+      store.update({ projectId, operations: reals.map((real) => ({ op: 'upsertMapping', mapping: { nodeId: id, real, masked } })) });
+      return null;
+    }
+    if (node.kind !== 'person' && node.kind !== 'company') {
+      const prefix = { address: 'ADRESSE', iban: 'IBAN', phone: 'TELEPHONE', email: 'EMAIL', url: 'URL', siren: 'SIREN', other: 'ENTITE' }[node.kind];
+      const used = codeRegistry([...snapshot.nodes.map(nodeCode), ...snapshot.mappings.map((entry) => entry.masked), ...(snapshot.reservedCodes || [])]);
+      const masked = used.next(prefix);
+      store.update({ projectId, operations: reals.map((real) => ({ op: 'upsertMapping', mapping: { nodeId: id, real, masked } })) });
+      return null;
+    }
     const side = text(node.data.partySide);
     const identity: PartyIdentity = { kind: node.kind, legalForm: text(node.data.legalForm), side: side === 'client' || side === 'adversaire' ? side : 'tiers', position: text(node.data.position) };
     const change = partyCodeChange({ id: 'manual:new', kind: node.kind, data: {} }, identity, snapshot.nodes, snapshot.mappings, snapshot.reservedCodes);
@@ -298,12 +343,12 @@ export function createSqlTool(options: SqlToolOptions) {
     return change.nodeId;
   };
 
-  const maskNewEntities = (): string[] => {
-    const rows = database.prepare('SELECT project_id, id FROM temp.nouvelles_entites').all() as Array<{ project_id: string; id: string }>;
+  const maskTrackedEntities = (): string[] => {
+    const rows = database.prepare('SELECT DISTINCT project_id, id FROM temp.nouvelles_entites').all() as Array<{ project_id: string; id: string }>;
     const lines: string[] = [];
     for (const row of rows) {
-      const next = projectExists(row.project_id) ? maskNewEntity(row.project_id, row.id) : null;
-      if (next && next !== row.id) lines.push(`nouvel id : ${row.id} → ${next}`);
+      const next = projectExists(row.project_id) ? maskEntity(row.project_id, row.id) : null;
+      if (next && next !== row.id) lines.push(`New ID: ${row.id} → ${next}`);
     }
     return lines;
   };
@@ -312,7 +357,8 @@ export function createSqlTool(options: SqlToolOptions) {
     database.prepare('UPDATE piecemaker_nodes SET label=? WHERE project_id=? AND id=?').run(label, projectId, id);
   };
 
-  const applyRenames = async (renames: Array<{ project_id: string; id: string; ancien_label: string; ancien_chemin: string | null }>): Promise<{ lines: string[]; errors: string[] }> => {
+  const applyRenames = async (renames: Array<{ project_id: string; id: string; ancien_label: string; ancien_chemin: string | null }>): Promise<{ lines: string[]; errors: string[]; restored: number }> => {
+    let restored = 0;
     const lines: string[] = [];
     const errors: string[] = [];
     const seen = new Set<string>();
@@ -322,22 +368,25 @@ export function createSqlTool(options: SqlToolOptions) {
       const current = database.prepare('SELECT label FROM piecemaker_nodes WHERE project_id=? AND id=?').get(row.project_id, row.id) as { label: string } | undefined;
       if (!current || current.label === row.ancien_label) continue;
       try {
-        if (!row.ancien_chemin) throw new Error('pièce sans chemin enregistré');
+        if (!row.ancien_chemin) throw new Error('The document has no stored path.');
         const extension = path.extname(row.ancien_chemin);
         const name = extension && current.label.toLowerCase().endsWith(extension.toLowerCase()) ? current.label.slice(0, -extension.length) : current.label;
         const renamed = await options.rename(row.project_id, row.ancien_chemin, name);
         if (renamed.current === renamed.previous) {
           restoreLabel(row.project_id, row.id, row.ancien_label);
+          restored++;
           continue;
         }
         const created = database.prepare("SELECT id FROM piecemaker_nodes WHERE project_id=? AND kind='document' AND label=? AND id<>?").get(row.project_id, path.basename(renamed.current), row.id) as { id: string } | undefined;
-        if (created) lines.push(`nouvel id : ${row.id} → ${created.id}`);
+        if (created) lines.push(`New ID: ${row.id} → ${created.id}`);
       } catch (error) {
         restoreLabel(row.project_id, row.id, row.ancien_label);
-        errors.push(`renommage refusé, libellé restauré (${row.ancien_label}) : ${error instanceof Error ? error.message : String(error)}`);
+        restored++;
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`Rename failed. Restored label (${row.ancien_label}). ${renameError(message)}`);
       }
     }
-    return { lines, errors };
+    return { lines, errors, restored };
   };
 
   const write = async (statement: Statement | null, sql: string): Promise<string> => {
@@ -365,7 +414,7 @@ export function createSqlTool(options: SqlToolOptions) {
       tracking = false;
       renames = database.prepare('SELECT project_id, id, ancien_label, ancien_chemin FROM temp.renommages').all() as typeof renames;
       recordExclusions();
-      created = maskNewEntities();
+      created = maskTrackedEntities();
       database.exec('COMMIT');
     } catch (error) {
       tracking = false;
@@ -374,18 +423,21 @@ export function createSqlTool(options: SqlToolOptions) {
     }
     const renamed = await applyRenames(renames);
     dictionarySource.refresh();
-    const output = [...(table ? [renderTable(table.columns, table.rows, dictionarySource.getForOutbound())] : []), `${changes} ligne(s) modifiée(s)`, ...created, ...renamed.lines];
+    changes -= renamed.restored;
+    const output = table ? [renderTable(table.columns, table.rows, dictionarySource.getForOutbound())] : [];
+    if (changes !== 0 || renamed.restored === 0) output.push(`${changes} ${changes === 1 ? 'row' : 'rows'} changed`);
+    output.push(...created, ...renamed.lines);
     if (renamed.errors.length) throw new Error([...output, ...renamed.errors].join('\n'));
     return output.join('\n');
   };
 
   const perform = async ({ requete, cwd }: SqlToolInput, dictionary: Dictionary): Promise<string> => {
     const sql = typeof requete === 'string' ? requete.trim() : '';
-    if (!sql) throw new Error('requête vide');
+    if (!sql) throw new Error('query is required.');
     refuseSecretTables(sql);
     const reverted = revertCodes(sql, dictionary);
     if (reverted !== sql) refuseSecretTables(reverted);
-    if (TRANSACTION_CONTROL.test(stripComments(reverted))) throw new Error('BEGIN, COMMIT, ROLLBACK et SAVEPOINT refusés : chaque requête est déjà une transaction');
+    if (TRANSACTION_CONTROL.test(stripComments(reverted))) throw new Error('Do not use BEGIN, COMMIT, ROLLBACK or SAVEPOINT. Each write request uses one transaction.');
     currentCwd = cwd;
     dossierCache.clear();
     let statement: Statement | null = null;
@@ -393,11 +445,12 @@ export function createSqlTool(options: SqlToolOptions) {
       statement = database.prepare(reverted);
     } catch (error) {
       if (!(error instanceof RangeError && /more than one statement/.test(error.message))) throw error;
+      if (isSelectBatch(database, reverted)) throw new Error('Send one SELECT per call.');
     }
     if (!statement || !statement.readonly) return write(statement, reverted);
     if (!statement.reader) {
       statement.run();
-      return '0 ligne(s) modifiée(s)';
+      return '';
     }
     const columns = statement.columns().map((column) => column.name);
     return renderTable(columns, statement.raw().all() as SqlValue[][], dictionary);
@@ -412,7 +465,19 @@ export function createSqlTool(options: SqlToolOptions) {
         return hideSecrets(result, secrets);
       } catch (error) {
         dictionary = dictionarySource.getForOutbound();
-        throw new Error(hideSecrets(anonymize(error instanceof Error ? error.message : String(error), dictionary), secrets));
+        const message = error instanceof Error ? error.message : String(error);
+        if (/\/users\//i.test(input.requete) && /syntax error|incomplete input|unrecognized token/i.test(message)) {
+          throw new Error(SECRET_TABLE_ERROR);
+        }
+        let hint = '';
+        if (/no such column:|has no column named/i.test(message)) {
+          hint = "\nList columns with SELECT name FROM pragma_table_info('piecemaker_nodes')";
+        } else if (/no such table:/i.test(message)) {
+          hint = '\nUse piecemaker_nodes, piecemaker_links, piecemaker_citations, piecemaker_mappings or historique_judiciaire.';
+        } else if (message === 'NOT NULL constraint failed: piecemaker_nodes.id') {
+          hint = "\nSupply a unique id in this case, e.g. 'manual:1' for an entity. If the ID changes, New ID shows the final ID (entity:CODE).";
+        }
+        throw new Error(hideSecrets(anonymize(message + hint, dictionary), secrets));
       }
     });
     queue = task.catch(() => undefined);

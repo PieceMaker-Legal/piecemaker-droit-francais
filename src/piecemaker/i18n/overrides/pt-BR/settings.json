@@ -15,6 +15,11 @@
       "urlPlaceholder": "https://example.com/hooks/piecemaker"
     }
   },
+  "keepAwake": {
+    "title": "Manter o computador do PieceMaker ativo enquanto os agentes trabalham",
+    "description": "Impede que o computador onde o PieceMaker está em execução entre em suspensão por conta própria enquanto um agente está trabalhando, inclusive enquanto ele aguarda sua resposta ou a aprovação de uma ferramenta, para que execuções longas não sejam interrompidas. Fechar a tampa de um notebook ainda pode suspendê-lo.",
+    "unsupported": "Não disponível no computador onde o PieceMaker está em execução. No Linux é necessário o systemd (systemd-inhibit); o WSL não é compatível."
+  },
   "appearanceSettings": {
     "projectSorting": {
       "label": "Ordenação de processos",

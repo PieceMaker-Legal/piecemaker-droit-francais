@@ -40,15 +40,15 @@ export function ontologyErrors(value: unknown, stored = false): string[] {
   return [...new Set(errors)];
 }
 
-export function readOntology(_projectPath: string): Ontology {
+export function readOntology(_projectPath: string, english = false): Ontology {
   try {
     const { stored, tampered } = readSealed();
     if (!stored) return { personnalisee: false };
     const arborescence = stored.arborescence === undefined ? undefined : normalizeArborescence(stored.arborescence);
-    if (tampered) return { personnalisee: true, erreur: TAMPERED };
+    if (tampered) return { personnalisee: true, erreur: english ? 'The folder tree changed outside the case index. Ask the lawyer to save it again.' : TAMPERED };
     return { personnalisee: true, ...(arborescence === undefined ? {} : { arborescence }) };
   } catch (error) {
-    return { personnalisee: true, erreur: `ontologie illisible : ${error instanceof Error ? error.message : String(error)}` };
+    return { personnalisee: true, erreur: english ? 'Cannot read the ontology.' : `ontologie illisible : ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 

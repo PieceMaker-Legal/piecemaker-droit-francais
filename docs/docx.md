@@ -1,6 +1,6 @@
 # Documents Word (`.docx`)
 
-Le skill `docx-cli` guide l’assistant. Le volet Révision guide l’avocat.
+Le skill `docx-cli` guide l’assistant. Le volet Commentaires guide l’avocat.
 Les deux utilisent les services de `server/modules/piecemaker-docx/`.
 Les routes HTTP du module se terminent par `.routes.ts`. Le serveur raccorde le terminal, les projets et les artefacts dans `server/piecemaker/`.
 
@@ -92,7 +92,7 @@ Fonctionnement :
 
 Un seul volet, à droite du document, regroupe tout. C'est le volet latéral
 natif d'Eigenpal (`agentPanel` : en-tête, fermeture, largeur réglable). Il est
-ouvert par défaut sur Révision : les fils sont empilés, et un clic amène à
+ouvert par défaut sur Commentaires : les fils sont empilés, et un clic amène à
 la ligne commentée (`scrollToCommentId`). Dans une visionneuse de moins de
 800 px, il s'ouvre fermé pour laisser la page lisible. Le bouton « Volet » de la
 barre d'outils l'ouvre et le ferme. Le bouton « Table des matières » ouvre
@@ -104,7 +104,7 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
 | --- | --- |
 | Plan | Plan natif d'Eigenpal (`showOutline`), placé par CSS sur l'onglet (`docxDocumentViewer.css`) |
 | Chat | Conversation annexe du document (`DocxChatTab.tsx`) |
-| Révision | Fils, réponses, choix réversibles, historique et modifications suivies (`DocxCommentsTab.tsx`) |
+| Commentaires | Fils, réponses, choix réversibles, historique et modifications suivies (`DocxCommentsTab.tsx`) |
 | Fiche | Fiche partie existante, ouverte par un clic sur un nom surligné |
 | Sources | Liste des notes dans leur ordre d’apparition, état du contrôle et détail au clic |
 | Workflows | Contrôles du document, dont « Vérifier les sources » |
@@ -127,7 +127,7 @@ l'onglet Plan. Le zoom suit la largeur disponible, borné entre 60 % et 100 %.
   résoudre modifient la liste puis enregistrent. ⌘/Ctrl-clic sur un passage
   commenté cible son fil. La bulle sur un passage déjà commenté ouvre son fil
   au lieu d'écraser la marque (une seule marque `comment` par passage). Quitter
-  l’onglet Révision annule le brouillon. Les fils résolus apparaissent tout en bas
+  l’onglet Commentaires annule le brouillon. Les fils résolus apparaissent tout en bas
   dans un accordéon fermé par défaut. On peut les rouvrir.
   Une proposition suivie et annotée apparaît une seule fois, avec son motif.
   Le sélecteur Versions ouvre les anciens documents en lecture seule.
@@ -162,7 +162,10 @@ Le fichier Word conserve le commentaire et ses réponses. Le journal des décisi
   Sources du volet du document. Un changement de fichier écarte la cible
   précédente.
 - `DocxSourcesPanel.tsx` demande la liste avec `?overview=1`. Le serveur réutilise le contrôle de `pm docx sources`.
-  Une note sans liaison reste visible. Une source verte confirme la présence de l’extrait, sans garantir sa portée juridique.
+  Le volet affiche une ligne par extrait, avec le titre de la source. Une référence sans liaison reste rouge.
+  Si une seule citation est liée, le contrôle relit le passage entre guillemets juste avant l’appel dans le même paragraphe.
+  Dans les autres cas, il vérifie les extraits enregistrés. Pour le droit, il utilise la copie conservée.
+  Le vert confirme la présence du passage sans garantir sa portée juridique. Le rouge inclut les résultats jaunes du workflow.
   Pour une note précise, le volet lit la liste des sources avec
   `/api/piecemaker/docx-note-citations`. Il appelle le résolveur seulement
   après le choix d’une source, ou automatiquement s’il n’y en a qu’une.
@@ -180,7 +183,7 @@ Le fichier Word conserve le commentaire et ses réponses. Le journal des décisi
   Pour les classeurs, `--feuille` et `--cellule` désignent une cellule. Pour le droit, `--date` demande un contrôle de vigueur.
   Le MCP unifié expose `features.case.link_note_source`, `features.case.link_note_sources` et `features.case.check_docx_sources`.
   La commande `pm docx notes` valide jusqu’à 100 liaisons avant de remplacer le registre.
-  La commande `pm docx sources --compact` renvoie les totaux et les anomalies avec type et rang.
+  La commande `pm docx sources --compact` compte les citations et renvoie les anomalies avec type et rang.
   Le [guide de commandes](../server/piecemaker/vendor/skills/docx-cli/references/commands.md#link-notes) donne les arguments et les exemples.
 - Une note sans source garde le comportement natif d’Eigenpal. Le sélecteur
   permet de choisir entre plusieurs sources. Fermer le volet rend le focus à
@@ -189,11 +192,16 @@ Le fichier Word conserve le commentaire et ses réponses. Le journal des décisi
 ### Question à l'assistant depuis un commentaire
 
 La case « Envoyer mes commentaires à Claude / Codex / Mistral » de l'onglet
-Révision apparaît quand le chat affiche le même dossier. La réponse en
+Commentaires apparaît quand le chat affiche le même dossier. La réponse en
 cours s'affiche dans le fil, puis s'y ajoute comme réponse. Le choix est mémorisé.
 Le fournisseur est celui de la session ouverte ; sans session, celui choisi
 pour la nouvelle conversation. La question démarre alors cette conversation,
 et la session créée est rattachée à la question au sondage suivant.
+Le sélecteur de modèle du chat, placé à côté de la case, choisit le modèle qui
+répond aux commentaires. Il est mémorisé par fournisseur ; sans choix, c’est le
+modèle du chat. Le choix ne vaut que pour ces tours : la question et chaque
+réponse dans un fil partent dans la conversation déjà ouverte, sans en créer
+de nouvelle.
 
 | Fichier | Rôle |
 | --- | --- |

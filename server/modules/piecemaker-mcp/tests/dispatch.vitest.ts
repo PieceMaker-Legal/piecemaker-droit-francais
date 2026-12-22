@@ -118,6 +118,87 @@ describe('dispatch des opérations Node', () => {
     }
   });
 
+  it('suggests listing documents when ArtifactData.get cannot find one', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    const page = `${root}/page.html`;
+    (await import('node:fs')).writeFileSync(page, '<html><title>Example</title></html>');
+    const published = await session.call('act', 'artifacts.Artifact.publish', { file_path: page });
+    const url = /piecemaker:\/\/artifact\/[a-z0-9-]+/.exec(firstText(resultOf(published)))?.[0];
+    const get = await session.call('read', 'artifacts.ArtifactData.get', { url, collection: 'items', doc_id: 'zz' });
+    expect(firstText(resultOf(get))).toBe(`not_found: "items/zz" does not exist. To see the documents, call artifacts.ArtifactData.list with {"url": "${url}", "collection": "items"}.`);
+  });
+
+  it('checks cursors for ArtifactData.list and query', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    const page = `${root}/page.html`;
+    (await import('node:fs')).writeFileSync(page, '<html><title>Example</title></html>');
+    const published = await session.call('act', 'artifacts.Artifact.publish', { file_path: page });
+    const url = /piecemaker:\/\/artifact\/[a-z0-9-]+/.exec(firstText(resultOf(published)))?.[0];
+    const args = { url, collection: 'items' };
+    const list = async (cursor?: string) => firstText(resultOf(await session.call('read', 'artifacts.ArtifactData.list', {
+      ...args, query: { limit: 1, cursor },
+    })));
+    expect(JSON.parse(await list())).toEqual({ documents: [], next_cursor: null });
+    for (const doc_id of ['a', 'b']) {
+      await session.call('act', 'artifacts.ArtifactData.set', { ...args, doc_id, data: {} });
+    }
+    const first = JSON.parse(await list());
+    expect(first.next_cursor).toBe('a');
+    expect(JSON.parse(await list(first.next_cursor))).toMatchObject({ documents: [{ id: 'b' }], next_cursor: null });
+    await session.call('act', 'artifacts.ArtifactData.delete', { ...args, doc_id: 'a', if_version: 1 });
+    for (const cursor of ['missing', 'b', 'a']) {
+      expect(await list(cursor)).toBe('Invalid arguments. query.cursor: unknown cursor for this collection. Use next_cursor from the previous result, or omit cursor for the first page.');
+    }
+    const query = await session.call('read', 'artifacts.ArtifactData.query', { ...args, query: { cursor: 'missing' } });
+    expect(firstText(resultOf(query))).toBe('Invalid arguments. query.cursor: unknown cursor for this collection and filter. Use next_cursor from the previous result with the same where, or omit cursor for the first page.');
+  });
+
+  it('returns a null cursor for sorted ArtifactData.query results', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    const page = `${root}/page.html`;
+    (await import('node:fs')).writeFileSync(page, '<html><title>Example</title></html>');
+    const published = await session.call('act', 'artifacts.Artifact.publish', { file_path: page });
+    const url = /piecemaker:\/\/artifact\/[a-z0-9-]+/.exec(firstText(resultOf(published)))?.[0];
+    const sorted = await session.call('read', 'artifacts.ArtifactData.query', { url, collection: 'items', query: { order_by: { field: 'type' } } });
+    expect(JSON.parse(firstText(resultOf(sorted)))).toEqual({ documents: [], next_cursor: null });
+  });
+
+  it('uses Artifact.read errors for unknown and invalid ArtifactData.get, list and query links', async ({ onTestFinished }) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    onTestFinished(() => session.close());
+    for (const url of ['piecemaker://artifact/example', 'zzz', 'bad link']) {
+      const read = await session.call('read', 'artifacts.Artifact.read', { url });
+      const get = await session.call('read', 'artifacts.ArtifactData.get', { url, collection: 'items', doc_id: 'zz' });
+      expect(firstText(resultOf(get))).toBe(firstText(resultOf(read)));
+      const list = await session.call('read', 'artifacts.ArtifactData.list', { url, collection: 'items' });
+      expect(firstText(resultOf(list))).toBe(firstText(resultOf(read)));
+      const query = await session.call('read', 'artifacts.ArtifactData.query', { url, collection: 'items' });
+      expect(firstText(resultOf(query))).toBe(firstText(resultOf(read)));
+    }
+  });
+
+  it.each(['files', 'versions', 'assets'])('checks the artifact link for list scope %s', async (scope) => {
+    const root = await newCaseRoot();
+    const session = createDispatchSession({ profile: 'dossier', caseRoot: root, artifactsTemplatesHome: root });
+    try {
+      const list = async (args: Record<string, string>) =>
+        firstText(resultOf(await session.call('read', 'artifacts.Artifact.list', { scope, ...args })));
+      expect(await list({})).toBe('Invalid arguments. url: required string. Scopes files, versions and assets need url.');
+      expect(await list({ url: '' })).toBe('Invalid arguments. url: must not be empty. Scopes files, versions and assets need url.');
+      const url = 'piecemaker://artifact/example';
+      expect(await list({ url })).toBe(`not_found: No artifact found at ${url}. Call artifacts.Artifact.list to see the artifact links.`);
+    } finally {
+      await session.close();
+    }
+  });
+
   it('valide les arguments contre le contrat exact et protège les paramètres fixés', async () => {
     const path = await import('node:path');
     const root = await newCaseRoot();
@@ -125,6 +206,50 @@ describe('dispatch des opérations Node', () => {
     try {
       const limit = await session.call('read', 'artifacts.Artifact.list', { limit: 0 });
       expect(limit).toMatchObject({ refused: true, reason: 'invalid_arguments' });
+      expect(await session.call('read', 'artifacts.Artifact.list', { x: true })).toMatchObject({
+        refused: true, message: 'Invalid arguments. Unknown parameter: x. Parameters: scope, url, limit, type.',
+      });
+      for (const limit of [201, 500]) {
+        expect(await session.call('read', 'artifacts.Artifact.list', { limit })).toMatchObject({
+          refused: true, message: 'Invalid arguments. limit: must be at most 200.',
+        });
+      }
+      for (const limit of ['a', 1.5]) {
+        expect(await session.call('read', 'artifacts.Artifact.list', { limit })).toMatchObject({
+          refused: true, message: 'Invalid arguments. limit: must be an integer.',
+        });
+      }
+      expect(await session.call('act', 'features.case.convert_documents', { documents: 'a.pdf' })).toMatchObject({
+        message: 'Invalid arguments. documents: must be an array of strings.',
+      });
+      for (const args of [{}, { exhibits: [] }]) {
+        expect(await session.call('act', 'features.exhibits.stamp_exhibits', args)).toMatchObject({
+          message: 'Invalid arguments. exhibits: Set exhibits to case file paths in exhibit order.',
+        });
+      }
+      const addColumns = (args: Record<string, unknown>) => session.call('act', 'features.tabular_review.add_columns', args);
+      expect(await addColumns({})).toMatchObject({ message: expect.stringContaining('Set file to a review file from list_reviews.') });
+      expect(await addColumns({ file: 'example.json', questions: [] })).toMatchObject({ message: expect.stringContaining('Add at least one question.') });
+      expect(await addColumns({ file: 'example.json', questions: [{ titre: 'Test', consigne: 'Date' }] })).toMatchObject({
+        message: expect.stringContaining('questions[0].titre. Expected keys: nom, consigne, format, etiquettes, colonne, supprimer.'),
+      });
+      for (const questions of ['a', {}, []]) {
+        expect(await session.call('act', 'features.case.add_index_columns', { questions })).toMatchObject({
+          message: 'Invalid arguments. questions: Use an array of 1 to 40 objects.',
+        });
+      }
+      expect(await session.call('act', 'features.case.query_database', { query: null })).toMatchObject({
+        message: 'Invalid arguments. query: must be a string.',
+      });
+      expect(await session.call('act', 'features.case.query_database', {})).toMatchObject({
+        message: 'Invalid arguments. query: required string.',
+      });
+      expect(await session.call('act', 'features.case.query_database', { query: 'SELECT 1', file: 'a' })).toMatchObject({
+        message: 'Invalid arguments. Unknown parameter: file. Parameters: query.',
+      });
+      expect(await session.call('act', 'features.case.file_document', { document: 'a' })).toMatchObject({
+        message: 'Invalid arguments. folder: required string.',
+      });
       const unknownKey = await session.call('read', 'features.Feature.list', { inconnu: 1 });
       expect(unknownKey).toMatchObject({ refused: true, reason: 'invalid_arguments' });
       const fixedAction = await session.call('read', 'artifacts.Artifact.read', { url: 'piecemaker://artifact/exemple', action: 'delete' });
@@ -161,6 +286,9 @@ describe('dispatch des opérations Node', () => {
     const session = createDispatchSession({ profile: 'fil', caseRoot: root });
     try {
       fetch.mockResolvedValue({ ok: true, json: async () => ({ sujets: ['Délais fictifs.'] }) } as unknown as Response);
+      expect(await session.call('read', 'thread.read_memory', { session_key: '' })).toMatchObject({
+        refused: true, message: 'Invalid arguments. session_key: must not be empty.',
+      });
       const outcome = await session.call('read', 'thread.read_memory', { session_key: 'cle-fil-fictive', subject: 'delais' });
       expect(outcome.refused).toBe(false);
       expect(resultOf(outcome).isError).not.toBe(true);
@@ -214,8 +342,11 @@ describe('adaptateurs Node', () => {
       const { createNodeAdapter } = await import('../node-adapters.js');
       const adapter = createNodeAdapter('features', { caseRoot: root });
       expect(createServerSpy).not.toHaveBeenCalled();
+      const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+      const call = vi.spyOn(Client.prototype, 'callTool');
       const first = await adapter.callTool('Feature', { action: 'list' });
       expect(createServerSpy).toHaveBeenCalledTimes(1);
+      expect(call.mock.calls[0]?.[2]?.timeout).toBeGreaterThan(60_000);
       expect(first.isError).not.toBe(true);
       expect(firstText(first)).toContain('"name": "case"');
       await adapter.callTool('Feature', { action: 'list' });

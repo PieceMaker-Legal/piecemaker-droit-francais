@@ -3,13 +3,14 @@ import { useEffect, useState } from 'react';
 import { LegalNoteSource } from '@/piecemaker/citations/LegalNoteSource';
 import { PieceNoteSource } from '@/piecemaker/citations/PieceNoteSource';
 import { SpreadsheetNoteSource } from '@/piecemaker/citations/SpreadsheetNoteSource';
+import type { SourceEntry } from '@/piecemaker/docx/documentTarget';
 import { authenticatedFetch } from '@/shared/api';
 
 import type { DocxNoteCitation, DocxNoteCitationOverview } from '../../../shared/piecemaker/docx-note-citations';
 import type { DocxNoteSourceResult } from '../../../shared/piecemaker/docx-note-source-result';
 
 type NoteTarget = { type: 'footnote' | 'endnote'; id: number };
-type Props = { projectId: string; path: string; note?: NoteTarget; refreshKey?: string; onSelectNote?: (type: NoteTarget['type'], id: number, excerpt: string) => void; onClose: () => void };
+type Props = { projectId: string; path: string; note?: NoteTarget; refreshKey?: string; onSelectNote?: (entry: SourceEntry) => void; onOverview?: (entries: SourceEntry[]) => void; onClose: () => void };
 type CitationState = { key: string; value?: DocxNoteCitation; error?: boolean };
 type SourceState = { key: string; value?: DocxNoteSourceResult; error?: boolean };
 type OverviewState = { key: string; value?: DocxNoteCitationOverview; error?: boolean };
@@ -25,9 +26,8 @@ function requestUrl(projectId: string, path: string, note?: NoteTarget, sourceId
   return `/api/piecemaker/docx-note-citations?${query}`;
 }
 
-const STATUS = { vert: 'Sources vérifiées', jaune: 'À vérifier', rouge: 'Source absente ou invalide' } as const;
-
-export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSelectNote, onClose }: Props) {
+export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSelectNote, onOverview, onClose }: Props) {
+  const [active, setActive] = useState<SourceEntry>();
   const [selectedNote, setSelectedNote] = useState<NoteTarget | null>(note ?? null);
   useEffect(() => { setSelectedNote(note ?? null); }, [note]);
   const key = `${projectId}\0${path}\0${refreshKey}`;
@@ -50,11 +50,15 @@ export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSel
     void authenticatedFetch(requestUrl(projectId, path, undefined, undefined, true), { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('La liste des sources est indisponible.');
-        setOverview({ key, value: await response.json() as DocxNoteCitationOverview });
+        const value = await response.json() as DocxNoteCitationOverview;
+        if (!Array.isArray(value.citations)) throw new Error('Liste des citations indisponible.');
+        if (controller.signal.aborted) return;
+        setOverview({ key, value });
+        onOverview?.(value.citations);
       })
       .catch(() => { if (!controller.signal.aborted) setOverview({ key, error: true }); });
     return () => controller.abort();
-  }, [key, path, projectId, selectedNote]);
+  }, [key, path, projectId, selectedNote, onOverview]);
 
   useEffect(() => {
     if (!selectedNote) return undefined;
@@ -84,21 +88,18 @@ export function DocxSourcesPanel({ projectId, path, note, refreshKey = '', onSel
     if (overview.error && overview.key === key) return <aside aria-label="Sources du document" className="flex h-full flex-col p-4 text-sm"><button type="button" className="mb-3 self-end" onClick={onClose}>Fermer</button><p role="status">La liste des sources est indisponible.</p></aside>;
     if (!overviewValue) return <aside aria-label="Sources du document" className="flex h-full flex-col p-4 text-sm">Chargement des sources…</aside>;
     return <section aria-label="Sources du document" className="flex h-full min-w-0 flex-col overflow-auto">
-      <header className="flex items-center justify-between border-b border-border p-3"><h2 className="text-sm font-semibold">Sources des notes</h2><button type="button" onClick={onClose}>Fermer</button></header>
-      {overviewValue.notes.some((entry) => entry.status === 'vert') && <p role="note" className="border-b border-border px-3 py-2 text-xs text-muted-foreground">Vert confirme que le passage a été retrouvé dans la source liée et que la note n’a pas changé depuis sa liaison. Cela ne confirme ni la portée juridique ni la vigueur applicable.</p>}
-      {!overviewValue.notes.length
-        ? <p role="status" className="p-4 text-sm">Aucune note dans ce document.</p>
+      <header className="flex items-center justify-between border-b border-border p-3"><h2 className="text-sm font-semibold">Sources citées</h2><button type="button" onClick={onClose}>Fermer</button></header>
+      {!overviewValue.citations.length
+        ? <p role="status" className="p-4 text-sm">Aucune source citée dans ce document.</p>
         : <ol className="divide-y divide-border">
-          {overviewValue.notes.map((entry) => <li key={`${entry.type}:${entry.id}`}>
-            <button type="button" className="block w-full p-3 text-left hover:bg-muted/50" onClick={() => {
-              onSelectNote?.(entry.type, entry.id, entry.excerpt);
-            }}>
-              <span className="flex items-center justify-between gap-3 text-sm font-medium"><span>{entry.type === 'footnote' ? 'Note' : 'Note de fin'} {entry.number}</span><span>{STATUS[entry.status]}</span></span>
-              <span className="mt-1 block text-xs text-muted-foreground">{entry.excerpt || 'Aucun extrait avant l’appel de note.'}</span>
-              {entry.status !== 'vert' && entry.explanation && <span className="mt-1 block text-xs">{entry.explanation}</span>}
-              {!entry.sources.length
-                ? <span className="mt-2 block text-xs text-muted-foreground">Aucune source associée</span>
-                : entry.sources.map((item) => <span key={item.id} className="mt-2 block text-xs"><span className="font-medium">{item.title ?? item.reference}</span>{[...new Set(item.quotes.map(({ quote }) => quote))].map((quote) => <span key={quote} className="mt-0.5 block text-muted-foreground">{quote}</span>)}</span>)}
+          {overviewValue.citations.map((entry, index) => <li key={index}>
+            <button type="button" aria-current={active === entry} className="block w-full cursor-pointer break-words p-3 text-left hover:bg-blue-100/60 aria-[current=true]:bg-blue-100 dark:hover:bg-blue-400/10 dark:aria-[current=true]:bg-blue-400/20" onClick={() => { setActive(entry); onSelectNote?.(entry); }}>
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <span role="img" aria-label={entry.status === 'vert' ? 'Extrait retrouvé' : 'Vérification requise'} className={`h-2.5 w-2.5 shrink-0 rounded-full ${entry.status === 'vert' ? 'bg-green-500' : 'bg-red-500'}`} />
+                {entry.title}
+              </span>
+              {entry.quote && <span className="mt-1 block text-xs text-muted-foreground">« {entry.quote} »</span>}
+              {entry.status !== 'vert' && <span className="mt-1 block text-xs">{entry.explanation}</span>}
             </button>
           </li>)}
         </ol>}

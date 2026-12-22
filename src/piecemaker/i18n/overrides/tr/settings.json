@@ -15,6 +15,11 @@
       "urlPlaceholder": "https://example.com/hooks/piecemaker"
     }
   },
+  "keepAwake": {
+    "title": "Ajanlar çalışırken PieceMaker bilgisayarını uyanık tut",
+    "description": "Bir ajan çalışırken, yanıtınızı veya bir araç onayını beklediği sırada da dahil olmak üzere, PieceMaker çalıştıran bilgisayarın kendiliğinden uyku moduna geçmesini önler; böylece uzun çalıştırmalar yarıda kesilmez. Dizüstü bilgisayarın kapağını kapatmak onu yine de uyku moduna geçirebilir.",
+    "unsupported": "PieceMaker çalıştıran bilgisayarda kullanılamaz. Linux'ta systemd (systemd-inhibit) gerekir; WSL desteklenmez."
+  },
   "appearanceSettings": {
     "projectSorting": {
       "label": "Dava Sıralama",

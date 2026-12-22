@@ -1,9 +1,10 @@
-import { aliasEditorMarkup, citationListMarkup, companySearchResultMarkup, documentResource, documentTitle, entityKinds, escapeHtml, kindLabels, natureOptionsMarkup, nodeVariants, parseAliases, proposedPieceName, textValue, dateFor } from './views.js';
+import { validatedCompany, partyHistoryMarkup, aliasEditorMarkup, citationListMarkup, companySearchResultMarkup, documentResource, documentTitle, entityKinds, escapeHtml, kindLabels, natureOptionsMarkup, nodeVariants, parseAliases, proposedPieceName, textValue, dateFor } from './views.js';
 import { knowledgeApi } from './api.js';
 import { pieceStatements, partyEntities } from './okf.js';
 import { askChat } from './chat-pick.js';
 import type { CompanySearchResult } from './api.js';
-import { buildCompanyValidationOperations } from './company-search.js';
+import { partyHistoryOperations } from './party-history.js';
+import { buildCompanyValidationOperations, mapDirectorDates, matchingAddress } from './company-search.js';
 import { citableEntities, citationSource, citationsOfEntity, citationsOfMention, pieceMentionOperations } from './citations.js';
 import type { PendingCitation } from './citations.js';
 import { deleteEntityOperations, removedAliasOperations } from './exclusions.js';
@@ -71,10 +72,10 @@ export function askDeleteEntity(root: HTMLElement, label: string): Promise<Delet
   return new Promise((resolve) => {
     const layer = overlay(root, `
       <div class="pmd-confirm">
-        <h2 class="pmd-title piecemaker-display">Supprimer cet élément et ses relations ?</h2>
+        <h2 class="pmd-title piecemaker-display">Que faire de cet élément ?</h2>
         <div class="pmd-confirm-choices">
           <button type="button" class="pmd-confirm-choice" data-delete-scope="dossier"><strong>Exclure de ce dossier</strong><small>« ${escapeHtml(label)} » est supprimé et l’analyse ne le recréera plus dans ce dossier.</small></button>
-          <button type="button" class="pmd-confirm-choice" data-delete-scope="tous"><strong>Ajouter à la liste des exclusions</strong><small>« ${escapeHtml(label)} » n’est plus jamais pseudonymisé, dans aucun dossier.</small></button>
+          <button type="button" class="pmd-confirm-choice" data-delete-scope="tous"><strong>Ne plus pseudonymiser pour l’IA</strong><small>La fiche et ses liens sont conservés. Dans tous les dossiers, l’IA recevra « ${escapeHtml(label)} » en clair.</small></button>
         </div>
         <div class="pmd-form-actions">
           <button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-close>Annuler</button>
@@ -103,8 +104,9 @@ export async function deleteEntity(root: HTMLElement, node: KnowledgeNode, varia
   if (scope === 'tous') {
     const { terms } = await knowledgeApi.institutionalTerms();
     if (!terms.includes(node.label)) await knowledgeApi.saveInstitutionalTerms([...terms, node.label]);
+  } else {
+    await save(deleteEntityOperations(node.id, [node.label, ...variants]));
   }
-  await save(deleteEntityOperations(node.id, [node.label, ...variants], scope));
   return true;
 }
 
@@ -286,20 +288,10 @@ function companyIdentitySearch(root: HTMLElement, query: string, apply: (result:
       if (!layer.isConnected) return;
       status.textContent = response.results.length ? `${response.results.length} société${response.results.length > 1 ? 's' : ''} proposée${response.results.length > 1 ? 's' : ''}` : 'Aucune société trouvée. Essayez un autre nom ou un SIREN.';
       results.innerHTML = response.results.map((result, index) => companySearchResultMarkup(result, '', index)).join('');
-      results.querySelectorAll<HTMLButtonElement>('[data-company-result]').forEach((choice) => choice.addEventListener('click', async (event) => {
+      results.querySelectorAll<HTMLButtonElement>('[data-company-result]').forEach((choice) => choice.addEventListener('click', (event) => {
         event.stopPropagation();
-        const choices = results.querySelectorAll<HTMLButtonElement>('[data-company-result]');
-        choices.forEach((entry) => { entry.disabled = true; });
-        button.disabled = true;
-        try {
-          await apply(response.results[Number(choice.dataset.companyResult)]);
-          layer.remove();
-        } catch (error) {
-          status.textContent = error instanceof Error ? error.message : 'Validation impossible.';
-          status.classList.add('pmd-error');
-          choices.forEach((entry) => { entry.disabled = false; });
-          button.disabled = false;
-        }
+        layer.remove();
+        void apply(response.results[Number(choice.dataset.companyResult)]);
       }));
     } catch (error) {
       if (!layer.isConnected) return;
@@ -335,7 +327,7 @@ export function partyTypePicker(root: HTMLElement, side: 'client' | 'adversaire'
 const AUTHOR_STATUS: Record<string, string> = { human: 'Validé', agent: 'À vérifier' };
 const authorStatus = (data: Record<string, unknown> | undefined): string => AUTHOR_STATUS[textValue(data?.auteur)] || 'À trier';
 
-export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNode | null, save: (operations: KnowledgeUpdateOperation[]) => Promise<void>, defaults: PartyEditorDefaults = {}): void {
+export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNode | null, save: (operations: KnowledgeUpdateOperation[], projectId?: string) => Promise<void>, defaults: PartyEditorDefaults = {}): HTMLElement {
   const id = node?.id || `manual:${crypto.randomUUID()}`;
   const selectedKind = node?.kind || defaults.kind || 'person';
   const selectedSide = node ? (node.data.partySide === 'client' || node.data.partySide === 'adversaire' ? node.data.partySide : 'tiers') : defaults.partySide || 'client';
@@ -356,16 +348,21 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     const relatedNode = nodesById.get(relatedNodeId);
     return { relation, index, relatedNode, relatedNodeId };
   }).filter((entry) => entry.relation.relation !== 'mentions' && (entry.relatedNode?.kind === 'person' || entry.relatedNode?.kind === 'company'));
+  const directors = profileLinks.filter(({ relation }) => selectedKind === 'company' && relation.fromNodeId === id && relation.relation.toLowerCase() === 'dirigeant');
+  const otherLinks = profileLinks.filter((entry) => !directors.includes(entry));
+  const directorDate = (value: unknown) => `<label>Entrée en fonctions<input class="pmd-input" type="date" name="directorStart" value="${escapeHtml(textValue(value))}"></label>`;
   const mentionCount = relations.filter((relation) => relation.relation === 'mentions').length;
   const entityCitations = node ? citationsOfEntity(data.graph.citations, node.id) : [];
   const linkTargets = data.graph.nodes.filter((entry) => entry.id !== id && (entry.kind === 'person' || entry.kind === 'company'));
+  const directorTargets = linkTargets.filter((entry) => !directors.some(({ relatedNodeId }) => relatedNodeId === entry.id));
+  const history = partyHistoryMarkup(node, data.graph);
   const involvedPremises = node ? partyEntities(data.okf ?? null, node.id.replace(/^entity:/, '')) : [];
   const layer = modal(root, `
     <div class="pmd-profile-editor" data-kind="${selectedKind}" data-side="${selectedSide}">
     <form class="pmd-form" data-node-form>
       <header class="pmd-profile-identity">
         <span class="pmd-profile-avatar" data-profile-avatar>${selectedKind === 'company' ? profileCompanyIcon : profilePersonIcon}</span>
-        <div class="pmd-profile-identity-copy"><span class="pmd-profile-eyebrow" data-profile-role>${roleLabels[selectedSide]}</span>${node ? `<span class="pmd-profile-kind">${authorStatus(node.data)}</span>` : ''}<strong data-profile-name>${escapeHtml(node?.label || 'Nouvel élément')}</strong><span class="pmd-profile-kind" data-profile-kind>${escapeHtml(kindLabels[selectedKind])}</span></div>
+        <div class="pmd-profile-identity-copy"><span class="pmd-profile-eyebrow" data-profile-role>${roleLabels[selectedSide]}</span>${node && node.data.auteur !== 'human' ? `<span class="pmd-profile-kind">${authorStatus(node.data)}</span>` : ''}<strong data-profile-name>${escapeHtml(node?.label || 'Nouvel élément')}</strong><span class="pmd-profile-kind" data-profile-kind>${escapeHtml(kindLabels[selectedKind])}</span></div>
         <span class="pmd-profile-watermark">${profileCompanyIcon}</span>
         <button type="button" class="pmd-icon-button pmd-profile-close" data-close aria-label="Fermer">×</button>
       </header>
@@ -377,6 +374,12 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
         <label>Forme sociale<span class="pmd-profile-field">${profileFileIcon}<input class="pmd-input" name="legalForm" value="${escapeHtml(textValue(node?.data.legalForm))}" placeholder="—"></span></label>
         <label>Numéro SIREN<span class="pmd-profile-field">${profileSirenIcon}<input class="pmd-input" name="siren" inputmode="numeric" autocomplete="off" value="${escapeHtml(linkedSirenNode?.label || '')}" placeholder="9 chiffres"></span><div class="pmd-siren-suggestions" data-siren-suggestions hidden></div></label>
         <label class="pmd-profile-capital">Capital social<span class="pmd-profile-field"><input class="pmd-input" name="capital" value="${escapeHtml(textValue(node?.data.capital))}" placeholder="Montant et devise"></span></label>
+        ${history?.registry || ''}
+        <div class="pmd-directors pmd-relation-list" data-directors>
+          ${directors.map(({ relation, index, relatedNode }) => `<div class="pmd-relation-row" data-director="${index}"><span class="pmd-relation-copy"><span class="pmd-relation-type">${escapeHtml(textValue(relation.data.role) || 'Dirigeant')}</span><strong class="pmd-relation-target">${escapeHtml(relatedNode?.label)}</strong></span>${directorDate(relation.data.startDate)}<button type="button" class="pmd-relation-remove" data-unlink="${index}" aria-label="Retirer ${escapeHtml(relatedNode?.label)}">×</button></div>`).join('')}
+          <button type="button" class="pmd-button piecemaker-button piecemaker-button--glass piecemaker-button--sm" data-add-director>＋ Ajouter un dirigeant</button>
+          <template data-director-template><div class="pmd-relation-row" data-director=""><label>Dirigeant<select class="pmd-select" name="director" required><option value="">Choisir un profil…</option><option value="__new__">Nouvelle personne…</option>${directorTargets.map((entry) => `<option value="${escapeHtml(entry.id)}">${escapeHtml(entry.label)}</option>`).join('')}</select></label><label hidden>Nom<input class="pmd-input" name="directorName" pattern=".*\\S.*" disabled required></label>${directorDate('')}<button type="button" class="pmd-relation-remove" aria-label="Retirer ce dirigeant">×</button></div></template>
+        </div>
       </div>
       </div>
       <div class="pmd-profile-role-fields">
@@ -384,6 +387,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       <label data-position-field>Position<select class="pmd-select" name="position">${positionOptions(selectedPosition)}</select></label>
       </div>
       </section>
+      ${history ? `<section class="pmd-form-section pmd-profile-section pmd-party-history"><h3>${profileFileIcon}Historique judiciaire</h3>${history.judicial}</section>` : ''}
       <section class="pmd-form-section pmd-profile-section"><h3>${profileTagIcon}Anonymisation</h3>
       <div class="pmd-profile-info">
       <label>Nom principal<span class="pmd-profile-field">${profileTagIcon}<input class="pmd-input" name="label" value="${escapeHtml(node?.label || '')}" required></span></label>
@@ -392,7 +396,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       </div>
       </section>
       <section class="pmd-form-section pmd-profile-section"><h3>${profileTagIcon}Liens</h3>
-      ${profileLinks.length ? `<div class="pmd-current-relations"><div class="pmd-relation-list">${profileLinks.map(({ relation, index, relatedNode, relatedNodeId }) => {
+      ${otherLinks.length ? `<div class="pmd-current-relations"><div class="pmd-relation-list">${otherLinks.map(({ relation, index, relatedNode, relatedNodeId }) => {
         const relatedLabel = relatedNode?.label || relatedNodeId;
         const relatedKind = relatedNode?.kind === 'person' ? 'Personne physique' : 'Personne morale';
         return `<div class="pmd-relation-row"><span class="pmd-relation-copy"><span class="pmd-relation-type">${escapeHtml(relationLabel(relation.relation))}</span><strong class="pmd-relation-target">${escapeHtml(relatedLabel)}</strong><small class="pmd-relation-kind">${escapeHtml(relatedKind)} · ${authorStatus(relation.data)}</small></span><button type="button" class="pmd-relation-remove" data-unlink="${index}" aria-label="Supprimer le lien ${escapeHtml(relationLabel(relation.relation))} avec ${escapeHtml(relatedLabel)}">×</button></div>`;
@@ -422,6 +426,19 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     } finally {
       button.disabled = false;
     }
+  });
+  const addDirector = layer.querySelector<HTMLButtonElement>('[data-add-director]');
+  addDirector?.addEventListener('click', () => {
+    const row = layer.querySelector<HTMLTemplateElement>('[data-director-template]')!.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    row.querySelector('button')!.addEventListener('click', () => row.remove());
+    addDirector.before(row);
+    const select = row.querySelector('select')!;
+    const name = row.querySelector<HTMLInputElement>('[name="directorName"]')!;
+    select.onchange = () => {
+      select.setCustomValidity('');
+      name.disabled = name.parentElement!.hidden = select.value !== '__new__';
+    };
+    select.focus();
   });
   const removals = new Set<number>();
   bindAliasEditors(layer);
@@ -458,6 +475,10 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
   kindSelect?.addEventListener('change', () => {
     if (!companyFields || !kindSelect) return;
     companyFields.hidden = kindSelect.value !== 'company';
+    companyFields.querySelectorAll<HTMLSelectElement>('[name="director"]').forEach((select) => {
+      select.disabled = companyFields.hidden;
+      select.closest('[data-director]')!.querySelector<HTMLInputElement>('[name="directorName"]')!.disabled = companyFields.hidden || select.value !== '__new__';
+    });
     if (identitySearchButton) identitySearchButton.hidden = companyFields.hidden;
     if (kindSelect.value === 'company') renderSirenSuggestions();
   });
@@ -507,10 +528,43 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
     companyIdentitySearch(root, query, async (result) => {
       const form = new FormData(layer.querySelector<HTMLFormElement>('[data-node-form]')!);
       const currentNode = node ? { ...node, label: textValue(form.get('label')).trim(), aliases: parseAliases(form.get('aliases')) } : null;
-      await save(buildCompanyValidationOperations(result, {
-        nodeId: id, node: currentNode, partySide: textValue(form.get('partySide')) as PartySide, position: textValue(form.get('position')), legalForm: textValue(form.get('legalForm')), capital: textValue(form.get('capital')), maskedCode: maskedEdited ? textValue(form.get('masked')).trim() : undefined,
-      }, data.graph));
-      layer.remove();
+      const projectId = data.graph.projectId;
+      let profile = layer;
+      const status = document.createElement('p');
+      status.className = 'pmd-form-note';
+      status.setAttribute('role', 'status');
+      const showProgress = (message: string) => {
+        status.textContent = message;
+        profile.querySelector('.pmd-profile-identity')!.after(status);
+        profile.querySelectorAll<HTMLElement>('section, .pmd-form-actions').forEach((part) => { part.inert = true; });
+      };
+      const refresh = async () => {
+        const graph = await knowledgeApi.graph(projectId);
+        const company = validatedCompany(graph, id, result);
+        if (profile.isConnected) {
+          profile.remove();
+          profile = nodeEditor(root, { ...data, graph }, company, save);
+        }
+        return company;
+      };
+      try {
+        showProgress('Enregistrement de la fiche…');
+        await save(buildCompanyValidationOperations(result, {
+          nodeId: id, node: currentNode, partySide: textValue(form.get('partySide')) as PartySide, position: textValue(form.get('position')), legalForm: textValue(form.get('legalForm')), capital: textValue(form.get('capital')), maskedCode: maskedEdited ? textValue(form.get('masked')).trim() : undefined,
+        }, data.graph), projectId);
+        const company = await refresh();
+        showProgress('Recherche BODACC et jurisprudence…');
+        const history = await knowledgeApi.searchBodacc('', result.siren, result.fields.siret, result.name);
+        const graph = await knowledgeApi.graph(projectId);
+        const current = graph.nodes.find((entry) => entry.id === company.id);
+        if (!current || current.updatedAt !== company.updatedAt) throw new Error('La fiche a changé. Relancez la recherche.');
+        await save(partyHistoryOperations(graph, current, history, result), projectId);
+        if (profile.isConnected) await refresh();
+      } catch (error) {
+        profile.querySelectorAll<HTMLElement>('section, .pmd-form-actions').forEach((part) => { part.inert = false; });
+        status.classList.add('pmd-error');
+        status.textContent = error instanceof Error ? error.message : 'Recherche impossible.';
+      }
     });
   });
   relationSelect?.addEventListener('change', () => {
@@ -551,19 +605,45 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       const relation = relations[index];
       operations.push({ op: 'unlink', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation } });
     }
-    for (const { index, relation } of profileLinks) if (!removals.has(index)) operations.push({ op: 'link', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation, data: relation.data } });
+    for (const { index, relation } of otherLinks) if (!removals.has(index)) operations.push({ op: 'link', link: { fromNodeId: relation.fromNodeId, toNodeId: relation.toNodeId, relation: relation.relation, data: relation.data } });
+    const selectedDirectors = new Set<string>();
+    const directorCodes = codeRegistry([...data.graph.nodes.map(nodeCode), ...data.graph.mappings.map((entry) => entry.masked), ...(data.graph.reservedCodes || [])]);
+    for (const row of Array.from(layer.querySelectorAll<HTMLElement>('[data-director]'))) {
+      const existing = row.dataset.director ? relations[Number(row.dataset.director)] : undefined;
+      const select = row.querySelector('select');
+      let toNodeId = existing?.toNodeId || select?.value;
+      if (!toNodeId || (!existing && kind !== 'company')) continue;
+      if (toNodeId === '__new__') {
+        const name = row.querySelector<HTMLInputElement>('[name="directorName"]')!.value.trim();
+        if (!name) return;
+        const code = directorCodes.next('PERSONNE_PHYSIQUE');
+        toNodeId = `entity:${code}`;
+        operations.push({ op: 'upsertNode', node: { id: toNodeId, kind: 'person', label: name, aliases: [], data: { code } } });
+        operations.push({ op: 'upsertMapping', mapping: { nodeId: toNodeId, real: name, masked: code } });
+      }
+      if (selectedDirectors.has(toNodeId) && select) {
+        select.setCustomValidity('Ce dirigeant est déjà sélectionné.');
+        select.reportValidity();
+        return;
+      }
+      selectedDirectors.add(toNodeId);
+      const startDate = row.querySelector<HTMLInputElement>('[name="directorStart"]')!.value;
+      const linkData = { ...existing?.data, startDate: startDate || null };
+      operations.push({ op: 'link', link: { fromNodeId: id, toNodeId, relation: existing?.relation || 'dirigeant', data: linkData } });
+    }
+    mapDirectorDates(data.graph, operations);
     const target = textValue(form.get('target'));
     const selectedRelation = textValue(form.get('relation')).trim();
     const customRelation = textValue(form.get('customRelation')).trim();
     const relation = selectedRelation === '__custom__' ? customRelation : selectedRelation;
     if (selectedRelation === '__custom__' && customRelation) customRelationOptions.add(customRelation);
-    if (target && relation) operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: target, relation } });
+    if (target && relation && !(relation.toLowerCase() === 'dirigeant' && selectedDirectors.has(target))) operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: target, relation } });
     if (sirenNode && !data.graph.links.some((link) => link.fromNodeId === id && link.toNodeId === sirenNode.id && link.relation.toLocaleLowerCase() === 'siren')) operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: sirenNode.id, relation: 'SIREN' } });
     const address = cleanSelection(textValue(form.get('address')));
     if (address !== cleanSelection(linkedAddressNode?.label || '')) {
       if (linkedAddress) operations.push({ op: 'unlink', link: { fromNodeId: nodeId, toNodeId: linkedAddress.toNodeId, relation: linkedAddress.relation } });
       if (address) {
-        const existingAddress = data.graph.nodes.find((entry) => entry.kind === 'address' && [entry.label, ...entry.aliases].some((value) => cleanSelection(value).toLocaleLowerCase('fr-FR') === address.toLocaleLowerCase('fr-FR')));
+        const existingAddress = matchingAddress(data.graph.nodes, address);
         let addressId = existingAddress?.id;
         if (!addressId) {
           const addressCode = codeRegistry([code, ...data.graph.nodes.map(nodeCode), ...data.graph.mappings.map((entry) => entry.masked), ...(data.graph.reservedCodes || [])]).next('ADRESSE');
@@ -573,6 +653,9 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
         }
         operations.push({ op: 'link', link: { fromNodeId: nodeId, toNodeId: addressId, relation: 'adresse' } });
       }
+    }
+    if (nodeData.capital && nodeData.capital !== node?.data.capital) {
+      operations.push(...partyHistoryOperations(data.graph, { id: nodeId, kind, label, aliases: savedAliases, data: nodeData }, null));
     }
     if (syncCode) operations.push({ op: 'syncPartyCode', nodeId, customCode });
     try {
@@ -584,6 +667,7 @@ export function nodeEditor(root: HTMLElement, data: ViewData, node: KnowledgeNod
       errorSlot.hidden = false;
     }
   });
+  return layer;
 }
 
 type HighlightCategory = 'client' | 'adverse' | 'tiers' | 'date' | 'premise';

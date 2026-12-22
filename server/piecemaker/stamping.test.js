@@ -61,12 +61,33 @@ test('stamp routes save a stamp, create numbered PDFs and retain the original do
     });
     return { status: response.status, body: await response.json() };
   };
+  const agent = pieces => request('/stamping', { folder, pieces, language: 'en' });
+  fs.writeFileSync(path.join(folder, 'example.txt'), 'Example');
+  fs.symlinkSync(path.join(home, 'projects.json'), path.join(folder, 'outside.txt'));
+  const outside = ['../components/projects.json', path.join(folder, 'example.txt'), 'sub/../example.txt', 'outside.txt'];
+  const missing = ['missing.pdf', '.'];
+  const outsideError = `Paths outside the case: ${JSON.stringify(outside)}. Use paths relative to the case root, without the case folder.`;
+  const missingError = `Files not found in the case: ${JSON.stringify(missing)}. Remove them from the list, or ask the lawyer to add the files.`;
+  const checkPaths = async (invalid, expected) => {
+    const result = await agent(['example.txt', ...invalid]);
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error, expected);
+    assert.equal(fs.existsSync(path.join(folder, 'Pièces tamponnées')), false);
+    assert.equal(fs.existsSync(path.join(folder, '.piecemaker', 'last-stamping.json')), false);
+  };
+  await checkPaths([...missing, ...outside], `${outsideError}\n${missingError}`);
+  assert.equal((await agent(['example.txt'])).body.error, 'No stamp is set. Ask the lawyer to create the stamp in the Bordereau pane, then call stamp_exhibits again.');
   assert.equal((await request('/tampon/load')).status, 404);
   assert.equal((await request('/tampon/save', { tamponImage: 'data:image/png;base64,aW52YWxpZA==' })).status, 400);
   const image = `data:image/png;base64,${png.toString('base64')}`;
   assert.equal((await request('/tampon/save', { tamponImage: image })).status, 200);
   assert.equal((await request('/tampon/load')).body.tamponImage, image);
 
+  await checkPaths(outside, outsideError);
+  await checkPaths(missing, missingError);
+  assert.equal((await agent(['example.txt'])).body.message, 'Stamped exhibits: 1 in Pièces tamponnées/');
+  const lastAgentRun = await request(`/stamping/last?folder=${encodeURIComponent(folder)}`);
+  assert.match(lastAgentRun.body.message, /^Tamponnage terminé/);
   const original = await PDFDocument.create();
   original.addPage([595, 842]).drawText('Document fictif ZETABIO');
   original.addPage([595, 842]).drawText('Seconde page fictive');
@@ -74,6 +95,17 @@ test('stamp routes save a stamp, create numbered PDFs and retain the original do
   fs.writeFileSync(path.join(folder, 'note.md'), 'Document fictif : ZETABIO.');
   fs.writeFileSync(path.join(folder, 'image.png'), png);
   const pieces = ['preuve.pdf', 'note.md', 'image.png'];
+  await t.test('a shorter exhibit list reports older PDFs without changing them', async () => {
+    assert.equal((await agent(['preuve.pdf', 'note.md'])).status, 200);
+    const output = path.join(folder, 'Pièces tamponnées');
+    const older = path.join(output, 'Pièce n°2.pdf');
+    const before = hash(older);
+    fs.writeFileSync(path.join(output, 'draft.pdf'), 'Example');
+    const result = await agent(['preuve.pdf']);
+    assert.equal(result.body.message, 'Stamped exhibits: 1 in Pièces tamponnées/\nOlder files remain: Pièce n°2.pdf. Ask the lawyer whether to delete them.');
+    assert.equal(hash(older), before);
+    assert.equal(fs.readFileSync(path.join(output, 'draft.pdf'), 'utf8'), 'Example');
+  });
   if (process.env.PIECEMAKER_STAMP_OFFICE === '1') pieces.push(...await officeFixtures(folder));
   const hashes = pieces.map(file => hash(path.join(folder, file)));
   const stamped = await request('/stamping', { folder, pieces });

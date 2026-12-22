@@ -2,7 +2,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 
 import { brainDossiers, generateLibrary } from './generate.js';
-import { linkProject, readConcept, readLibrary, writeConcept } from './read.js';
+import { linkProject, readConcept, readLibrary, wordTemplates, writeConcept } from './read.js';
 import { openSource } from './source.js';
 import type { Git } from './source.js';
 
@@ -36,6 +36,13 @@ export function createLegalOkfRouter({ home, brainRoot, git }: LibraryOptions) {
     return { ...snapshot(), syncError: attempt && typeof attempt === 'object' && 'error' in attempt ? attempt.error : null };
   }));
   router.post('/sync', (_request, response) => send(response, async () => { await source.sync(); return snapshot(); }));
+  router.get('/word-templates', (_request, response) => send(response, () => wordTemplates(source.bundle())));
+  router.get('/word-templates/:file', (request, response) => {
+    const bundle = source.bundle();
+    const template = wordTemplates(bundle).find(({ file }) => file === request.params.file);
+    if (!template) return response.sendStatus(404);
+    response.download(`assets/${template.file}`, template.file, { root: bundle });
+  });
   router.get('/concept', (request: Request, response) => send(response, () => readConcept(source.bundle(), request.query.id)));
   router.put('/concept', (request: Request, response) => send(response, () => writeConcept(source.bundle(), request.body?.id, request.body?.content)));
   router.put('/link', (request: Request, response) => send(response, () => {

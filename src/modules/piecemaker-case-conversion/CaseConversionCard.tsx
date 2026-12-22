@@ -1,6 +1,7 @@
 import { FileCog, Loader2, ShieldAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import type { ReviewState } from '@piecemaker/mapping-review';
 import { requestWorkspacePanel } from '@/modules/piecemaker-workspace-tabs';
 import { pmGet } from '@/piecemaker/dossier/api';
 import {
@@ -57,6 +58,7 @@ function ProjectConversionCard({ project }: { project: CaseRef }) {
   const [dismissed, setDismissed] = useState(false);
   const [status, setStatus] = useState<CaseStatus | null>(null);
   const [launching, setLaunching] = useState(false);
+  const [review, setReview] = useState<ReviewState | null>(null);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const jobs = useSyncExternalStore(subscribeTrackedAnonymizationJobs, getTrackedAnonymizationJobs);
@@ -98,6 +100,30 @@ function ProjectConversionCard({ project }: { project: CaseRef }) {
       return refresh();
     });
   }, [running, project, refresh]);
+
+  useEffect(() => {
+    let active = true;
+    let lastRequest: string | undefined;
+    let timer: number;
+    const refreshReview = async () => {
+      try {
+        const models = Object.fromEntries(['claude', 'codex', 'mistral'].map(provider => [provider, localStorage.getItem(provider + '-model') || '']));
+        const state = await pmGet<ReviewState>('/knowledge/review/status', { projectId: project.projectId, models: JSON.stringify(models) });
+        if (!active) return;
+        setReview(state.status === 'idle' || state.status === 'empty' ? null : state);
+        if (state.status === 'choice' && state.requestId !== lastRequest) {
+          lastRequest = state.requestId;
+          openMappingReview(project.fullPath);
+        }
+      } catch {
+        if (active) setReview(null);
+      } finally {
+        if (active) timer = window.setTimeout(refreshReview, EXTERNAL_JOB_POLL_MS);
+      }
+    };
+    void refreshReview();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [project]);
 
   const waitingForConversion = Boolean(status?.aConvertir && !running);
   useEffect(() => {
@@ -191,7 +217,7 @@ function ProjectConversionCard({ project }: { project: CaseRef }) {
     );
   }
 
-  if (!status.revoirMapping) return null;
+  if (!status.revoirMapping && !review) return null;
 
   return (
     <section className="mx-auto mb-2 w-full max-w-[54.25rem] px-4" data-piecemaker-case-conversion="review">
@@ -199,7 +225,7 @@ function ProjectConversionCard({ project }: { project: CaseRef }) {
         <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <span className="min-w-0 flex-1 text-sm">
           <span className="font-medium">{finished ? 'Conversion terminée.' : 'Mapping à valider.'}</span>{' '}
-          <span className="text-muted-foreground">Relisez et validez le mapping d’anonymisation du dossier.</span>
+          <span className="text-muted-foreground">{review?.message || 'Relisez et validez le mapping d’anonymisation du dossier.'}</span>
         </span>
         <Button size="sm" onClick={() => openMappingReview(project.fullPath)}>
           Relire le mapping

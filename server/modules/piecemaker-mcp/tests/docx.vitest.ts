@@ -46,7 +46,7 @@ it('relie deux notes par le MCP et retrouve les mêmes sources après renommage 
     if (checked.refused) throw new Error(checked.message);
     const result = checked.result.content[0];
     if (result.type !== 'text') throw new Error('Résultat de vérification inattendu.');
-    expect(JSON.parse(result.text)).toMatchObject({ counts: { vert: 2 }, anomalies: [] });
+    expect(JSON.parse(result.text)).toMatchObject({ counts: { verified: 3, warning: 0, error: 0 }, issues: [] });
     const url = `http://127.0.0.1:${address.port}/docx-note-citations?projectId=test&path=Copie-renommee.docx`;
     const detail = await (await fetch(url + '&type=footnote&id=11')).json();
     expect(detail).toMatchObject({ sources: [{ quotes: [{ quote: 'Première phrase' }, { quote: 'Seconde phrase' }] }] });

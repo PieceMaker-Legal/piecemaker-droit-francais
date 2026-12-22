@@ -10,6 +10,7 @@ import type { AnyRecord, NormalizedMessage, ProviderRuntimeContext, ProviderRunt
 import { appendFilesInputTag } from '@/shared/index.js';
 import { AppError, buildDefaultProviderCurrentActiveModel, createCompleteMessage, createNormalizedMessage } from '@/shared/utils.js';
 import { getConnection } from '@/modules/database/index.js';
+import { setVibeUserEnvironment } from '@/modules/providers/list/mistral/mistral-runtime.provider.js';
 
 import { unifiedMcpSession } from '../orchestrator-mcp.js';
 import type { UnifiedMcpLaunch, UnifiedMcpRuntime } from '../unified-mcp-runtime.js';
@@ -106,11 +107,27 @@ export function mistralAccountConnected(): boolean {
   }
 }
 
+/**
+ * Mistral answers through the Vibe CLI so that usage counts against the plan's
+ * Vibe allowance: Mistral bills calls from other clients, this SDK included,
+ * as API usage. PieceMaker's sign-in key is handed to Vibe. Conversations
+ * started with the SDK runtime keep it, since Vibe cannot resume them.
+ */
 export function installMistralSdk(provider: IProvider, home: string, unified?: UnifiedMcpRuntime) {
   const models = MISTRAL_STATIC_MODELS;
   provider.models.getSupportedModels = async () => models;
   provider.models.getCurrentActiveModel = async () => buildDefaultProviderCurrentActiveModel(models);
-  provider.auth.getStatus = async () => ({ installed: true, installedVersion: null, authenticated: mistralAccountConnected(), provider: 'mistral', email: null, method: 'sdk' });
+  const vibeAuth = provider.auth.getStatus.bind(provider.auth);
+  setVibeUserEnvironment((userId): Record<string, string> => {
+    const id = Number(userId);
+    const apiKey = Number.isSafeInteger(id) && id > 0 ? mistralSdkAuth.apiKey(id) : null;
+    return apiKey ? { MISTRAL_API_KEY: apiKey, VIBE_CLI_OIDC_ENABLED: '0' } : {};
+  });
+  provider.auth.getStatus = async () => {
+    const vibe = await vibeAuth();
+    const connected = mistralAccountConnected();
+    return { ...vibe, authenticated: connected || vibe.authenticated, method: connected ? 'browser' : vibe.method, ...(connected && vibe.installed ? { error: undefined } : {}) };
+  };
   const history = createMistralHistory(home);
   const legacyHistory = provider.sessions.fetchHistory.bind(provider.sessions);
   provider.sessions.fetchHistory = async (sessionId, options = {}) => {
@@ -121,7 +138,7 @@ export function installMistralSdk(provider: IProvider, home: string, unified?: U
     const start = limit === null ? 0 : Math.max(0, end - limit);
     return { messages: record.transcript.slice(start, end).map(message => ({ ...message, sessionId })), total: record.transcript.length, hasMore: start > 0, offset, limit, ...(record.tokenUsage ? { tokenUsage: record.tokenUsage } : {}) };
   };
-  const runtime = createMistralSdkRuntime(
+  const sdk = createMistralSdkRuntime(
     history,
     async id => (await legacyHistory(id)).messages,
     home,
@@ -131,6 +148,16 @@ export function installMistralSdk(provider: IProvider, home: string, unified?: U
         createMistralTools(cwd, disabledSkills, signal, userHome, unifiedLaunch, agentType, sessionContext, unified)
       : createMistralTools,
   );
+  const vibe = provider.runtime;
+  const runtime: IProviderRuntime = {
+    run(command, options, writer, context) {
+      const native = context.resolveProviderSessionId(options.sessionId);
+      return (native?.startsWith('mistral-sdk-') ? sdk : vibe).run(command, options, writer, context);
+    },
+    async abort(sessionId) {
+      return await vibe.abort(sessionId) || sdk.abort(sessionId);
+    },
+  };
   Object.assign(provider, { runtime, fork: createMistralSdkFork(history) });
 }
 

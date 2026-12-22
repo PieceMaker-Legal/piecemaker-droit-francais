@@ -4,6 +4,7 @@ import type { App, View } from './app.js';
 import { confirmDialog, errorMessage, escapeHtml, flagDot, formatDate, downloadBase64, openModal, renderMarkdown, toast } from './dom.js';
 import { anonymizationProxyOrigin, caseFiles, loadModels } from './host.js';
 import type { ModelOption } from './host.js';
+import { RESIZE_HANDLE } from './column-resize.js';
 import { openDocumentsDrawer } from './documents-drawer.js';
 import { nextSort, sortBy, sortButton } from './ordering.js';
 import type { SortState } from './ordering.js';
@@ -256,7 +257,7 @@ export function createReviewView(app: App, project: string, file: string, onBack
       <div class="ptr-review-body">
         <div class="ptr-table-wrap">
           <table class="ptr-table">${chronology ? `<caption class="ptr-chronology-caption" data-chronology>Chronologie : ${shownRows.length} pièce${shownRows.length > 1 ? 's' : ''} sur ${review.rows.length} ligne${review.rows.length > 1 ? 's' : ''}, par date${dateColumn ? '' : ' (aucune colonne Date)'}</caption>` : ''}
-            <thead><tr><th scope="col"><div class="ptr-th-sortable"><span>${research ? 'Décision' : 'Document'}</span>${sortButton(sort, 'label', 'document')}</div></th>${extra ? `<th scope="col">${escapeHtml(extra.title)}</th>` : ''}${review.columns.map(columnHeading).join('')}<th scope="col" class="ptr-add-col"><button type="button" class="ptr-add" data-add-questions title="Ajouter des questions (colonnes)">+ Question</button>${research || classification ? '' : ' <button type="button" class="ptr-add" data-add-classification title="Ajouter la colonne de classement dans l’arborescence du dossier">+ Classement</button>'}</th></tr></thead>
+            <thead><tr><th scope="col"><div class="ptr-th-sortable"><span>${research ? 'Décision' : 'Document'}</span>${sortButton(sort, 'label', 'document')}</div>${RESIZE_HANDLE}</th>${extra ? `<th scope="col">${escapeHtml(extra.title)}</th>` : ''}${review.columns.map(columnHeading).join('')}<th scope="col" class="ptr-add-col"><button type="button" class="ptr-add" data-add-questions title="Ajouter des questions (colonnes)">+ Question</button>${research || classification ? '' : ' <button type="button" class="ptr-add" data-add-classification title="Ajouter la colonne de classement dans l’arborescence du dossier">+ Classement</button>'}</th></tr></thead>
             <tbody>${sortBy(shownRows, order, (row, key) => key === 'label' ? documentTitle(review, row) : review.cells[row.id]?.[key.slice(1)]?.summary ?? '').map((row) => `
               <tr>
                 <td data-title-row="${escapeHtml(row.id)}"><div class="ptr-row-label">${escapeHtml(documentTitle(review, row))}</div>${documentTitleCell(review, row) ? citationLinks(documentTitleCell(review, row)!) : ''}${row.documents.length > 1 ? `<div class="ptr-row-status">${row.documents.length} documents</div>` : ''}${rowStatus(row)}${pieceStatus(row)}${sorting && row.piece ? `<button type="button" class="ptr-button" data-apply-row="${escapeHtml(row.id)}" style="margin-top:4px"${row.status === 'running' ? ' disabled' : ''}>Appliquer</button>` : ''}</td>${extra ? `<td class="ptr-row-extra">${extra.cell(row)}</td>` : ''}

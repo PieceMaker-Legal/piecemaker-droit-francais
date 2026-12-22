@@ -1,3 +1,4 @@
+import { bindMappingReview } from './mapping-review.js';
 import { isPieceRow, mountIndexAnalysis } from './index-analysis.js';
 import type { IndexChronology } from './index-analysis.js';
 import { editClassification } from './classification.js';
@@ -8,14 +9,15 @@ import { mountGraph } from './okf-graph.js';
 import type { OkfGraph } from './okf-graph.js';
 import { ficheCardMarkup } from './okf-card.js';
 import type { PendingProposals } from './okf.js';
+import { partyHistoryOperations } from './party-history.js';
 import { buildCompanyValidationOperations } from './company-search.js';
 import { askConfirm, askPrompt, bindAliasEditors, deleteEntity, documentEditor, institutionalTermsEditor, modal, nodeEditor, partyTypePicker } from './editors.js';
 import { removedAliasOperations } from './exclusions.js';
-import { partyCodeChange, partyRemovalOperations } from './party-codes.js';
+import { nodeCode, partyCodeChange, partyRemovalOperations } from './party-codes.js';
 import { PLUGIN_STYLES } from './styles.js';
-import { chronologyView, graphView, proposalBanner, documentResource, escapeHtml, linksMarkup, generalView, mappingView, nodeVariants, parseAliases, scanPercentLabel, scanProgress, shell } from './views.js';
+import { validatedCompany, chronologyView, graphView, proposalBanner, documentResource, escapeHtml, linksMarkup, generalView, mappingView, nodeVariants, parseAliases, scanPercentLabel, scanProgress, shell } from './views.js';
 import type { BodaccScanState, Tab, ViewData } from './views.js';
-import type { ScanJob } from './api.js';
+import type { CompanySearchResult, ScanJob } from './api.js';
 import type { KnowledgeUpdateOperation } from './types.js';
 import type { PartySide } from './party-codes.js';
 
@@ -110,7 +112,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     return Boolean(company && company.kind === 'company' && (company.data.partySide === 'client' || company.data.partySide === 'adversaire'));
   };
 
-  const searchBodaccCompany = async (companyId: string, siren: string, siret: string) => {
+  const searchBodaccCompany = async (companyId: string, siren: string, siret: string, registry?: CompanySearchResult) => {
     if (!designatedCompany(companyId)) return;
     const state = bodaccStates.get(companyId) || { status: 'idle' as const };
     if (!siren && !siret) {
@@ -125,9 +127,17 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     bodaccStates.set(companyId, state);
     render();
     try {
-      const result = await knowledgeApi.searchBodacc(context.project?.path || '', siren, siret);
+      const project = context.project;
+      const company = data?.graph.nodes.find((node) => node.id === companyId);
+      if (!project || !company) return;
+      const result = await knowledgeApi.searchBodacc(registry ? '' : project.path, siren, siret, registry?.name || company.label);
+      if (project.name !== context.project?.name) return;
+      const graph = await knowledgeApi.graph(project.name);
+      const current = graph.nodes.find((node) => node.id === companyId);
+      if (!current || current.updatedAt !== company.updatedAt || project.name !== context.project?.name) throw new Error('La fiche a changé. Relancez la recherche.');
+      await save(partyHistoryOperations(graph, current, result, registry));
       state.status = 'idle';
-      api.openFileInEditor(result.reportPath);
+      if (result.reportPath) api.openFileInEditor(result.reportPath);
     } catch (error) {
       state.status = 'error';
       state.error = error instanceof Error ? error.message : 'Recherche BODACC impossible.';
@@ -139,6 +149,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   const companySearchQuery = (companyId: string, siren: string, siret: string): string => {
     const company = data?.graph.nodes.find((node) => node.id === companyId);
     if (!company) return '';
+    if (siren || siret) return siren || siret;
     const pseudonymPattern = /^(?:CLIENT|ADVERSAIRE|PERSONNE_MORALE|PERSONNE_PHYSIQUE|PERS_MORALE|PERS_PHYSIQUE)(?:_|$)/;
     const mappedName = data?.graph.mappings.filter((mapping) => mapping.nodeId === companyId).map((mapping) => mapping.real.trim()).find((value) => value && !pseudonymPattern.test(value));
     const label = mappedName || (pseudonymPattern.test(company.label.trim()) ? '' : company.label.trim());
@@ -270,7 +281,8 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     if (job && job.state === 'running' && context.project?.name === projectId) await followScan(job);
   };
 
-  const save = async (operations: KnowledgeUpdateOperation[]) => {
+  const save = async (operations: KnowledgeUpdateOperation[], projectId?: string) => {
+    if (projectId && projectId !== context.project?.name) throw new Error('Le dossier a changé.');
     if (!context.project) return;
     viewCache.delete(context.project.name);
     await knowledgeApi.update(context.project.name, operations);
@@ -291,9 +303,12 @@ export function mount(container: HTMLElement, api: PluginApi): void {
   };
 
   const openRequestedMapping = () => {
-    if (!mappingRequested || !data || mappingRequested !== context.project?.path || root.querySelector('.pmd-modal')) return;
+    if (!mappingRequested || !data || mappingRequested !== context.project?.path) return;
+    const existing = root.querySelector('.pmd-mapping-dialog')?.closest('.pmd-modal');
+    if (!existing && root.querySelector('.pmd-modal')) return;
     mappingRequested = null;
-    openMapping();
+    if (existing) existing.dispatchEvent(new window.Event('pmd-review-request'));
+    else openMapping();
   };
 
   const openMapping = () => {
@@ -301,16 +316,25 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     const mappingData = data;
     const layer = modal(root, mappingView(mappingData, mappingValidated));
     bindAliasEditors(layer);
+    bindMappingReview(root, layer, mappingData.graph.projectId, async (date) => {
+      if (context.project?.name !== mappingData.graph.projectId) return;
+      mappingValidated = date;
+      viewCache.delete(mappingData.graph.projectId);
+      layer.remove();
+      await load();
+    });
     const operationsFromRow = (row: HTMLFormElement): KnowledgeUpdateOperation[] => {
       const node = mappingData.graph.nodes.find((candidate) => candidate.id === row.dataset.nodeId);
       if (!node) return [];
       const form = new FormData(row);
       const label = String(form.get('label') || '').trim();
-      const masked = String(form.get('masked') || '').trim();
       const aliases = parseAliases(form.get('aliases'));
       if (!label) return [];
       const mappings = mappingData.graph.mappings.filter((mapping) => mapping.nodeId === node.id);
-      const operations: KnowledgeUpdateOperation[] = [{ op: 'upsertNode', node: { id: node.id, kind: node.kind, label, aliases, data: node.data } }];
+      const masked = mappings[0]?.masked || nodeCode(node);
+      const data = node.kind === 'company' ? { ...node.data, legalForm: String(form.get('legalForm') || '').trim() } : node.data;
+      const operations: KnowledgeUpdateOperation[] = [{ op: 'upsertNode', node: { id: node.id, kind: node.kind, label, aliases, data } }];
+      if (!masked) return operations;
       for (const mapping of mappings) operations.push({ op: 'deleteMapping', mapping: { nodeId: node.id, real: mapping.real } });
       for (const real of [...new Set([label, ...aliases])]) operations.push({ op: 'upsertMapping', mapping: { nodeId: node.id, real, masked } });
       operations.push(...removedAliasOperations(node.id, [node.label, ...nodeVariants(node, mappingData.graph.mappings)], [label, ...aliases]));
@@ -556,6 +580,8 @@ export function mount(container: HTMLElement, api: PluginApi): void {
         button.disabled = true;
         void (async () => {
           try {
+            const projectId = context.project?.name;
+            button.textContent = 'Enregistrement…';
             const operations = buildCompanyValidationOperations(result, {
               nodeId: company.id,
               node: company,
@@ -564,13 +590,10 @@ export function mount(container: HTMLElement, api: PluginApi): void {
               legalForm: typeof company.data.legalForm === 'string' ? company.data.legalForm : '',
             }, data.graph);
             await save(operations);
-            const nextId = data?.graph.mappings.find((mapping) => mapping.real === (result.fields.legalName || result.name))?.nodeId || companyId;
-            const nextState = bodaccStates.get(companyId) || { status: 'idle' as const };
-            nextState.companySearchStatus = 'idle';
-            nextState.companySearchResults = [];
+            if (context.project?.name !== projectId) return;
+            const nextId = validatedCompany(data.graph, companyId, result).id;
             bodaccStates.delete(companyId);
-            bodaccStates.set(nextId, nextState);
-            await searchBodaccCompany(nextId, result.fields.siren || result.siren, result.fields.siret);
+            void searchBodaccCompany(nextId, result.siren, result.fields.siret, result);
           } catch (error) {
             const nextState = bodaccStates.get(companyId) || { status: 'idle' as const };
             nextState.companySearchStatus = 'error';
@@ -654,7 +677,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
         void save([{ op: 'unlink', link: { fromNodeId, toNodeId, relation } }]).catch(showError);
         return;
       }
-      const profile = ideView === 'parties' && !target.closest('button, a, input, select, textarea') && target.closest<HTMLElement>('[data-profile-id]');
+      const profile = ideView === 'parties' && !target.closest('button, a, input, select, textarea, .pmd-party-history') && target.closest<HTMLElement>('[data-profile-id]');
       if (profile) {
         const node = data?.graph.nodes.find((entry) => entry.id === profile.dataset.profileId);
         if (node) api.openFileInEditor(`piecemaker://identity/open/${encodeURIComponent(node.label)}`);
@@ -802,6 +825,7 @@ export function mount(container: HTMLElement, api: PluginApi): void {
     const changedTheme = next.theme !== context.theme;
     context = next;
     if (changedProject) {
+      root.querySelector('.pmd-mapping-dialog')?.closest('.pmd-modal')?.remove();
       closeIndex();
       data = null;
       proposals = undefined;

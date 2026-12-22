@@ -83,7 +83,8 @@ describe('company search validation', () => {
 
     expect(links.length).toBeGreaterThan(0);
     expect(citations).toHaveLength(links.length);
-    expect(citations.every((citation) => citation.source === 'Registre national des entreprises')).toBe(true);
+    expect(citations.find((citation) => citation.relation === 'registre')?.source).toBe(result.url);
+    expect(citations.filter((citation) => citation.relation !== 'registre').every((citation) => citation.source === 'Registre national des entreprises')).toBe(true);
     expect(citations.find((citation) => citation.relation === 'SIREN')?.texte).toBe('123456789');
     expect(citations.find((citation) => citation.relation === 'dirigeant')?.texte).toBe('Alice Martin');
     for (const citation of citations) expect(links).toContainEqual(expect.objectContaining({ fromNodeId: citation.fromNodeId, toNodeId: citation.toNodeId, relation: citation.relation }));

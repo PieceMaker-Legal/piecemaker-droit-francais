@@ -1,7 +1,9 @@
+import { reviewQuestionKeys } from '../../../plugins/piecemaker-tabular-review/src/server/column-questions.js';
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { Operation } from './catalogue.js';
+import { operationInputSchema } from './discovery.js';
 import { identityOfOperation, META_OPERATION_IDS } from './identity.js';
 import type { CallIdentity, CallIdentityContext, DispatchMode, MetaOperationId } from './identity.js';
 import { createLegalAdapter, validateLegalArguments } from './legal-adapter.js';
@@ -60,9 +62,73 @@ function refusal(reason: DispatchRefusalReason, message: string): DispatchOutcom
   return { refused: true, reason, message };
 }
 
-function invalidArguments(error: z.ZodError): DispatchOutcome {
-  const details = error.issues.map((issue) => `${issue.path.join('.') || '(racine)'} : ${issue.message}`).join(' ; ');
-  return refusal('invalid_arguments', `Arguments refusés par le contrat : ${details}`);
+type ParameterSchema = { properties?: Record<string, ParameterSchema>; items?: ParameterSchema; minimum?: number; maximum?: number };
+
+function parameterSchema(operation: Operation, parts: readonly PropertyKey[]) {
+  let schema = operationInputSchema(operation) as ParameterSchema;
+  for (const part of parts) {
+    schema = (typeof part === 'number' ? schema.items : schema.properties?.[String(part)]) ?? {};
+  }
+  return schema;
+}
+
+const argumentError = (operation: Operation): z.core.$ZodErrorMap => issue => {
+  if ((issue.code === 'too_small' || issue.code === 'too_big') && issue.origin === 'number' && issue.inclusive) {
+    const { minimum, maximum } = parameterSchema(operation, issue.path?.[0] === 'args' ? issue.path.slice(1) : issue.path ?? []);
+    if (minimum != null && maximum != null && minimum !== Number.MIN_SAFE_INTEGER && maximum !== Number.MAX_SAFE_INTEGER) {
+      return `must be between ${minimum} and ${maximum}`;
+    }
+    return issue.code === 'too_small' ? `must be at least ${issue.minimum}` : `must be at most ${issue.maximum}`;
+  }
+  if (issue.code === 'too_small' && issue.minimum === 1 && (issue.origin === 'string' || (issue.origin === 'array' && !issue.exact))) return 'must not be empty';
+  if ((issue.code === 'too_small' || issue.code === 'too_big') && issue.origin === 'array') {
+    const count = issue.code === 'too_small' ? issue.minimum : issue.maximum;
+    const constraint = issue.exact ? 'exactly' : issue.code === 'too_small' ? 'at least' : 'at most';
+    return `must have ${constraint} ${count} ${count === 1 ? 'item' : 'items'}`;
+  }
+  if (issue.code === 'too_big' && issue.origin === 'string') {
+    return `must be at most ${issue.maximum} characters`;
+  }
+  if (issue.code === 'too_small' && issue.origin === 'string') {
+    return `must contain at least ${issue.minimum} characters`;
+  }
+  if (issue.code === 'invalid_value' && issue.inst instanceof z.ZodEnum) return issue.input === undefined ? 'required string' : `must be one of: ${issue.values.join(', ')}`;
+  if (issue.code !== 'invalid_type') return;
+  if (issue.expected === 'record') return issue.input === undefined ? 'required object' : 'must be an object';
+  if (issue.input === undefined) return `required ${issue.expected}`;
+  if (issue.inst instanceof z.ZodNumber && issue.inst.isInt) {
+    if (typeof issue.input === 'number') return 'must be a whole number';
+    const type = issue.input === null ? 'null' : Array.isArray(issue.input) ? 'an array'
+      : typeof issue.input === 'object' ? 'an object' : `a ${typeof issue.input}`;
+    return `must be a whole number, not ${type}`;
+  }
+  if (issue.inst instanceof z.ZodArray) {
+    const item = issue.inst.element._zod.def.type;
+    const type = item === 'record' ? 'object' : item;
+    return ['string', 'number', 'boolean', 'object', 'array'].includes(type) ? `must be an array of ${type}s` : 'must be an array';
+  }
+  return `must be ${/^[aeiou]/.test(issue.expected) ? 'an' : 'a'} ${issue.expected}`;
+};
+
+function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutcome {
+  const details = error.issues.map(issue => {
+    const parts = issue.path[0] === 'args' ? issue.path.slice(1) : issue.path;
+    const path = parts.map((part, index) => typeof part === 'number' ? `[${part}]` : `${index ? '.' : ''}${String(part)}`).join('');
+    if (issue.code === 'unrecognized_keys') {
+      const keys = issue.keys.map(key => path ? `${path}.${key}` : key);
+      if (operation.id === 'features.tabular_review.add_columns' && parts[0] === 'questions') {
+        return `Unknown parameter: ${keys.join(', ')}. Expected keys: ${reviewQuestionKeys}.`;
+      }
+      const parameters = Object.keys(parameterSchema(operation, parts).properties ?? {});
+      const message = `Unknown parameter: ${keys.join(', ')}.`;
+      if (path) return parameters.length ? `${message} Parameters of ${path}: ${parameters.join(', ')}.` : message;
+      return parameters.length
+        ? `${message} Parameters: ${parameters.join(', ')}.`
+        : `${message} This tool takes no parameters. Call it with {}.`;
+    }
+    return `${path ? path + ': ' : ''}${issue.message}.`;
+  });
+  return refusal('invalid_arguments', `Invalid arguments. ${details.join(' ')}`);
 }
 
 function engineFailure(error: unknown, identity: CallIdentity): DispatchOutcome {
@@ -100,28 +166,28 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
 
   return {
     async call(mode, operationId, args, options) {
-      if (closed) return refusal('session_closed', `Session fermée : ${operationId} n’est plus accepté.`);
+      if (closed) return refusal('session_closed', `The session is closed. Cannot call ${operationId}.`);
       if ((META_OPERATION_IDS as readonly string[]).includes(operationId)) {
-        return refusal('meta_operation', `Un méta-outil ne peut pas appeler ${operationId}.`);
+        return refusal('meta_operation', `A meta-tool cannot call ${operationId}.`);
       }
       const access = resolveOperation(context.profile, operationId);
       if (!access.allowed) {
-        return refusal(access.reason, `Opération ${operationId} refusée pour le profil ${context.profile} : ${access.reason}.`);
+        return refusal(access.reason, `Profile ${context.profile} cannot call ${operationId}. ${access.reason}.`);
       }
       const { operation } = access;
       if (mode === 'read' && operation.classification === 'action') {
-        return refusal('read_only', `pm_read refuse l’action ${operationId} : utiliser pm_act.`);
+        return refusal('read_only', `Use pm_act for ${operationId}.`);
       }
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
-        return refusal('invalid_arguments', 'Les arguments doivent être un objet.');
+        return refusal('invalid_arguments', 'Supply arguments as an object.');
       }
       const reserved = reservedKeysOf(operation).find((key) => key in args);
       if (reserved) {
-        return refusal('session_parameter', `L’argument ${reserved} est fixé par la session et ne peut pas être fourni.`);
+        return refusal('session_parameter', `The session sets ${reserved}. Omit this parameter.`);
       }
       if (operation.origin.server === 'legifrance') {
         const validated = validateLegalArguments(operation.contract as LegalToolContract, args);
-        if (!validated.ok) return refusal('invalid_arguments', `Arguments refusés par le contrat : ${validated.issues.join(' ; ')}`);
+        if (!validated.ok) return refusal('invalid_arguments', `Invalid arguments. ${validated.issues.join('. ')}`);
         const identity = identityOfOperation(operation, args, identityContextOf(options));
         try {
           const outcome = await (legal ??= createLegalAdapter(context)).callLegal(operation.origin.tool, validated.value, options);
@@ -133,11 +199,11 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
       }
       if (operation.origin.server === 'features' || operation.origin.server === 'artifacts') {
         if ('action' in operation.origin.fixedParameters && 'action' in args) {
-          return refusal('fixed_parameter', `L’argument action de ${operationId} est fixé par l’opération.`);
+          return refusal('fixed_parameter', `${operationId} sets action. Omit this parameter.`);
         }
         const contract = operation.contract as CompositeToolContract;
-        const parsed = z.strictObject(contract.inputSchema).safeParse(runInput(operation, args));
-        if (!parsed.success) return invalidArguments(parsed.error);
+        const parsed = z.strictObject(contract.inputSchema).safeParse(runInput(operation, args), { error: argumentError(operation) });
+        if (!parsed.success) return invalidArguments(parsed.error, operation);
         const identity = identityOfOperation(operation, args, identityContextOf(options));
         try {
           const result = await adapterOf(operation.origin.server).callTool(operation.origin.tool, parsed.data);
@@ -147,8 +213,8 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
         }
       }
       const contract = operation.contract as RelayToolContract;
-      const parsed = z.strictObject({ session_key: z.string().min(1), ...contract[1] }).safeParse(args);
-      if (!parsed.success) return invalidArguments(parsed.error);
+      const parsed = z.strictObject({ session_key: z.string().min(1), ...contract[1] }).safeParse(args, { error: argumentError(operation) });
+      if (!parsed.success) return invalidArguments(parsed.error, operation);
       const identity = identityOfOperation(operation, args, identityContextOf(options));
       try {
         const result = await adapterOf(operation.origin.server).callTool(operation.origin.tool, parsed.data);

@@ -18,11 +18,11 @@ function shellQuote(value: string) {
 }
 
 function posixLauncher(runtime: string, script: string) {
-  return `#!/bin/sh\n[ -z "\${NO_COLOR+x}" ] || unset FORCE_COLOR\nELECTRON_RUN_AS_NODE=1 exec ${shellQuote(runtime)} ${shellQuote(script)} "$@"\n`;
+  return `#!/bin/sh\n[ -z "\${NO_COLOR+x}" ] || unset FORCE_COLOR\nELECTRON_RUN_AS_NODE=1 exec ${shellQuote(runtime)} --disable-warning=UNDICI-EHPA ${shellQuote(script)} "$@"\n`;
 }
 
 function windowsLauncher(runtime: string, script: string) {
-  return `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${runtime}" "${script}" %*\r\n`;
+  return `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${runtime}" --disable-warning=UNDICI-EHPA "${script}" %*\r\n`;
 }
 
 function prependToPath(env: NodeJS.ProcessEnv, binDir: string, platform: NodeJS.Platform) {

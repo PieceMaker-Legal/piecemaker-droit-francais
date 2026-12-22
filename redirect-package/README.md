@@ -89,7 +89,7 @@ The fastest way to get started — no local setup required. Get a fully managed,
 
 ### Self-Hosted (Open source)
 
-Try CloudCLI UI instantly with **npx** (requires **Node.js** v22+):
+Try CloudCLI UI instantly with **npx** (requires **Node.js** v24+):
 
 ```
 npx @cloudcli-ai/cloudcli

@@ -3,19 +3,30 @@
 ```
 pm dossier sql "REQUÊTE"
 pm dossier conversion [--force] [pièce…]
+pm dossier verifier-mapping
 pm dossier arborescence [--dossiers JSON] [--motif "raison"]
 pm dossier case-index lancer [--ia claude|codex|mistral] [--modele-ia TEXT]
-pm dossier case-index lire
+pm dossier case-index lire [--document TEXT] [--status answered|unanswered] [--offset N]
 pm dossier case-index colonnes --questions JSON
 ```
 
 ## conversion
 
-Convertit en Markdown **et** pseudonymise (GLiNER). Sans pièce : toutes les pièces pas encore prêtes. `--force` reconvertit les pièces déjà prêtes.
+Convert and pseudonymize files as Markdown in Fichiers convertis PieceMaker. Omit documents for pending files. Return converted, alreadyReady, failedDocuments and up to 20 requested paths. After 45 seconds, check background progress without documents.
 
-La commande attend au plus 90 s, qu’elle lance la conversion ou qu’une conversion tourne déjà. Au-delà, elle renvoie l’avancée et le travail continue en arrière-plan dans PieceMaker. Ne la relancez pas en boucle : traitez d’abord le programme Catala et le suivi, qui ne lisent pas les pièces. L’index et ses liens attendent la fin du scan. Revenez ensuite à `pm dossier conversion`.
+Use `--force` to convert ready documents again.
 
-Sans MinerU, le Markdown d’un scan est vide ou presque : signalez-le, n’en concluez pas que la pièce est vide.
+Do not poll in a loop. Work on Catala and case tracking first. Wait for the scan to finish before you update the index.
+
+Without MinerU, a scan can produce little or no Markdown. Report this. Do not assume the document is empty.
+
+## Vérifier le mapping
+
+PieceMaker lance la revue après chaque conversion réussie. Les termes déjà validés restent exclus.
+Si l’avocat demande la revue, lancez `pm dossier verifier-mapping` dans le dossier concerné.
+La commande lance la vérification en arrière-plan. Elle ne retourne aucune identité.
+Si plusieurs fournisseurs sont connectés, l’avocat choisit dans la fenêtre du mapping.
+L’avocat tranche les incertitudes et valide les ajouts dans **Dossier → Mapping**. Ne validez jamais à sa place.
 
 ## index
 
@@ -23,7 +34,8 @@ Sans MinerU, le Markdown d’un scan est vide ou presque : signalez-le, n’en c
 
 - `lancer` crée l’index s’il manque, puis l’analyse. S’il existe, analyse les pièces converties absentes de l’index. Lancez-le sur accord de l’avocat.
 - `lire` résume l’index : statut, questions, puis une ligne par pièce avec sa réponse courte à chaque question.
-- `colonnes` ajoute, modifie ou retire une question : format dans `tabular.md`.
+- `colonnes` adds, edits or removes questions. See `tabular.md` for the fields. Get the lawyer's approval before removal. Removal deletes the answers in the column.
+- New columns have no answers. After an addition, get the lawyer's approval and call `build_index`. Changes to `consigne`, `format` or `etiquettes` keep existing answers. For new answers, get the lawyer's approval, remove the column and add it again. Renaming or removing a column requires no analysis.
 
 La colonne de classement range chaque pièce dans l’arborescence, sans confirmation. Après `pm dossier case-index lancer`, le serveur range chaque pièce dès que sa ligne est analysée, même si l’index n’est pas affiché. Un lancement fait depuis l’interface la range quand le volet affiche la réponse. Pour corriger, l’avocat change la valeur dans le tableau.
 
@@ -42,12 +54,25 @@ Noms réels masqués. `dossier()` = affaire courante ; `dossier('nom ou id')` = 
 ```
 piecemaker_nodes(project_id, id, kind, label, doc_date, aliases_json, data_json)
   kind 'document' = pièce (doc_date AAAA-MM-JJ ; data_json.nature, .localisation)
-  sinon personne, société, coordonnée (data_json.partySide, .position, .legalForm)
+  sinon personne, société, coordonnée (data_json.partySide, .position, .legalForm, .capital)
 piecemaker_links(project_id, from_node_id, to_node_id, relation)
   'mentions' = la pièce cite l’entité
 piecemaker_citations(project_id, from_node_id, to_node_id, relation, texte, piece_id, source)
   source = pièce (piece_id) ou référence libre
 ```
+
+Quand une source établit une adresse, réutilisez les deux identifiants du dossier. Insérez dans `piecemaker_links` la personne ou société en `from_node_id`, l’adresse (`kind = 'address'`) en `to_node_id` et la relation `adresse`. Ajoutez dans `piecemaker_citations` le même lien, l’extrait et sa source. Une mention commune dans une pièce ne suffit pas. Plusieurs personnes peuvent partager une adresse.
+
+### Historique judiciaire et registre
+
+```sql
+SELECT partie, relation, date, nature, juridiction, fiche_id, source, consultation
+FROM historique_judiciaire WHERE project_id = dossier() ORDER BY date DESC
+```
+
+La relation `procedure_collective` relie la société au jugement. Suivez le lien `publié dans` vers l’annonce BODACC pour distinguer jugement et publication.
+La relation `decision_a_verifier` indique une correspondance textuelle. Vérifiez le rôle de la partie et le dispositif avant toute conclusion.
+Les relations `registre` et `publication` donnent les fiches sources. Joignez `fiche_id` à `piecemaker_nodes.id` dans le même dossier. Lisez les réserves de recherche dans `data_json.historique` de la partie.
 
 Dates des pièces :
 

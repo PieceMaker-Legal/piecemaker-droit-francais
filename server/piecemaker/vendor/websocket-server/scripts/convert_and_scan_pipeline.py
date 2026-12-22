@@ -45,6 +45,7 @@ import sqlite3
 import tempfile
 import unicodedata
 import re
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from typing import List, Optional, Tuple, Dict, Set
@@ -1321,6 +1322,10 @@ _PSEUDONYM = {
     "URL": "LIEN",
     "CRYPTO": "CRYPTO_ACTIF",
 }
+UNMASKED_CODE_STEMS = {
+    "DATE", "DATE_PIECE", "DATE_SENSIBLE", "DATE_ECHEANCE", "DATE_OPERATION",
+    "VILLE", "PAYS", "REGION", "CODE_POSTAL",
+}
 CHRONOLOGY_DATE_TYPES = ("DATE", "SENSITIVE_DATE", "DOCUMENT_DATE", "EXPIRATION_DATE", "TRANSACTION_DATE")
 _PHONE_INTERNATIONAL = re.compile(r"(?:\+|00)(?:33|262|590|594|596)(.*)", re.DOTALL)
 
@@ -1627,6 +1632,7 @@ def merge_with_existing_mapping(new_mapping: Dict, existing_mapping: Optional[Di
 
     retired_codes = retired_in(*merged_extracted)
     used_codes = set(merged_reverse) | set(merged_mapping.values()) | set(reserved_codes) | retired_codes
+    used_codes.update(code for entries in merged_extracted.values() for code in entries)
     for code in used_codes:
         if not re.search(r"_\d+$", code):
             continue
@@ -1667,6 +1673,12 @@ def merge_with_existing_mapping(new_mapping: Dict, existing_mapping: Optional[Di
     )
 
     seen_entities_lower = {k.lower(): v for k, v in merged_mapping.items()}
+    for entries in merged_extracted.values():
+        for code, entry in entries.items():
+            if _code_stem(code.strip()) in UNMASKED_CODE_STEMS:
+                for text in [entry.get("original"), *(entry.get("variants") or [])]:
+                    if text:
+                        seen_entities_lower.setdefault(text.lower(), code)
 
     # Identifiants (téléphone, SIREN...) : (type, clé) -> code existant, d'après le préfixe du code.
     # Une nouvelle écriture de la même valeur rejoint ce code ; les doublons déjà présents restent.
@@ -2248,8 +2260,11 @@ def run_pipeline(resources: PipelineResources):
     # What is left to do, decided before anything runs: the scanner worker loads
     # ~1.2GB of GLiNER2-PII weights, so it must only start when at least one
     # file actually needs a PII scan.
-    def markdown_path(input_file: str) -> Path:
-        return Path(args.output) / f"{markdown_stems[input_file]}.md"
+    def stem_key(stem: str) -> str:
+        return unicodedata.normalize("NFC", stem).casefold()
+
+    owners = Counter(stem_key(Path(source).stem) for source in input_files)
+    owners.update(stem_key(stem) for stem in markdown_stems.values())
 
     ocr_ready = args.engine in ("small", "mineru") or (args.engine == "auto" and ocr_available())
 
@@ -2257,13 +2272,18 @@ def run_pipeline(resources: PipelineResources):
         entry = source_state_entry(anonymization_state, input_file, state_case_root) or {}
         return entry.get("converted", {}).get("ocr") == "missing"
 
-    def markdown_is_reusable(input_file: str) -> bool:
-        if not markdown_path(input_file).exists():
-            return False
+    def reusable_markdown(input_file: str) -> Optional[Path]:
         if ocr_ready and converted_without_ocr(input_file):
-            return False
-        state_entry = source_state_entry(anonymization_state, input_file, state_case_root)
-        return state_entry is None or source_is_converted(anonymization_state, input_file, state_case_root)
+            return None
+        current = Path(args.output) / f"{markdown_stems[input_file]}.md"
+        if current.exists():
+            entry = source_state_entry(anonymization_state, input_file, state_case_root)
+            return current if entry is None or source_is_converted(anonymization_state, input_file, state_case_root) else None
+        stem = Path(input_file).stem
+        if owners[stem_key(stem)] != 1 or not source_is_converted(anonymization_state, input_file, state_case_root):
+            return None
+        legacy = Path(args.output) / f"{stem}.md"
+        return legacy if legacy.is_file() else None
 
     def case_relative_name(input_file: str) -> str:
         try:
@@ -2271,7 +2291,8 @@ def run_pipeline(resources: PipelineResources):
         except ValueError:
             return Path(input_file).name
 
-    conversions = [f for f in input_files if not (args.skip_existing and markdown_is_reusable(f))]
+    reusable = {f: reusable_markdown(f) for f in input_files} if args.skip_existing else {}
+    conversions = [f for f in input_files if reusable.get(f) is None]
     ocr_fallback = set() if ocr_ready else {f for f in conversions if needs_ocr(f)}
     reconverted_with_ocr = {f for f in conversions if ocr_ready and converted_without_ocr(f)}
 
@@ -2307,9 +2328,9 @@ def run_pipeline(resources: PipelineResources):
 
     for i, input_file in enumerate(input_files, start=1):
         print_progress("CONVERT", i, len(input_files))
-        existing_md = markdown_path(input_file)
+        existing_md = reusable.get(input_file)
 
-        if input_file not in conversions:
+        if existing_md is not None:
             print(f"📄 [{i}/{len(input_files)}] Already converted, reusing: {existing_md.name}")
             md_files.append(str(existing_md))
             md_sources[str(existing_md)] = input_file
@@ -2348,6 +2369,15 @@ def run_pipeline(resources: PipelineResources):
             print(f"   ❌ Conversion failed, skipping: {failure['reason']}")
 
         print()
+
+    for md_file in md_files:
+        source = md_sources[md_file]
+        ready = {
+            "file": case_relative_name(source),
+            "markdown": Path(md_file).name,
+            "reused": reusable.get(source) is not None,
+        }
+        print(f"CONVERSION_READY:{json.dumps(ready, ensure_ascii=False)}", flush=True)
 
     if failed_documents:
         print(

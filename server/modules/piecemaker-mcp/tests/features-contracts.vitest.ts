@@ -104,7 +104,7 @@ describe('contrats Features', () => {
     expect(featureToolContracts.Feature.inputSchema.intent.parse('review')).toBe('review');
     expect(() => featureToolContracts.Feature.inputSchema.intent.parse('invalid')).toThrow();
     expect(INTENTS.review).toBe('tabular_review');
-    expect(featureToolContracts.FeatureData.inputSchema.collection.parse('case/okf')).toBe('case/okf');
+    expect(featureToolContracts.FeatureData.inputSchema.collection.parse('notes/x/items')).toBe('notes/x/items');
     expect(() => featureToolContracts.FeatureData.inputSchema.collection.parse('case//okf')).toThrow();
     expect(featureToolContracts.FeatureComments.inputSchema.action.parse('reply')).toBe('reply');
   });

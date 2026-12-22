@@ -2,9 +2,35 @@
 # -*- coding: utf-8 -*-
 """Client API BODACC pour vérification SIREN"""
 
+import json
 import requests
 from typing import Dict, Any, List, Optional
 from config.settings import BODACC_API_URL
+
+
+def capital_publie(fields, siren):
+    personnes = fields.get("listepersonnes")
+    if isinstance(personnes, str):
+        try:
+            personnes = json.loads(personnes)
+        except ValueError:
+            return ""
+    if not isinstance(personnes, dict):
+        return ""
+    liste = personnes.get("personne")
+    for personne in liste if isinstance(liste, list) else [liste]:
+        if not isinstance(personne, dict):
+            continue
+        immatriculation = personne.get("numeroImmatriculation")
+        if not isinstance(immatriculation, dict):
+            continue
+        numero = str(immatriculation.get("numeroIdentification") or "")
+        capital = personne.get("capital")
+        if "".join(numero.split()) != siren or not isinstance(capital, dict):
+            continue
+        if capital.get("montantCapital") is not None and capital.get("devise"):
+            return f"{capital['montantCapital']} {capital['devise']}"
+    return ""
 
 
 class BodaccClient:
@@ -13,7 +39,7 @@ class BodaccClient:
     def __init__(self):
         self.base_url = BODACC_API_URL
     
-    def search_by_siren(self, siren: str, limit: int = 20) -> Dict[str, Any]:
+    def search_by_siren(self, siren: str, limit: int = 20, offset: int = 0) -> Dict[str, Any]:
         """
         Recherche les annonces BODACC pour un SIREN
         
@@ -33,7 +59,8 @@ class BodaccClient:
         params = {
             "where": f"registre like '*{siren_clean}*'",
             "limit": limit,
-            "order_by": "dateparution DESC"
+            "order_by": "dateparution DESC, id DESC",
+            "offset": offset
         }
         
         try:
@@ -48,6 +75,7 @@ class BodaccClient:
                 fields = record.get("record", {}).get("fields", {})
                 annonces.append({
                     "id": fields.get("id"),
+                    "capital": capital_publie(fields, siren_clean),
                     "date_parution": fields.get("dateparution"),
                     "type_avis": fields.get("typeavis_lib"),
                     "famille_avis": fields.get("familleavis_lib"),
@@ -118,7 +146,18 @@ class BodaccClient:
         
         if not result.get("success"):
             return result
-        
+
+        annonces = result["annonces"]
+        ids = {item["id"] for item in annonces}
+        while len(annonces) < result["total"]:
+            page = self.search_by_siren(siren, limit=100, offset=len(annonces))
+            if not page.get("success"):
+                return page
+            if not page["annonces"] or any(item["id"] in ids for item in page["annonces"]):
+                return {"success": False, "error": "Historique BODACC incomplet, relancez la recherche."}
+            annonces.extend(page["annonces"])
+            ids.update(item["id"] for item in page["annonces"])
+
         # Catégoriser les annonces
         categories = {
             "immatriculations": [],

@@ -17,7 +17,10 @@ export function readWebInput(input: string): URL | string | null {
 export function useIdeWeb(enabled: boolean, projectId?: string) {
   const [page, setPage] = useState<{ url: URL | null; query: string | null; projectId?: string } | null>(null);
   const [active, select] = useState(false);
-  if (page && (!enabled || page.projectId !== projectId)) setPage(null);
+  if (page && (!enabled || page.projectId !== projectId)) {
+    setPage(null);
+    select(false);
+  }
 
   const open = (input: string) => {
     const target = readWebInput(input);

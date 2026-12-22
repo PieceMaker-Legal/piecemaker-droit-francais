@@ -10,7 +10,6 @@ import type {
 } from './types.js';
 import { EXCLUSIONS_NODE_ID } from './types.js';
 import { KnowledgeStore, splitDocumentDate } from './knowledge.js';
-import { isInstitutionalEntity } from './institutional-terms.js';
 import { sentenceContaining } from './excerpt.js';
 import { isLegalFormCode } from './party-codes.js';
 
@@ -75,9 +74,7 @@ function entityNodes(mapping: GlinerMappingDocument): Map<string, KnowledgeNodeI
   const nodes = new Map<string, KnowledgeNodeInput>();
   for (const code of codes) {
     const details = extracted.get(code);
-    const detected = [...new Set([text(details?.data.original), ...(variants.get(code) || []), ...strings(details?.data.variants)].filter(Boolean))];
-    if (isInstitutionalEntity(detected[0])) continue;
-    const names = detected.filter((name) => !isInstitutionalEntity(name));
+    const names = [...new Set([text(details?.data.original), ...(variants.get(code) || []), ...strings(details?.data.variants)].filter(Boolean))];
     const label = names[0] || code;
     const { date, data } = splitDocumentDate(details?.data || {});
     nodes.set(code, {

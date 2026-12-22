@@ -30,23 +30,44 @@ function resolveCaseRelativeFile(caseFolder, relativePath) {
 
 function stampingHandler(homeDir) {
   return async (req, res) => {
+    const english = req.body?.language === 'en';
     try {
       const { pieces, folder } = req.body;
 
       if (!pieces || !Array.isArray(pieces) || pieces.length === 0) {
-        return res.status(400).json({ error: 'Liste de pièces requise.' });
+        return res.status(400).json({ error: english ? 'Set exhibits to case file paths in exhibit order.' : 'Liste de pièces requise.' });
       }
 
       let workingFolder;
       try {
         workingFolder = resolveProjectCaseFolder(String(folder || '').trim());
       } catch (error) {
-        return res.status(400).json({ error: error.message });
+        return res.status(400).json({ error: english ? 'Open the case as a PieceMaker project.' : error.message });
+      }
+
+      if (english) {
+        const root = fs.realpathSync(workingFolder);
+        const outside = [];
+        const missing = [];
+        for (const piece of pieces) {
+          const relative = String(piece).trim();
+          if (path.win32.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) {
+            outside.push(piece);
+            continue;
+          }
+          const file = resolveCaseRelativeFile(workingFolder, piece);
+          if (!file) missing.push(piece);
+          else if (!isInside(root, fs.realpathSync(file))) outside.push(piece);
+        }
+        const errors = [];
+        if (outside.length) errors.push(`Paths outside the case: ${JSON.stringify(outside)}. Use paths relative to the case root, without the case folder.`);
+        if (missing.length) errors.push(`Files not found in the case: ${JSON.stringify(missing)}. Remove them from the list, or ask the lawyer to add the files.`);
+        if (errors.length) return res.status(400).json({ error: errors.join('\n') });
       }
 
       const tamponPath = path.join(homeDir, 'tampon.png');
       if (!fs.existsSync(tamponPath)) {
-        return res.status(400).json({ error: 'Aucun tampon configuré. Créez-le dans le volet Bordereau.' });
+        return res.status(400).json({ error: english ? 'No stamp is set. Ask the lawyer to create the stamp in the Bordereau pane, then call stamp_exhibits again.' : 'Aucun tampon configuré. Créez-le dans le volet Bordereau.' });
       }
 
       // Un ancien tampon JPEG peut légitimement porter le nom `tampon.png`.
@@ -163,9 +184,22 @@ function stampingHandler(homeDir) {
       fs.writeFileSync(temporaryFile, JSON.stringify(response, null, 2), 'utf8');
       fs.renameSync(temporaryFile, lastStampingFile);
 
+      if (english) {
+        response.message = `Stamped exhibits: ${successCount} in Pièces tamponnées/`;
+        const older = fs.readdirSync(tamponnedDir, { withFileTypes: true })
+          .filter(entry => entry.isFile() && Number(/^Pièce n°(\d+)\.pdf$/.exec(entry.name)?.[1]) > pieces.length)
+          .map(entry => entry.name)
+          .sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+        if (older.length) {
+          response.message += `\nOlder files remain: ${older.join(', ')}. Ask the lawyer whether to delete them.`;
+        }
+        for (const result of results) {
+          if (!result.success) result.error = 'Could not convert or stamp this file. Check the file format and contents.';
+        }
+      }
       res.json(response);
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: english ? 'Stamping failed. Check the stamp and the output folder.' : error.message });
     }
   };
 }

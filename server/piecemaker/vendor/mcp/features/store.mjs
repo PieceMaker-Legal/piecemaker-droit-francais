@@ -39,27 +39,37 @@ function depthOf(value) {
   return 1 + Math.max(0, ...Object.values(value).map(depthOf));
 }
 
-function checkData(data) {
+function checkData(data, featureOp) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('invalid_argument', 'data must be an object.');
   if (depthOf(data) > LIMITS.depth) fail('invalid_argument', `data is nested deeper than ${LIMITS.depth} levels.`);
-  if (Buffer.byteLength(JSON.stringify(data)) > LIMITS.bytes) fail('invalid_argument', `a document is limited to ${LIMITS.bytes / 1024} KiB.`);
+  if (Buffer.byteLength(JSON.stringify(data)) > LIMITS.bytes) {
+    if (featureOp === 'str_replace') fail('invalid_argument', `new_str: the document would be larger than ${LIMITS.bytes / 1024} KiB. Use a shorter new_str.`);
+    if (featureOp === 'update') fail('invalid_argument', `data: the merged document would be larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
+    if (featureOp === 'set') fail('invalid_argument', `data: larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
+    fail('invalid_argument', `data is larger than ${LIMITS.bytes / 1024} KiB. Split it into several documents.`);
+  }
   return data;
 }
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isDelete = (value) => isObject(value) && value.__delete__ === true && Object.keys(value).length === 1;
 
-function findDelete(value, inArray = false) {
-  if (isDelete(value)) return inArray ? 'array' : 'object';
-  if (Array.isArray(value)) return value.map((item) => findDelete(item, true)).find(Boolean);
-  if (isObject(value)) return Object.values(value).map((item) => findDelete(item, inArray)).find(Boolean);
+function findDelete(value, featureOp, field = 'data', inArray = false) {
+  if (featureOp === 'set' && isObject(value) && value.__delete__ === true) return { field, inArray };
+  if (featureOp && isObject(value) && value.__delete__ === true && !isDelete(value)) fail('invalid_argument', `${field}: {"__delete__": true} must be the only key. Remove the other keys, or remove "__delete__".`);
+  if (isDelete(value)) return featureOp === 'update' && !inArray ? undefined : { field, inArray };
+  if (Array.isArray(value)) return value.map((item, index) => findDelete(item, featureOp, `${field}.${index}`, true)).find(Boolean);
+  if (isObject(value)) return Object.entries(value).map(([key, item]) => findDelete(item, featureOp, `${field}.${key}`, inArray)).find(Boolean);
   return undefined;
 }
 
-function checkDeletes(data, op) {
-  const found = findDelete(data);
-  if (found && op === 'set') fail('invalid_argument', 'set rejects {"__delete__": true}: use update to remove a field.');
-  if (found === 'array') fail('invalid_argument', '{"__delete__": true} is rejected inside arrays.');
+function checkDeletes(data, op, dataTool) {
+  if (dataTool && op === 'update' && !Object.keys(data).length) fail('invalid_argument', 'data: must not be empty. Add at least one field.');
+  if (dataTool && op === 'update' && isDelete(data)) fail('invalid_argument', `data: {"__delete__": true} removes a field. Use it as the value of a field. Use ${dataTool}.delete to delete the document.`);
+  const found = findDelete(data, dataTool && op);
+  if (found && op === 'set') throw Object.assign(new FeatureDataError('invalid_argument', 'set rejects {"__delete__": true}: use update to remove a field.'), { deletePath: found.field });
+  if (dataTool && found?.inArray) fail('invalid_argument', `${found.field}: {"__delete__": true} is not allowed inside an array. To change an array, pass the full new array.`);
+  if (found?.inArray) fail('invalid_argument', '{"__delete__": true} is rejected inside arrays.');
   return data;
 }
 
@@ -99,20 +109,21 @@ function matches(doc, [field, operator, expected]) {
   }
 }
 
-function page(docs, { limit, cursor } = {}) {
+function page(docs, { limit, cursor } = {}, checkCursor = false) {
   const start = cursor ? docs.findIndex((doc) => doc.id === cursor) + 1 : 0;
+  if (checkCursor && cursor !== undefined && (!start || start === docs.length)) fail('unknown_cursor', 'Unknown cursor.');
   const size = Math.min(Number(limit) || LIMITS.listDefault, LIMITS.listMax);
   const documents = docs.slice(start, start + size);
   return { documents, next_cursor: start + size < docs.length ? documents.at(-1)?.id : null };
 }
 
-function runQuery(docs, { where = [], order_by: orderBy, limit, cursor } = {}) {
+function runQuery(docs, { where = [], order_by: orderBy, limit, cursor } = {}, checkCursor = false) {
   if (where.length > LIMITS.where) fail('invalid_argument', `a query has at most ${LIMITS.where} where clauses.`);
   for (const clause of where) {
     if (!Array.isArray(clause) || clause.length !== 3 || !OPERATORS.includes(clause[1])) fail('invalid_argument', `a where clause is [field, operator, value] with operator in ${OPERATORS.join(', ')}.`);
   }
   const result = docs.filter((doc) => where.every(([field, operator, value]) => matches(doc, [field, ALIASES[operator] ?? operator, value])));
-  if (!orderBy) return page(result, { limit, cursor });
+  if (!orderBy) return page(result, { limit, cursor }, checkCursor);
   const sign = orderBy.direction === 'desc' ? -1 : 1;
   result.sort((a, b) => sign * compare(fieldValue(a.data, orderBy.field), fieldValue(b.data, orderBy.field)));
   return { documents: result.slice(0, Math.min(Number(limit) || LIMITS.listDefault, LIMITS.listMax)) };
@@ -153,7 +164,7 @@ function countDocuments(folder) {
  * `options` sert au MCP artifacts : `base` (dossier sous la racine), `namePattern` (nom du
  * propriétaire des données), `views` (collections de lecture du dossier, propres à features).
  */
-export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true } = {}) {
+export function openStore(root, { base: baseParts = ['.piecemaker', 'features'], namePattern = FEATURE_NAME, views = true, checkListCursor = false, dataTool } = {}) {
   const base = path.join(root, ...baseParts);
   const dataFolder = (feature) => path.join(base, 'data', feature);
   const isView = (feature, segments) => views && isCaseView(feature, segments);
@@ -177,40 +188,66 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
   }
 
   function guardWrite(feature, segments) {
-    if (isView(feature, segments)) fail('permission_denied', `case/${segments[0]} is read-only here. ${VIEW_WRITE_HINT[segments[0]]}`);
+    if (isView(feature, segments)) fail('permission_denied', `case/${segments[0]}: ${VIEW_WRITE_HINT[segments[0]]}`);
   }
 
-  function checkVersion(docPath, current, ifVersion) {
+  function checkVersion(docPath, current, ifVersion, op, featureBatch) {
+    const index = docPath.lastIndexOf('/');
+    const document = dataTool ? `Document "${docPath.slice(index + 1)}" in collection "${docPath.slice(0, index)}"` : `"${docPath}"`;
     if (ifVersion === undefined || ifVersion === null) {
+      if (current && dataTool) fail('invalid_argument', `if_version required for an existing document. ${document} is at version ${current.version}. Read it with ${dataTool}.get, then pass its version as if_version.`);
       if (current) fail('conflict', `"${docPath}" exists at version ${current.version}: a write to an existing document needs if_version. Read it, then write.`);
-      return;
+      if (!featureBatch || op === 'set') return;
+    } else if (!Number.isInteger(ifVersion) || ifVersion < 1) {
+      fail('invalid_argument', 'if_version is an integer from 1.');
     }
-    if (!Number.isInteger(ifVersion) || ifVersion < 1) fail('invalid_argument', 'if_version is an integer from 1.');
+    if (!current && dataTool) {
+      const hint = op === 'delete'
+        ? `Nothing to delete. Call ${dataTool}.list to see the document ids.`
+        : op === 'set' ? 'Omit if_version to create it.'
+        : featureBatch ? 'To create it, use op set without if_version.' : `To create it, use ${dataTool}.set without if_version.`;
+      fail('version_target_not_found', `Document "${docPath.slice(index + 1)}" not found in collection "${docPath.slice(0, index)}". ${hint}`);
+    }
     if (!current) fail('conflict', `"${docPath}" does not exist: omit if_version to create it.`);
-    if (current.version !== ifVersion) fail('conflict', `"${docPath}" is at version ${current.version}, not ${ifVersion}. Read it again and redo the write.`);
+    if (current.version !== ifVersion) {
+      const hint = featureBatch ? `Read it again with ${dataTool}.get and send the whole batch again.`
+        : dataTool
+        ? op === 'delete' ? `Read it again with ${dataTool}.get and redo the delete.` : `Read it again with ${dataTool}.get and redo the write.`
+        : 'Read it again and redo the write.';
+      fail('conflict', `${document} is at version ${current.version}, not ${ifVersion}. ${hint}`);
+    }
   }
 
-  function plan(feature, operation) {
+  function plan(feature, operation, featureBatch) {
     const { op, path: docPath, data, if_version: ifVersion } = operation;
     const segments = segmentsOf(feature, docPath, 'document');
     guardWrite(feature, segments);
     const current = readDoc(feature, segments);
-    checkVersion(docPath, current, ifVersion);
+    checkVersion(docPath, current, ifVersion, op, featureBatch);
     const now = new Date().toISOString();
-    const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next), version: (current?.version ?? 0) + 1, updatedAt: now } });
-    if (op === 'set') return write(checkDeletes(checkData(data), op));
+    const write = (next) => ({ file: docFile(feature, segments), segments, previous: current, next: { data: checkData(next, dataTool && op), version: (current?.version ?? 0) + 1, updatedAt: now } });
+    if (op === 'set') return write(checkDeletes(checkData(data, dataTool && op), op, dataTool));
     if (op === 'update') {
       if (!current) fail('invalid_argument', `update needs an existing document: "${docPath}" does not exist. Use set to create it.`);
-      return write(merge(current.data, checkDeletes(checkData(data), op)));
+      return write(merge(current.data, checkDeletes(checkData(data), op, dataTool)));
     }
     if (op === 'str_replace') {
       if (!current) fail('not_found', `"${docPath}" does not exist.`);
       const { field, old_str: oldText, new_str: newText, replace_all: replaceAll } = operation;
       const text = Object.hasOwn(current.data, String(field)) ? current.data[field] : undefined;
-      if (typeof text !== 'string') fail('invalid_argument', `"${field}" is not a top-level string field.`);
+      if (dataTool && oldText === newText) fail('invalid_argument', 'new_str: must differ from old_str.');
+      if (dataTool && text === undefined && field.includes('.')) fail('invalid_argument', `field: "${field}" is not a top-level field. str_replace changes only top-level string fields. Use ${dataTool}.update for nested fields.`);
+      if (dataTool && text === undefined) fail('invalid_argument', `field: "${field}" not found in the document. Read the document with ${dataTool}.get to see its fields.`);
+      if (typeof text !== 'string') fail('invalid_argument', dataTool
+        ? `field: "${field}" is not a string. Use ${dataTool}.update to change it.`
+        : `"${field}" is not a top-level string field.`);
       const count = oldText ? text.split(oldText).length - 1 : 0;
-      if (!count) fail('invalid_argument', `old_str is absent from "${field}".`);
-      if (count > 1 && !replaceAll) fail('invalid_argument', `old_str is not unique in "${field}" (${count} times): give more context or replace_all.`);
+      if (!count) fail('invalid_argument', dataTool
+        ? `old_str: not found in "${field}". The match is case-sensitive. Read the document with ${dataTool}.get.`
+        : `old_str is absent from "${field}".`);
+      if (count > 1 && !replaceAll) fail('invalid_argument', dataTool
+        ? `old_str: found ${count} times in "${field}". Add more text around it, or set replace_all to true.`
+        : `old_str is not unique in "${field}" (${count} times): give more context or replace_all.`);
       return write({ ...current.data, [field]: replaceAll ? text.split(oldText).join(String(newText ?? '')) : text.replace(oldText, () => String(newText ?? '')) });
     }
     if (op === 'delete') {
@@ -220,19 +257,28 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
     return fail('invalid_argument', `unknown operation "${op}". Use set, update, str_replace or delete.`);
   }
 
-  async function commit(feature, operations) {
+  async function commit(feature, operations, returnDocument = false, featureBatch = false) {
     if (!Array.isArray(operations) || !operations.length) fail('invalid_argument', 'no operation given.');
     if (operations.length > LIMITS.batch) fail('invalid_argument', `a batch is limited to ${LIMITS.batch} operations.`);
     segmentsOf(feature, 'x/x', 'document');
     return locked(path.join(base, 'data', `${feature}.lock`), async () => {
       const writes = [];
       const pending = new Map();
-      for (const operation of operations) {
-        const key = segmentsOf(feature, operation?.path, 'document').join('/');
-        if (pending.has(key)) fail('invalid_argument', `"${key}" appears twice in the batch.`);
-        const write = plan(feature, operation);
-        pending.set(key, write);
-        writes.push(write);
+      for (const [index, operation] of operations.entries()) {
+        try {
+          const key = segmentsOf(feature, operation?.path, 'document').join('/');
+          if (pending.has(key)) {
+            if (featureBatch) fail('invalid_argument', `"${key}" is already in writes[${pending.get(key)}]. Put all changes to one document in one write.`);
+            fail('invalid_argument', `"${key}" appears twice in the batch.`);
+          }
+          if (featureBatch && operation.op === 'delete' && operation.data !== undefined) fail('invalid_argument', 'data: not allowed with delete. Remove data.');
+          if (featureBatch && operation.op !== 'delete' && operation.data === undefined) fail('invalid_argument', 'data: required object.');
+          writes.push(plan(feature, operation, featureBatch));
+          pending.set(key, index);
+        } catch (error) {
+          if (featureBatch) error.writePath = `writes[${index}]`;
+          throw error;
+        }
       }
       const created = writes.filter((write) => write.next && !write.previous).length;
       if (created && countDocuments(dataFolder(feature)) + created > LIMITS.documents) fail('resource_exhausted', `a feature holds at most ${LIMITS.documents} documents.`);
@@ -250,6 +296,10 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
         }
         throw error;
       }
+      if (returnDocument) {
+        const { segments, next } = writes[0];
+        return [{ id: segments.at(-1), path: segments.join('/'), ...next }];
+      }
       return writes.map((write) => (write.next ? { path: write.segments.join('/'), version: write.next.version } : { path: write.segments.join('/'), deleted: true }));
     });
   }
@@ -261,18 +311,18 @@ export function openStore(root, { base: baseParts = ['.piecemaker', 'features'],
       return doc;
     },
     list(feature, collection, query = {}) {
-      return page(listDocs(feature, segmentsOf(feature, collection, 'collection')), query);
+      return page(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);
     },
     query(feature, collection, query = {}) {
-      return runQuery(listDocs(feature, segmentsOf(feature, collection, 'collection')), query);
+      return runQuery(listDocs(feature, segmentsOf(feature, collection, 'collection')), query, checkListCursor);
     },
-    async set(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'set', path: docPath, data, ...options }]))[0]; },
+    async set(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'set', path: docPath, data, ...options }], options.returnDocument))[0]; },
     async update(feature, docPath, data, options = {}) { return (await commit(feature, [{ op: 'update', path: docPath, data, ...options }]))[0]; },
     async strReplace(feature, docPath, field, oldText, newText, options = {}) { return (await commit(feature, [{ op: 'str_replace', path: docPath, field, old_str: oldText, new_str: newText, ...options }]))[0]; },
     async delete(feature, docPath, options = {}) { return (await commit(feature, [{ op: 'delete', path: docPath, ...options }]))[0]; },
     async batch(feature, writes) {
       if (Array.isArray(writes) && writes.some((write) => !['set', 'update', 'delete'].includes(write?.op))) fail('invalid_argument', 'a batch entry is set, update or delete.');
-      return commit(feature, writes);
+      return commit(feature, writes, false, Boolean(dataTool));
     },
   };
 }

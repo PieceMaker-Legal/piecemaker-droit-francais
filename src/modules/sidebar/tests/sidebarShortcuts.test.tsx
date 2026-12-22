@@ -4,11 +4,10 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 
 import SidebarHeader from '@/modules/sidebar/SidebarHeader';
 
-const mocks = vi.hoisted(() => ({ openCentral: vi.fn(), requestWorkspacePanel: vi.fn() }));
+const mocks = vi.hoisted(() => ({ openCentral: vi.fn() }));
 
 vi.mock('@/modules/piecemaker-workspace-tabs', () => ({
   agentApi: { openCentral: mocks.openCentral },
-  requestWorkspacePanel: mocks.requestWorkspacePanel,
   useCentralAgent: () => ({ projectId: 'central' }),
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -27,21 +26,16 @@ it('garde les raccourcis au-dessus des onglets sur ordinateur et mobile', async 
   const view = render(header('projects'));
   const { stopSidebar } = await import('@/piecemaker/sidebar-anonymization/bootstrap');
   onTestFinished(() => { act(stopSidebar); });
-  const buttons = await screen.findAllByRole('button', { name: 'IDE' });
+  const buttons = await screen.findAllByRole('button', { name: 'sessions.centralAgent' });
   expect(buttons).toHaveLength(2);
   for (const button of buttons) {
-    expect(button.classList.contains('bg-black')).toBe(true);
-    expect(button.nextElementSibling?.textContent).toBe('sessions.centralAgent');
     expect(button.closest('[data-piecemaker-shortcuts]')?.nextElementSibling?.textContent).toContain('search.modeProjects');
   }
   view.rerender(header('conversations'));
-  expect(screen.getAllByRole('button', { name: 'IDE' })).toEqual(buttons);
-  fireEvent.click(buttons[0]);
-  expect(mocks.requestWorkspacePanel).toHaveBeenCalledWith('ide');
-  expect(mocks.openCentral).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('button', { name: 'sessions.centralAgent' })).toEqual(buttons);
   mocks.openCentral.mockResolvedValue({ sessionId: 'agent-central' });
   const selected = vi.fn();
   window.addEventListener('piecemaker:central-session', selected, { once: true });
-  fireEvent.click(screen.getAllByRole('button', { name: 'sessions.centralAgent' })[0]);
+  fireEvent.click(buttons[0]);
   await waitFor(() => expect(selected).toHaveBeenCalledWith(expect.objectContaining({ detail: 'agent-central' })));
 });

@@ -28,6 +28,20 @@ beforeEach(() => {
 afterEach(() => { dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('entity editor', () => {
+  it.each([['human', null], ['agent', 'À vérifier'], ['', 'À trier']])('affiche seulement les statuts à traiter pour "%s"', (auteur, statut) => {
+    nodeEditor(root, { graph: graph() }, { ...company, data: { ...company.data, auteur } }, vi.fn());
+    expect(root.querySelector('.pmd-profile-identity-copy .pmd-profile-kind:not([data-profile-kind])')?.textContent ?? null).toBe(statut);
+  });
+
+  it('intègre les sources au capital et reprend les sections de la fiche pour les jugements', () => {
+    const node = { ...company, data: { ...company.data, capital: '750 EUR', capitalImporte: '750 EUR', capitalSource: 'https://data.inpi.fr/exemple', capitalOrigine: 'RNE', capitalDate: '2026-02-01', historique: { bodaccDisponible: true } } };
+    nodeEditor(root, { graph: graph() }, node, vi.fn());
+    expect(input('capital').value).toBe('750 EUR');
+    expect(root.querySelector('.pmd-profile-capital + .pmd-registry a')?.textContent).toContain('RNE du 01/02/2026');
+    expect(root.querySelector('.pmd-profile-section.pmd-party-history h3')?.textContent).toBe('Historique judiciaire');
+    expect(root.textContent).toContain('Aucun jugement trouvé au BODACC.');
+  });
+
   it('keeps the form open after a failed save and allows retrying', async () => {
     const save = vi.fn().mockRejectedValueOnce(new Error('Base indisponible')).mockResolvedValue(undefined);
     nodeEditor(root, { graph: graph() }, company, save);
@@ -61,17 +75,16 @@ describe('entity editor', () => {
     expect(terms).not.toHaveBeenCalled();
   });
 
-  it('adds the stored name to the global exclusions before deleting', async () => {
+  it('keeps the entity and links when excluding its name from outgoing pseudonymization', async () => {
     vi.spyOn(knowledgeApi, 'institutionalTerms').mockResolvedValue({ file: '/exclusions-fictives.txt', terms: ['Mot exclu'] });
     const exclude = vi.spyOn(knowledgeApi, 'saveInstitutionalTerms').mockResolvedValue({ file: '/exclusions-fictives.txt', terms: ['Mot exclu', company.label] });
-    const save = vi.fn().mockImplementation(async () => {
-      expect(exclude).toHaveBeenCalledExactlyOnceWith(['Mot exclu', company.label]);
-    });
+    const save = vi.fn();
     nodeEditor(root, { graph: graph() }, company, save);
     root.querySelector<HTMLButtonElement>('[data-delete-entity]')!.click();
-    expect(root.querySelector('[data-delete-scope="tous"]')!.textContent).toContain('Ajouter à la liste des exclusions');
+    expect(root.querySelector('[data-delete-scope="tous"]')!.textContent).toContain('Ne plus pseudonymiser pour l’IA');
     root.querySelector<HTMLButtonElement>('[data-delete-scope="tous"]')!.click();
-    await vi.waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith([{ op: 'deleteNode', nodeId: company.id }]));
+    await vi.waitFor(() => expect(exclude).toHaveBeenCalledExactlyOnceWith(['Mot exclu', company.label]));
+    expect(save).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(root.querySelector('[data-node-form]')).toBeNull());
   });
 
@@ -168,6 +181,8 @@ describe('entity editor', () => {
   });
 
   it('searches companies in a separate popup and saves only the chosen identity', async () => {
+    const history = vi.spyOn(knowledgeApi, 'searchBodacc').mockRejectedValue(new Error('Hors ligne'));
+    vi.spyOn(knowledgeApi, 'graph').mockResolvedValue({ ...graph(), nodes: [{ ...company, data: { ...company.data, siren: registryCompany.siren, capital: '10 000 EUR' } }] });
     const search = vi.spyOn(knowledgeApi, 'searchCompanies').mockResolvedValue({ query: company.label, results: [registryCompany, { ...registryCompany, name: 'Autre Société Exemple', siren: '987654321' }] });
     const save = vi.fn().mockResolvedValue(undefined);
     nodeEditor(root, { graph: graphWithAddress() }, company, save);
@@ -185,7 +200,33 @@ describe('entity editor', () => {
       { op: 'syncPartyCode', nodeId: company.id, customCode: 'ENTITE_EXEMPLE_07' },
       expect.objectContaining({ op: 'link', link: expect.objectContaining({ relation: 'SIREN' }) }),
     ]));
-    await vi.waitFor(() => expect(root.querySelector('.pmd-company-search-dialog')).toBeNull());
+    expect(root.querySelector('.pmd-company-search-dialog')).toBeNull();
+    await vi.waitFor(() => expect(root.querySelector('[data-node-form] [role="status"]')?.textContent).toBe('Hors ligne'));
+    expect(history).toHaveBeenCalledOnce();
+    expect(input('capital').value).toBe('10 000 EUR');
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it('closes the registry immediately and saves history separately on the renamed profile', async () => {
+    const saved = { ...company, id: 'entity:ENTITE_EXEMPLE_07', data: { ...company.data, siren: registryCompany.siren, capital: '10 000 EUR' } };
+    const snapshot = { ...graph(), nodes: [saved] };
+    vi.spyOn(knowledgeApi, 'graph').mockResolvedValue(snapshot);
+    vi.spyOn(knowledgeApi, 'searchCompanies').mockResolvedValue({ query: company.label, results: [registryCompany] });
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof knowledgeApi.searchBodacc>>>();
+    vi.spyOn(knowledgeApi, 'searchBodacc').mockReturnValue(pending.promise);
+    const save = vi.fn().mockResolvedValue(undefined);
+    nodeEditor(root, { graph: graph() }, company, save);
+    root.querySelector<HTMLButtonElement>('[data-search-identity]')!.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-company-result]')).toBeTruthy());
+    root.querySelector<HTMLButtonElement>('[data-company-result]')!.click();
+    expect(root.querySelector('.pmd-company-search-dialog')).toBeNull();
+    await vi.waitFor(() => expect(root.querySelector('[data-node-form] [role="status"]')?.textContent).toContain('Recherche BODACC'));
+    expect(save).toHaveBeenCalledOnce();
+    expect(input('capital').value).toBe('10 000 EUR');
+    pending.resolve({ siren: registryCompany.siren, total: 0, alertes: [], annonces: [], reportPath: '', consulteLe: '2026-01-01', bodaccDisponible: true, avertissements: [], decisions: [] });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][0]).toEqual([expect.objectContaining({ op: 'upsertNode', node: expect.objectContaining({ id: saved.id, data: expect.objectContaining({ historique: expect.anything() }) }) })]);
+    expect(root.querySelector('[data-node-form] [role="status"]')).toBeNull();
   });
 
   it('allows retrying a failed registry search and closing without saving', async () => {
@@ -211,7 +252,10 @@ describe('entity editor', () => {
     fill('capital', '20 000 EUR');
     submit();
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
-    expect(save.mock.calls[0][0]).toEqual(expect.arrayContaining([expect.objectContaining({ op: 'upsertNode', node: expect.objectContaining({ data: expect.objectContaining({ capital: '20 000 EUR' }) }) })]));
+    expect(save.mock.calls[0][0]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ op: 'upsertNode', node: expect.objectContaining({ data: expect.objectContaining({ capital: '20 000 EUR' }) }) }),
+      expect.objectContaining({ op: 'upsertMapping', mapping: expect.objectContaining({ real: '20 000 EUR', masked: 'DONNEE_FICHE_01' }) }),
+    ]));
   });
 
   it('keeps existing variants visible while adding another with Enter', async () => {
@@ -336,6 +380,27 @@ describe('entity editor', () => {
     submit();
     expect(save).not.toHaveBeenCalled();
     expect(input('masked').validationMessage).toContain('déjà utilisé');
+  });
+
+  it('enregistre plusieurs dirigeants et leurs dates dans les informations principales', () => {
+    const snapshot = graph();
+    snapshot.nodes.push({ ...company, kind: 'person', id: 'person', label: 'Jean Dupont', data: {} });
+    snapshot.links.push({ projectId: company.projectId, fromNodeId: company.id, toNodeId: 'person', relation: 'dirigeant', data: { role: 'Président', startDate: '2022-01-05' } });
+    const save = vi.fn().mockResolvedValue(undefined);
+    nodeEditor(root, { graph: snapshot }, company, save);
+    expect(root.querySelector('[data-company-fields] .pmd-relation-target')?.textContent).toBe('Jean Dupont');
+    expect(input('directorStart').value).toBe('2022-01-05');
+    root.querySelector<HTMLButtonElement>('[data-add-director]')!.click();
+    select('director', '__new__');
+    fill('directorName', 'Jeanne Exemple');
+    root.querySelector<HTMLInputElement>('[data-director=""] [name="directorStart"]')!.value = '2024-06-02';
+    submit();
+    expect(save.mock.calls[0][0]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ link: expect.objectContaining({ toNodeId: 'person', data: { role: 'Président', startDate: '2022-01-05' } }) }),
+      expect.objectContaining({ link: expect.objectContaining({ toNodeId: 'entity:PERSONNE_PHYSIQUE_01', data: { startDate: '2024-06-02' } }) }),
+      expect.objectContaining({ mapping: expect.objectContaining({ real: 'Jeanne Exemple', masked: 'PERSONNE_PHYSIQUE_01' }) }),
+      expect.objectContaining({ mapping: expect.objectContaining({ real: '02/06/2024' }) }),
+    ]));
   });
 
   it('shows saved links before the fields for adding a link', () => {

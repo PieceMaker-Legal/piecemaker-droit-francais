@@ -109,12 +109,30 @@ describe('arborescence du dossier', () => {
     const proposed = await tree([{ nom: 'Pièces/Contrats', explication: 'Contrats signés.' }, { nom: 'Factures' }], 'Isoler les contrats') as { dossiers: unknown; proposition: { dossiers: unknown; motif: string }; message: string };
     expect(proposed.dossiers).toEqual([{ nom: 'Pièces', explication: '' }, { nom: 'Projets', explication: '' }]);
     expect(proposed.proposition).toMatchObject({ dossiers: [{ nom: 'Pièces/Contrats', explication: 'Contrats signés.' }, { nom: 'Factures', explication: '' }], motif: 'Isoler les contrats' });
-    expect(proposed.message).toContain('l’avocat');
-    expect(readClassification(project).map((folder) => folder.name)).toEqual(['Pièces', 'Projets']);
+    expect(proposed.message).toBe('Proposal saved. The filing plan in force did not change. The lawyer can accept, reject or edit each change in Case index > Classement.');
     expect(readClassificationProposal(project)?.dossiers).toHaveLength(2);
+    const replacement = await tree([{ nom: 'Exemple' }]);
+    expect(replacement).toMatchObject({ message: expect.stringContaining('replaced the pending proposal') });
+    expect(readClassificationProposal(project)?.dossiers[0].name).toBe('Exemple');
+    expect(readClassificationProposal(project)?.motif).toBe('');
+    expect(readClassification(project).map((folder) => folder.name)).toEqual(['Pièces', 'Projets']);
+
     await expect(tree([{ nom: '.cache' }])).rejects.toThrow('Nom de dossier invalide');
     await saveClassification(project, DEFAULT_CLASSIFICATION);
     expect(readClassificationProposal(project)).toBeNull();
+  });
+
+  it('ne stocke aucun plan identique et signale seulement une suppression effective', async () => {
+    await saveClassification(project, [{ name: 'Exemple', explanation: '' }]);
+    const propose = (nom: string) => assistant({ action: 'arborescence', project, dossiers: [{ nom }] }, launchers());
+    await propose('Contrats');
+    for (const removed of [true, false]) {
+      const result = await propose('Exemple') as { message: string };
+      expect(result).not.toHaveProperty('proposition');
+      const suffix = removed ? ' The pending proposal was removed.' : '';
+      expect(result.message).toBe('The proposed plan is identical to the plan in force. No proposal is stored.' + suffix);
+      expect(readClassificationProposal(project)).toBeNull();
+    }
   });
 
   it('situe chaque dossier dans le fichier pour le chat', async () => {

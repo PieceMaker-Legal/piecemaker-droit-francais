@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
+import { highlightIdentities, renderedSourceRanges } from '@/piecemaker/docx/identityHighlights';
 
 const registry = new Map<string, Set<Range>>();
 
@@ -56,4 +56,17 @@ it('garde les surlignages d’une consultation encore ouverte quand une autre se
   expect(registry.size).toBe(1);
   stopSecond();
   expect(registry.size).toBe(0);
+});
+
+it('surligne la citation dans le corps et le titre dans la bonne note sans modifier le document', () => {
+  const root = setup();
+  root.innerHTML = '<div class="layout-paragraph"><span data-pm-start="1" data-pm-end="9">« Texte </span><span data-pm-start="9" data-pm-end="16">cité. »</span></div><div class="layout-footnote-content">1 Rapport fictif</div><div class="layout-footnote-content">2 Rapport fictif</div>';
+  const before = root.innerHTML;
+  const ranges = renderedSourceRanges(root, [{
+    entry: { type: 'footnote', id: 9, number: 2, title: 'Rapport fictif', quote: 'Texte cité', excerpt: '« Texte cité. »', status: 'vert' },
+    quote: { from: 3, to: 13 }, reference: { from: 16, to: 17 },
+  }]);
+  expect(ranges.map(String)).toEqual(['Rapport fictif', 'Texte ', 'cité']);
+  expect(ranges[0].startContainer.parentElement).toBe(root.lastElementChild);
+  expect(root.innerHTML).toBe(before);
 });

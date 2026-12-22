@@ -15,6 +15,11 @@
       "urlPlaceholder": "https://example.com/hooks/piecemaker"
     }
   },
+  "keepAwake": {
+    "title": "Jaga komputer PieceMaker tetap aktif saat agen bekerja",
+    "description": "Mencegah komputer yang menjalankan PieceMaker masuk ke mode tidur dengan sendirinya selama agen bekerja, termasuk saat agen menunggu jawaban Anda atau persetujuan tool, sehingga proses yang panjang tidak terputus. Menutup layar laptop tetap bisa membuatnya masuk ke mode tidur.",
+    "unsupported": "Tidak tersedia di komputer yang menjalankan PieceMaker. Di Linux, fitur ini memerlukan systemd (systemd-inhibit); WSL tidak didukung."
+  },
   "appearanceSettings": {
     "projectSorting": {
       "label": "Urutan Perkara",

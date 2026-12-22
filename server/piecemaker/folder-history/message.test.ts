@@ -51,7 +51,12 @@ test('exclusions : chemins ignorés et sensibles', () => {
     assert.ok(isIgnoredPath(ignored), ignored);
   }
   for (const kept of ['notes.md', 'pieces/contrat-fictif.pdf', 'Conclusions.docx']) assert.ok(!isIgnoredPath(kept), kept);
-  assert.ok(isSensitivePath('.piecemaker/protection.json'));
+  assert.ok(!isSensitivePath('.piecemaker/plan/plan.json'));
+  for (const file of ['auth.db', 'auth.db-wal', '.piecemaker/base.sqlite-shm', '.piecemaker/base.sqlite3-journal']) {
+    assert.ok(isSensitivePath(file), file);
+    assert.ok(isIgnoredPath(file), file);
+  }
+  assert.ok(!isSensitivePath('.piecemaker/protection.json'));
   assert.ok(isSensitivePath('sous/mapping_default.json'));
   assert.ok(!isSensitivePath('notes.md'));
 });

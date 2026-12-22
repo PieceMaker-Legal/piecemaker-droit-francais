@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createTemplate, listTemplates } from './review-templates.mjs';
 import { CATALA_COMMANDS, listPrograms, runCatala } from './catala.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -13,13 +14,13 @@ const TAB_COMMANDS = ['lister', 'afficher', 'fermer'];
 const TAB_TARGETS = ['dossier', 'index', 'tabular_review', 'bordereau', 'suivi_dossiers', 'catala', 'artifacts', 'fichier'];
 // `index` : ancien nom de `case-index`, gardé comme alias.
 const CASE_INDEX_COMMAND = 'case-index';
-const DOSSIER_COMMANDS = ['sql', 'conversion', 'arborescence', 'classer', CASE_INDEX_COMMAND, 'index'];
+const DOSSIER_COMMANDS = ['sql', 'conversion', 'verifier-mapping', 'arborescence', 'classer', CASE_INDEX_COMMAND, 'index'];
 const INDEX_ACTIONS = ['lancer', 'lire', 'colonnes'];
 const REVIEW_ACTIONS = ['lister', 'modeles', 'create_template', 'preparer', 'lancer', 'lire', 'colonnes', 'relancer', 'verifier'];
 const REVIEW_FOLLOWED = ['colonnes', 'relancer'];
 const SUIVI_COMMANDS = ['verifier', 'lire', 'ecrire'];
 const OKF_COMMANDS = ['verify', 'ontologie'];
-const CONVERSION_WAIT_MS = 90000;
+const CONVERSION_WAIT_MS = 45000;
 const DATA_DIRS = ['.piecemaker-droit-francais-dev', '.piecemaker-droit-francais', '.piecemaker'];
 const BOOLEAN_FLAGS = new Set(['force', 'whole_program', 'retirer', 'noms']);
 const NODE_WRITE = /\b(?:update|insert(?:\s+or\s+\w+)?\s+into|replace\s+into|delete\s+from)\s+(?:main\.)?piecemaker_nodes\b/i;
@@ -34,23 +35,23 @@ const brainLib = await import('../../../piecemaker-plugin/scripts/lib/brain-case
 const brainCase = (folder) => { try { return brainLib?.caseOf(folder) ?? null; } catch { return null; } };
 const roadmapOf = (folder) => { const target = brainCase(folder); if (!target) return null; try { return brainLib.readRoadmap(target.roadmap); } catch { return {}; } };
 
-function etapesOf(folder) {
-  const roadmap = roadmapOf(folder);
+function etapesOf(folder, roadmap = roadmapOf(folder)) {
   if (roadmap) return roadmap.etapes ?? {};
   try { return JSON.parse(fs.readFileSync(path.join(folder, '.piecemaker', 'etapes.json'), 'utf8')); } catch { return {}; }
 }
 
-function suivisOf(folder) {
-  const roadmap = roadmapOf(folder);
+function suivisOf(folder, roadmap = roadmapOf(folder)) {
   if (roadmap) return Object.keys(roadmap.suivis ?? {}).filter((entry) => SUIVI_FILES.test(entry)).sort();
   try { return fs.readdirSync(path.join(folder, '.piecemaker')).filter((entry) => SUIVI_FILES.test(entry)).sort(); } catch { return []; }
 }
 
 function memoiresOf(folder) {
-  const target = brainCase(folder);
-  if (target) {
-    const notes = brainLib.goalNames(target.directory).flatMap((goal) => { try { return [[goal, fs.readFileSync(brainLib.goalFile(target.directory, goal, 'Memory.md'), 'utf8')]]; } catch { return []; } });
-    return { lieu: target.directory, notes: Object.fromEntries(notes) };
+  const brain = brainLib?.brainRoot();
+  const name = brain && brainLib.caseName(brain, folder, false);
+  if (name) {
+    const lieu = path.join(brain, 'projects', name);
+    const notes = brainLib.goalNames(lieu).flatMap((goal) => { try { return [[goal, fs.readFileSync(brainLib.goalFile(lieu, goal, 'Memory.md'), 'utf8')]]; } catch { return []; } });
+    return { lieu, notes: Object.fromEntries(notes) };
   }
   const directory = path.join(folder, MEMOIRES_DIR);
   let noms = [];
@@ -74,16 +75,18 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
 
   dossier sql "REQUÊTE"
       seul accès à la base du dossier ; données masquées par le serveur
-  dossier conversion [--force] [pièce…]
-      sans pièce : tout le dossier (pièces pas encore prêtes) ;
-      attend 90 s au plus, puis renvoie l’avancée : relancez pour suivre
+  dossier verifier-mapping
+      lance la revue IA des termes non validés du mapping. L’avocat valide dans Dossier.
+  dossier conversion [--force] [document…]
+      Convert all pending documents if you omit the list.
+      Wait up to 45 seconds. Run pm dossier conversion later to check progress.
   dossier arborescence [--dossiers '[{"nom":"…","explication":"…"}]'] [--motif "raison"]
       lit l’arborescence ; avec --dossiers, propose une arborescence que l’avocat accepte, refuse ou modifie
   dossier classer <document> <dossier>
       range le document dans un dossier de l’arborescence : il prend le type de ce dossier
   dossier case-index lancer [--ia claude|codex|mistral] [--modele-ia TEXT]
       crée le Case index s’il manque ; sinon analyse les pièces absentes du Case index
-  dossier case-index lire
+  dossier case-index lire [--document TEXT] [--status answered|unanswered] [--offset N]
   dossier case-index colonnes --questions JSON
 
   tabular_review ${REVIEW_ACTIONS.join('|')}
@@ -91,23 +94,23 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       [--nom TEXT] [--modele ID] [--description TEXT] [--questions JSON]
       [--documents a,b] [--recherche JSON] [--ia claude|codex|mistral] [--modele-ia TEXT]
 
-  bordereau <pièce…>
-      tamponne les pièces dans cet ordre : Pièces tamponnées/Pièce n°N.pdf
+  bordereau <path…>
+      Stamp case files in exhibit order. Use paths relative to the case root.
 
-  suivi_dossiers verifier [--suivi FICHIER]
-      vérifie .piecemaker/<nom>-suivi.json et recalcule les échéances ;
-      --suivi est requis quand le dossier en compte plusieurs
-  suivi_dossiers lire <chemin>
-      lit un document du Matter board (ex. projects/cabinet/requests)
-  suivi_dossiers ecrire <chemin> --json '{...}'
-      écrit un document du Matter board
+  suivi_dossiers verifier [--suivi FILE]
+      Check events and recompute deadlines. Use suivi.json for the main goal
+      or <goal>-suivi.json for another goal. Omit --suivi to check all files.
+  suivi_dossiers lire PATH
+      Read a board document or its direct children. Use projects/cabinet/matters to list matters.
+  suivi_dossiers ecrire PATH --json '{...}'
+      Write a board document. Supply a JSON object with the fields to change.
 
   docx note <document.docx> <N> (--piece PATH | --juridique ID) --extrait "TEXT" [--contexte "TEXT"] [--type footnote|endnote] [--feuille SHEET --cellule CELL] [--date YYYY-MM-DD]
       Link an exact excerpt to the displayed note number, starting at 1.
   docx notes <document.docx> --liaisons JSON
       Link 1 to 100 entries with note, piece or legal_id, quote or quotes, and optional type, context, date, sheet and cell.
   docx sources <document.docx> [--compact]
-      Check every note. Use --compact for counts and non-green entries only.
+      Check every note. Use --compact for counts and non-verified entries only.
 
   workflows lister
       workflows de l’onglet Workflows des documents Word (intégrés et créés par l’avocat)
@@ -117,23 +120,22 @@ export const HELP = `Usage: pm <outil> <commande> [options]   (toutes : [--dossi
       lance la commande pm du workflow sur le document et affiche son résultat
   workflows retirer <id>
 
-  memoire verifier [--memoire NOM]
-      mémoire d'un projet : .piecemaker/memoires/NOM.md, récit sans frontmatter,
-      nommée comme son acte ; sans --memoire : toutes ; rien si tout est conforme
+  memoire verifier [--memoire GOAL]
+      Check one goal memory or omit --memoire to check all memories. This command writes nothing.
+      Use goals/<goal>/Memory.md in the brain or .piecemaker/memoires/<goal>.md without a brain.
+      Remove frontmatter. Check the line limit in the brain or the act name without a brain.
 
-  okf verify
-      bundle OKF du dossier (.piecemaker/okf/, format Context-OKF) : lance le validateur
-      en mode strict et liste chaque ERROR et chaque LINT (frontmatter, lien cassé, concept orphelin)
+  okf verify [--compact]
+      Check metadata, links and case file paths. Regenerate persons/ and documents/ when available.
+      Use --compact for counts, errors grouped by message and lints by kind. Each error group shows up to 3 example files.
   okf ontologie
-      socle Legal Ontologies Foundry (David Koepsell, CC BY 4.0) : les six patterns ODP-001 à 006
-      qui qualifient les concepts du bundle ; lecture seule
-  okf ontologie proposer --json '{"arborescence":[...]}' [--motif "raison"]
-      propose à l'avocat l'arborescence complète ; rien ne change avant sa décision (onglet Case index › Classement)
+      Read the six LOF patterns and main folder types before you assign types to concepts or propose a folder tree.
+  okf ontologie proposer --json '{"arborescence":[{"nom":"Example"}]}' [--motif "reason"]
+      Store a proposal for the lawyer. The current tree clears any pending proposal.
 
-  catala verifier [--au today|AAAA-MM-JJ] [--programme NOM]
-      programme Catala : .piecemaker/catala/NOM/ (clerk.toml, *.catala_fr) ;
-      mise au format, typage, tests Clerk/Python, preuves, Catleg, citations, explication → resultats/verification.json ;
-      --programme est requis quand le dossier en compte plusieurs
+  catala verifier [--au today|YYYY-MM-DD] [--programme NAME]
+      Check documentation, types, formatting, Clerk and Python tests, proofs, article validity, citations and explanations.
+      Specify --programme if the case has several programs. See .piecemaker/catala/<program>/resultats/.
   catala lister | env
   catala formater [--programme NOM]
   catala preuve --scope CHAMP [--fichier F] [--programme NOM]
@@ -299,9 +301,13 @@ function usage(message) {
   throw error;
 }
 
+function conversionClient(vendor) {
+  return import(pathToFileURL(path.join(vendor, 'installer', 'lib', 'conversion-client.mjs')).href);
+}
+
 async function defaultDeps(cwd) {
   const vendor = findVendor({ cwd });
-  const client = await import(pathToFileURL(path.join(vendor, 'installer', 'lib', 'conversion-client.mjs')).href);
+  const client = await conversionClient(vendor);
   const volets = await import(pathToFileURL(path.join(vendor, 'mcp', 'piecemaker', 'volets.mjs')).href);
   const panels = await import(pathToFileURL(path.join(vendor, 'mcp', 'piecemaker', 'volets-ouverts.mjs')).href);
   const library = createRequire(path.join(vendor, 'piecemaker-plugin', 'scripts', 'lib', 'case-folders.cjs'));
@@ -324,6 +330,7 @@ async function defaultDeps(cwd) {
     stampFn: client.runStamping,
     execFn: (args, dir, signal) => spawnPiecemaker(cliPath, args, dir, signal),
     conversionJob: client.readConversionJob,
+    reviewMapping: client.reviewMapping,
     piecesFn: client.readLocalPieces,
     caseState: (dir) => {
       const found = caseFolders.locateProjectCase(dir);
@@ -455,6 +462,10 @@ async function followPanel(api, request, target) {
   const label = panelNoticeLabel(target);
   const { opened, alreadyOpen, absent } = await confirmPanel(api, request, target);
   if (absent) return '';
+  if (target.tab === 'plugin:piecemaker-tampon') {
+    if (!opened) return 'PieceMaker did not confirm that the Bordereau pane opened.';
+    return alreadyOpen ? 'The Bordereau pane is already visible.' : 'The Bordereau pane is visible.';
+  }
   if (!opened) return 'Le volet n’a pas suivi (PieceMaker n’a pas confirmé l’ouverture).';
   return alreadyOpen ? `Déjà visible : ${label}.` : `Visible : ${label}.`;
 }
@@ -469,6 +480,9 @@ function reviewInput(flags) {
     description: flags.description !== true ? flags.description : undefined,
     questions: parseJson(flags.questions, 'questions'),
     dossiers: parseJson(flags.dossiers, 'dossiers'),
+    document: value(flags.document),
+    status: value(flags.status),
+    offset: value(flags.offset) === undefined ? undefined : Number(flags.offset),
     documents: flags.documents && flags.documents !== true
       ? String(flags.documents).split(',').map((item) => item.trim()).filter(Boolean)
       : undefined,
@@ -536,35 +550,56 @@ function progress(job) {
   return `Conversion en cours : phase ${job.phase}, ${job.processed}/${job.total} (avancement global ${Math.round(job.percent)} %).`;
 }
 
-const EN_ARRIERE_PLAN = 'Le travail continue en arrière-plan dans PieceMaker. Ne relancez pas cette commande en boucle.\n'
-  + 'Traitez maintenant les points qui ne lisent pas les pièces : programme Catala et suivi.\n'
-  + 'L’index et ses liens attendent la fin du scan : il écrit les fiches OKF et pseudonymise les pièces.\n'
-  + 'Revenez à la fin avec pm dossier conversion.';
-
 const EN_COURS_CHECK = 'Ne bouclez pas sur pm dossier conversion : traitez d’abord Catala et suivi, qui ne lisent pas les pièces.';
 
-function background(job) {
-  return `${job ? progress(job) : 'Conversion en cours.'}\n${EN_ARRIERE_PLAN}`;
+async function conversionFailure(message, project) {
+  const text = message?.trim().replace(/^✗\s*/, '') || '';
+  if (/^Le serveur applicatif|\bECONNREFUSED\b/.test(text)) return 'The application server is not running. Start PieceMaker and retry.';
+  if (text.startsWith('Lancez la commande depuis un dossier juridique enregistré')) return 'This folder is not a registered case. Select a registered case and retry.';
+  const { conversionCause } = await conversionClient(findVendor({ cwd: project }));
+  const cause = conversionCause(text) || 'Document conversion failed.';
+  const missing = cause.match(/^Aucune pièce ne correspond à « (.+) »/);
+  if (missing) return `No document matches "${missing[1]}" in this case. Nothing was converted. Check the file name.`;
+  return `${cause}${/[.!?]$/.test(cause) ? '' : '.'} Run pm check before you retry.`;
 }
 
-async function followJob(api, project, deadline) {
+function background(job) {
+  const status = job ? ` Phase ${job.phase}, ${job.processed}/${job.total}.` : '';
+  return `Conversion continues in background.${status} Run pm dossier conversion later to check progress.`;
+}
+
+async function followJob(api, project, job, deadline) {
+  const id = job.id;
+  let status;
   while (Date.now() < deadline) {
-    await new Promise((resolve) => { setTimeout(resolve, api.conversionPollMs ?? 2000); });
-    if (!await runningJob(api, project)) {
-      const { job } = await api.conversionJob({ folder: project }).catch(() => ({}));
-      if (job?.state === 'done') return 'Conversion terminée. Lancez pm check.';
-      return `Conversion arrêtée : ${job?.state ?? 'état inconnu'}${job?.error ? `, ${job.error}` : ''}.`;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(api.conversionPollMs ?? 2000, deadline - Date.now())));
+    try {
+      status = await api.conversionJob({ folder: project, id });
+    } catch {
+      continue;
     }
+    job = status.job;
+    if (!job) return 'The conversion job does not exist. Run pm check.';
+    if (job.state === 'done') return JSON.stringify(job);
+    if (job.state === 'cancelled') return 'Conversion was canceled. Run pm dossier conversion to retry.';
+    if (job.state === 'ocr-required') return 'Scanned documents require OCR. Install PP-OCRv6 Small and retry.';
+    if (job.state !== 'running') return conversionFailure(job.error, project);
   }
-  return background(await runningJob(api, project));
+  if (!status) return 'Conversion status is not available. The job can continue. Run pm dossier conversion later.';
+  return background(job);
 }
 
 async function conversion(api, project, pieces, force) {
   const waitMs = api.conversionWaitMs ?? CONVERSION_WAIT_MS;
-  if (await runningJob(api, project)) return followJob(api, project, Date.now() + waitMs);
+  const deadline = Date.now() + waitMs;
+  const job = await runningJob(api, project);
+  if (job) {
+    const notice = pieces.length || force ? 'Conversion was already running. It ignored your selection and options. Submit your request again after this job ends.\n' : '';
+    return notice + await followJob(api, project, job, deadline);
+  }
   const controller = new AbortController();
   let timer;
-  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, waitMs, null); });
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, deadline - Date.now(), null); });
   const result = await Promise.race([api.execFn(conversionArgs({ dossier: project, pieces, force }), project, controller.signal), timeout]);
   clearTimeout(timer);
   if (!result) {
@@ -572,7 +607,7 @@ async function conversion(api, project, pieces, force) {
     return background(await runningJob(api, project));
   }
   if (result.code !== 0) {
-    fail((result.stderr && result.stderr.trim()) || (result.stdout && result.stdout.trim()) || `Échec de la conversion (code ${result.code}).`);
+    fail(await conversionFailure(result.stdout?.trim() || result.stderr, project));
   }
   return result.stdout;
 }
@@ -749,6 +784,7 @@ async function dossier(api, positional, flags, resolved) {
   const commande = positional[1];
   if (!DOSSIER_COMMANDS.includes(commande)) usage(`dossier attend ${DOSSIER_COMMANDS.join(', ')}.`);
   const project = path.resolve(resolved);
+  if (commande === 'verifier-mapping') return api.reviewMapping(project);
   if (commande === 'conversion') return conversion(api, resolved, positional.slice(2), flags.force === true);
   if (commande === 'sql') {
     const requete = positional.slice(2).join(' ').trim();
@@ -766,12 +802,16 @@ async function dossier(api, positional, flags, resolved) {
   }
   if (commande === 'classer') {
     const [document, directory] = positional.slice(2);
-    if (!document || !directory) usage('dossier classer attend <document> <dossier>.');
+    if (!document || !directory) usage('Specify the document and the destination folder.');
     const { dossiers = [] } = await api.tabularIndex(api.tabularFn, { action: 'arborescence', project });
     const names = dossiers.map((entry) => String(entry.nom));
-    if (names.length && !names.some((name) => directory === name || directory.startsWith(`${name}/`))) usage(`dossier classer attend un dossier de l’arborescence : ${names.join(', ')}.`);
-    const moved = await api.moveFn({ folder: project, path: document, directory });
-    return withNotice(`Classé : ${moved.previous} → ${moved.current}`, await followPanel(api, panelRequest(project, target), target));
+    if (names.length && !names.some((name) => directory === name || directory.startsWith(`${name}/`))) usage(`Folder not in the filing plan. Use the exact spelling of a plan folder or specify a subfolder. Plan folders: ${names.join(', ')}.`);
+    const moved = await api.moveFn({ folder: project, path: document, directory, language: 'en' });
+    const result = moved.previous === moved.current
+      ? `The document is already in this folder. Nothing changed. ${moved.current}`
+      : `Filed: ${moved.current}`;
+    const { opened, absent } = await confirmPanel(api, panelRequest(project, target), target);
+    return withNotice(result, opened || absent ? '' : 'PieceMaker did not confirm that the panel opened.');
   }
   const action = positional[2];
   if (!INDEX_ACTIONS.includes(action)) usage(`dossier ${CASE_INDEX_COMMAND} attend ${INDEX_ACTIONS.join(', ')}.`);
@@ -780,14 +820,142 @@ async function dossier(api, positional, flags, resolved) {
   return withNotice(JSON.stringify(result), await followPanel(api, panelRequest(project, analysis), analysis));
 }
 
+const reviewKinds = { documents: 'document analysis', 'recherche-juridique': 'legal research', 'tri-pieces': 'document sorting' };
+
+function reviewHeader({ fichier, nom, categorie, statut }, progress) {
+  return `File: ${fichier} | Name: ${nom} | Kind: ${reviewKinds[categorie] ?? categorie} | Status: ${statut} | Rows done/total: ${progress}`;
+}
+
+function listReviews({ analyses, projets }) {
+  const lines = analyses.map((review) =>
+    `${reviewHeader(review, review.lignes)} | Date: ${review.date} | ${review.index ? 'Case index | Use read_index.' : 'Use read_review with file.'}`);
+  for (const { projet, nom, mode, erreur, a_completer, index } of projets) {
+    const status = erreur || a_completer?.length ? 'blocked' : 'draft';
+    lines.push(`Project: ${projet} | Name: ${nom} | Kind: ${mode === 'recherche' ? 'legal research' : 'analysis'} | Status: ${status}${index ? ' | Case index' : ''}`);
+  }
+  if (!analyses.length) return [...lines, 'No reviews found.', 'Use prepare_review to prepare a review.'].join('\n');
+  return lines.join('\n');
+}
+
+async function readReview(api, project, flags) {
+  const file = value(flags.fichier);
+  if (!file?.trim()) throw new Error('file is required. Use the File value from list_reviews.');
+  const offset = Number(flags.offset ?? 0);
+  if (!Number.isInteger(offset) || offset < 0) throw new Error('Use an integer of 0 or more for offset.');
+  const missing = `Review not found: ${file}. Call list_reviews to get the file names.`;
+  if (file !== path.basename(file)) throw new Error(missing);
+  await api.refuseIndex(api.tabularFn, project, { fichier: file, language: 'en' });
+  let review;
+  try {
+    review = await api.tabularFn({ action: 'lire', project, fichier: file });
+  } catch (error) {
+    if (['Analyse tabulaire invalide.', 'Analyse tabulaire introuvable.'].includes(error.message)) throw new Error(missing);
+    throw error;
+  }
+  const { colonnes, lignes, statut } = review;
+  const last = Math.max(0, lignes.length - 1);
+  if (offset > last) throw new Error(`offset is past the last row. Use an offset from 0 to ${last}.`);
+  const done = lignes.filter(row => row.statut === 'done').length;
+  const lines = [reviewHeader(review, `${done}/${lignes.length}`)];
+  for (const { colonne, nom, format } of colonnes) lines.push(`Q${colonne}: ${nom} | Format: ${format}`);
+  const page = lignes.slice(offset, offset + 50);
+  for (const [i, row] of page.entries()) {
+    const answers = colonnes.map(({ colonne }) => `Q${colonne}: ${row.reponses[colonne]}`);
+    lines.push([`Row ${offset + i + 1}: ${row.document}`, `Status: ${row.statut}`, ...answers].join(' | '));
+  }
+  const next = offset + page.length;
+  const range = page.length ? `Rows ${offset + 1}-${next} of ${lignes.length}. ` : '';
+  if (next < lignes.length) lines.push(`${range}Call read_review with offset ${next} for more.`);
+  else if (statut === 'running') lines.push(range + 'Call read_review again later.');
+  else if (statut === 'done') lines.push(range + 'No further step is needed.');
+  else lines.push(range + 'Call rerun_review with file.');
+  return lines.map(line => line.replace(/[\r\n]+/g, ' ')).join('\n');
+}
+
+function startedReview({ fichier, lignes, ia, recherche }) {
+  if (recherche) return `Research started: ${recherche}\nAI: ${ia}\nCall list_reviews after the download to get the review file.`;
+  return `File: ${fichier}\nRows: ${lignes}\nAI: ${ia}\nCall read_review with file ${fichier} to follow progress.`;
+}
+
+function preparedReview(result) {
+  if (result.suite) return 'Use the existing case index. Call read_index.';
+  const { projet, nom, mode, modele, ia, modele_ia, questions = [], documents = [], recherche = {}, a_completer = [] } = result;
+  return [
+    `Draft: ${projet}`,
+    `Name: ${nom}`,
+    `Mode: ${mode === 'recherche' ? 'research' : 'analysis'}`,
+    `Template: ${modele || 'none'}`,
+    `AI: ${ia} | Model: ${modele_ia || 'missing'}`,
+    ...questions.map((name, index) => `Question ${index + 1}: ${name}`),
+    ...(mode === 'recherche'
+      ? [`Search: ${Object.entries(recherche)
+          .filter(([, value]) => value != null && String(value) !== '')
+          .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
+          .join(' | ') || 'none'}`]
+      : [`Documents: ${documents.length}`, ...documents.slice(0, 20)]),
+    ...(a_completer.length
+      ? [`Missing: ${a_completer.join(', ')}`, `Call prepare_review with draft ${projet} to add the missing items.`]
+      : [`Ask the lawyer to approve, then call run_review with draft ${projet}.`]),
+  ].join('\n');
+}
+
+function changedColumns({ fichier, added, edited, removed }) {
+  const lines = [`File: ${fichier}`];
+  for (const [label, columns] of [['Added', added], ['Edited', edited], ['Removed', removed]]) {
+    if (columns.length) lines.push(label + ':');
+    for (const { number, name, format } of columns) lines.push(`Q${number}: ${name} | Format: ${format}`);
+  }
+  if (added.length) lines.push(`Call rerun_review with file ${fichier} to fill the new columns.`);
+  else lines.push(`Call read_review with file ${fichier} to check the changes.`);
+  return lines.join('\n');
+}
+
+function rerunReview({ fichier, ajoutes, relancees, statut, running, ignorees }) {
+  const follow = `Call read_review with file ${fichier} to follow progress.`;
+  if (running) return `The review is already running.\n${follow}`;
+  const skipped = ignorees > 0 ? `Skipped rows: ${ignorees} (source documents missing from the case)` : '';
+  if (!ajoutes && !relancees) return skipped
+    ? `Nothing to rerun. ${skipped}. Ask the lawyer to restore the documents, then call rerun_review again.`
+    : 'Nothing to rerun: every row is complete.';
+  return [`File: ${fichier}`, `Added rows: ${ajoutes}`, `Resumed rows: ${relancees}`, skipped, `Status: ${statut}`, follow].filter(Boolean).join('\n');
+}
+
 async function tabularReview(api, positional, flags, resolved) {
   const action = positional[1];
   if (!REVIEW_ACTIONS.includes(action)) usage('tabular_review attend une action connue.');
   const project = path.resolve(resolved);
+  if (action === 'verifier' && flags.fichier !== undefined) {
+    const file = value(flags.fichier)?.trim();
+    if (!file) throw new Error('Set file to a review file from list_reviews.');
+    await api.refuseIndex(api.tabularFn, project, { fichier: file, language: 'en' });
+    const { answers, found, missing, problems, status } = await api.tabularFn({ action, project, fichier: file });
+    const lines = [`File: ${file}`, `Answers with quotations: ${answers}`, `Quotations found: ${found}`, `Quotations not found: ${missing}`];
+    const read = `Call read_review with file ${file} to see the answers.`;
+    for (const { row, label, question, document } of problems) {
+      lines.push(`Row ${row} (${label}), Q${question}: quotation not found in ${document}`);
+    }
+    if (missing > problems.length) lines.push(`... and ${missing - problems.length} more`);
+    if (!answers) lines.push(`No quotations to verify. Status: ${status}.`, read);
+    else if (missing) lines.push(`${read} Call rerun_review with file ${file} to answer the rows again.`);
+    else lines.push('All quotations match the source documents.');
+    return lines.join('\n');
+  }
   if (action === 'verifier') return (await researchPoints(api, project)).filter((entry) => !entry.ok).map((entry) => entry.texte).join('\n');
-  await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet });
-  const result = await api.tabularFn({ ...reviewInput(flags), action, project });
-  const text = JSON.stringify(result);
+  if (action === 'lire') return readReview(api, project, flags);
+  if (action === 'lancer' && !value(flags.projet)?.trim()) throw new Error('Set draft to the draft ID from prepare_review.');
+  if (REVIEW_FOLLOWED.includes(action) && !value(flags.fichier)?.trim()) throw new Error('Set file to a review file from list_reviews.');
+  const language = ['preparer', 'lancer', 'colonnes', 'relancer'].includes(action) ? 'en' : undefined;
+  await api.refuseIndex(api.tabularFn, project, { fichier: flags.fichier, projet: flags.projet, language });
+  if (action === 'create_template') return createTemplate(api.tabularFn, project, flags);
+  if (action === 'modeles') return listTemplates(api.tabularFn, project, value(flags.modele));
+  const input = reviewInput(flags);
+  if (language) input.language = language;
+  if (action === 'colonnes') input.command = 'add_columns';
+  if (action === 'preparer') {
+    if (String(flags.documents).trimStart().startsWith('[')) input.documents = parseJson(flags.documents, 'documents');
+  }
+  const result = await api.tabularFn({ ...input, action, project });
+  const text = action === 'lister' ? listReviews(result) : action === 'preparer' ? preparedReview(result) : action === 'lancer' ? startedReview(result) : action === 'colonnes' ? changedColumns(result) : action === 'relancer' ? rerunReview(result) : JSON.stringify(result);
   if (result?.index) {
     const target = { ...voletTarget(project, 'index'), view: 'index-analysis' };
     return withNotice(text, await followPanel(api, panelRequest(project, target), target));
@@ -806,27 +974,59 @@ async function okf(api, positional, flags, resolved) {
   if (!OKF_COMMANDS.includes(action)) usage(`okf attend ${OKF_COMMANDS.join(', ')}.`);
   const folder = path.resolve(resolved);
   if (action === 'verify') {
-    const { erreurs, lints, resume } = await api.okfFn({ action, folder });
+    const { erreurs, lints, resume } = await api.okfFn({ action, folder, language: 'en' });
+    const counts = resume || `${erreurs.length} error(s), ${lints.length} lint(s)`;
+    if (flags.compact) {
+      const errors = new Map();
+      for (const { fiche, erreur } of erreurs) {
+        const group = errors.get(erreur) ?? { count: 0, files: new Set() };
+        group.count++;
+        if (group.files.size < 3) group.files.add(fiche);
+        errors.set(erreur, group);
+      }
+      const groups = new Map();
+      for (const { erreur } of lints) {
+        const kind = erreur.replace(/^Broken link to .*/, 'Broken link').replace(/^intra-bundle link .*/, 'Missing .md extension')
+          .replace(/^file has .* lines,.*/, 'File too long').replace(/^missing recommended field .*/, 'Missing recommended field')
+          .replace(/: .*/, '').replace(/sources\[\d+\]/, 'sources[]');
+        groups.set(kind, (groups.get(kind) || 0) + 1);
+      }
+      return [
+        counts,
+        ...Array.from(errors, ([message, { count, files }]) => `ERROR  ${count} ${message} (${[...files].join(', ')})`),
+        ...Array.from(groups, ([kind, count]) => `LINT   ${count} ${kind}`),
+      ].join('\n');
+    }
     return [
       ...erreurs.map((entry) => `ERROR  ${entry.fiche}: ${entry.erreur}`),
       ...lints.map((entry) => `LINT   ${entry.fiche}: ${entry.erreur}`),
-      resume || `${erreurs.length} error(s), ${lints.length} lint(s)`,
+      counts,
     ].join('\n');
   }
   if (action === 'ontologie' && positional[2] === 'proposer') {
-    if (!value(flags.json)) usage('okf ontologie proposer attend --json \'{"arborescence":[...]}\'.');
-    let proposee;
-    try { proposee = JSON.parse(String(flags.json)); } catch { usage('--json : JSON illisible.'); }
-    const proposition = await api.okfFn({ action: 'proposer', folder, ontologie: { ...proposee, ...(value(flags.motif) ? { motif: String(flags.motif) } : {}) } });
-    return proposition.arborescence ? `Proposition enregistrée (${proposition.arborescence.length} dossier(s)) : l’avocat l’accepte, la refuse ou la modifie dans l’onglet Case index › Classement.` : 'Aucun changement par rapport à l’arborescence actuelle : aucune proposition en attente.';
+    if (!value(flags.json)) throw new Error('ontology is required. Use {"arborescence":[{"nom":"Example"}]}.');
+    let ontologie;
+    try { ontologie = JSON.parse(String(flags.json)); } catch { throw new Error('Use valid JSON for ontology.'); }
+    if (Array.isArray(ontologie?.arborescence)) {
+      ontologie.arborescence = ontologie.arborescence.map(entry => {
+        if (typeof entry?.name !== 'string') return entry;
+        const { name, explanation, ...rest } = entry;
+        return { nom: name, ...(explanation === undefined ? {} : { explication: explanation }), ...rest };
+      });
+    }
+    const proposal = await api.okfFn({ action: 'proposer', folder, language: 'en', ontologie, reason: value(flags.motif) });
+    return proposal.arborescence
+      ? `Proposal saved for the lawyer. Folders: ${proposal.arborescence.length}. Only the lawyer can accept it.`
+      : 'The tree is unchanged. This clears any pending proposal.';
   }
-  const { patterns = [], erreur, proposition, types = [] } = await api.okfFn({ action, folder });
+  const { patterns = [], erreur, proposition, types = [] } = await api.okfFn({ action, folder, language: 'en' });
   return [
-    ...(erreur ? [`Attention : ${erreur}`] : []),
-    ...(proposition ? [`Proposition en attente de l’avocat (${proposition.date}).`] : []),
-    'Socle : Legal Ontologies Foundry, David R. Koepsell, CC BY 4.0. Patterns :',
-    ...patterns.map((pattern) => `- ${pattern.id} — ${pattern.title} : ${pattern.description}`),
-    `Types principaux du dossier : ${types.join(', ')}. Classement : pm dossier arborescence.`,
+    ...(erreur ? [`Warning: ${erreur}`] : []),
+    ...(proposition ? [`Proposal pending lawyer review (${proposition.date}).`] : []),
+    'Legal Ontologies Foundry patterns (David R. Koepsell, CC BY 4.0)',
+    ...patterns.map((pattern) => `- ${pattern.title} — ${pattern.description}`),
+    `Main folder types: ${types.join(', ') || 'none'}.`,
+    'Next: Read the tree with pm dossier arborescence, propose changes with pm okf ontologie proposer, or check the index with pm okf verify.',
   ].join('\n');
 }
 
@@ -835,45 +1035,47 @@ async function suiviDossiers(api, positional, flags, resolved) {
   if (!SUIVI_COMMANDS.includes(commande)) usage(`suivi_dossiers attend ${SUIVI_COMMANDS.join(', ')}.`);
   const cwd = path.resolve(resolved);
   if (commande === 'verifier') {
-    if (flags.suivi === true) usage('Indiquez une valeur pour --suivi.');
-    if (flags.suivi) return api.suiviFn({ commande, cwd, suivi: String(flags.suivi) });
-    const tous = suivisOf(cwd);
-    if (tous.length < 2) return api.suiviFn({ commande, cwd, ...(tous.length ? { suivi: tous[0] } : {}) });
-    const textes = [];
-    for (const suivi of tous) textes.push(`${suivi}\n${await api.suiviFn({ commande, cwd, suivi })}`);
-    return textes.join('\n\n');
+    if (flags.suivi === true) usage('Set --suivi to a deadline file name.');
+    return api.suiviFn({ commande, cwd, language: 'en', ...(flags.suivi !== undefined ? { suivi: String(flags.suivi) } : {}) });
   }
-  if (!chemin) usage(`suivi_dossiers ${commande} attend un chemin.`);
-  if (commande === 'lire') return api.suiviFn({ commande, chemin, cwd });
-  if (!value(flags.json)) usage('suivi_dossiers ecrire attend --json.');
+  if (commande === 'lire') {
+    if (!chemin) throw new Error('Set path to a board path, for example projects/cabinet/matters.');
+    return api.suiviFn({ commande, chemin, cwd, language: 'en' });
+  }
+  if (!chemin) throw new Error('Set path to a board path, for example projects/cabinet/notes or projects/cabinet/matters/<id>. Do not use a file path.');
+  const dataError = 'Set data to a JSON object with the document fields.';
   let donnees;
-  try { donnees = JSON.parse(String(flags.json)); } catch { usage('--json : JSON illisible.'); }
-  return api.suiviFn({ commande, chemin, donnees, cwd });
+  try { donnees = JSON.parse(String(flags.json)); } catch { throw new Error(dataError); }
+  if (!donnees || typeof donnees !== 'object' || Array.isArray(donnees)) throw new Error(dataError);
+  return api.suiviFn({ commande, chemin, donnees, cwd, language: 'en' });
 }
 
 async function docx(api, positional, flags, resolved) {
   const [, commande, document, numero] = positional;
   if (commande === 'sources') {
-    if (!document) usage('docx sources attend <document.docx>.');
+    if (!document) throw new Error('Specify document.');
     const folder = path.resolve(resolved);
-    const result = await api.docxSourcesFn({ folder, document: path.relative(folder, path.resolve(folder, document)), ...(flags.compact ? { compact: true } : {}) });
+    const result = await api.docxSourcesFn({ folder, language: 'en', document: path.relative(folder, path.resolve(folder, document)), ...(flags.compact ? { compact: true } : {}) });
     return JSON.stringify(flags.compact ? result : { elements: result });
   }
   if (commande === 'notes') {
-    if (!document || !value(flags.liaisons)) usage('docx notes <document.docx> --liaisons JSON');
+    if (!document || !value(flags.liaisons)) throw new Error('Specify document and links.');
     let links;
-    try { links = JSON.parse(String(flags.liaisons)); } catch { usage('--liaisons : JSON illisible.'); }
+    try { links = JSON.parse(String(flags.liaisons)); } catch { throw new Error('Use valid JSON for links.'); }
     const folder = path.resolve(resolved);
-    const results = await api.docxNoteFn({ folder, document: path.relative(folder, path.resolve(folder, document)), links });
-    return JSON.stringify(results.map(({ note, status, sources }) => ({ type: note.type, id: note.id, status, sources: sources.length })));
+    const results = await api.docxNoteFn({ folder, document: path.relative(folder, path.resolve(folder, document)), links, language: 'en' });
+    return results.map((result, index) => `links[${index}]: ${noteMessage(links[index], result)}`).join('\n');
   }
   if (commande !== 'note') usage('docx attend note, notes ou sources.');
-  if (!document || !numero) usage('docx note attend <document.docx> <N>.');
-  if (Boolean(value(flags.piece)) === Boolean(value(flags.juridique)) || !value(flags.extrait)) usage('docx note attend --piece ou --juridique, et --extrait.');
-  if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) usage('--type : footnote ou endnote.');
+  if (!document || !numero) throw new Error('Specify document and note.');
+  if (value(flags.piece) && value(flags.juridique)) throw new Error('Do not use piece and legal_id together.');
+  if (!value(flags.piece) && !value(flags.juridique)) throw new Error('Specify piece or legal_id.');
+  if (!value(flags.extrait)) throw new Error('Specify quote.');
+  if (flags.type !== undefined && !['footnote', 'endnote'].includes(String(flags.type))) throw new Error('Set type to footnote or endnote.');
   const folder = path.resolve(resolved);
   const relative = path.relative(folder, path.resolve(folder, document));
-  const { status, sources = [] } = await api.docxNoteFn({
+  const result = await api.docxNoteFn({
+    language: 'en',
     folder, document: relative, note: Number(numero), type: flags.type ? String(flags.type) : 'footnote',
     ...(value(flags.juridique) ? { juridique: String(flags.juridique) } : { piece: path.relative(folder, path.resolve(folder, String(flags.piece))) }),
     extrait: String(flags.extrait),
@@ -882,8 +1084,28 @@ async function docx(api, positional, flags, resolved) {
     ...(value(flags.date) ? { date: String(flags.date) } : {}),
     ...(value(flags.contexte) ? { contexte: String(flags.contexte) } : {}),
   });
-  const etat = status === 'ambiguous' ? 'extrait présent à plusieurs endroits : précisez --contexte' : 'source vérifiée';
-  return `Note ${numero} de ${relative} : ${sources.length} source(s), ${etat}.`;
+  return noteMessage({ type: flags.type, note: numero }, result);
+}
+
+function noteMessage({ type = 'footnote', note }, { source, sources, unchanged, replaced, contextMiss }) {
+  const count = sources.length;
+  const label = `${type} ${note} — ${source.reference}`;
+  const messages = [];
+  if (source.ambiguous) {
+    messages.push(`Link saved but ambiguous. The quote matches ${source.quotes.length} places.`);
+    if (source.documentPath) messages.push('Call again with context: a longer passage that contains the quote.');
+    else messages.push('Call again with a longer quote.');
+  }
+  const { requestedDate, validFrom, validTo } = source;
+  if (requestedDate && source.kind === 'article') {
+    const limit = validFrom && requestedDate < validFrom ? `Start date: ${validFrom}` : validTo && requestedDate >= validTo ? `End date: ${validTo}` : '';
+    if (limit) messages.push(`Link saved. The article was not in force on ${requestedDate}. ${limit}.`);
+  }
+  if (!messages.length) messages.push('Source verified.');
+  if (contextMiss) messages.unshift('context matched no place. Use a passage that contains the quote, copied word for word.');
+  if (unchanged) messages.push('Nothing changed.');
+  else if (replaced) messages.push('Replaced the earlier link to this source.');
+  return `${label}. ${messages.join(' ')} ${count} source${count === 1 ? '' : 's'} linked to this note.`;
 }
 
 async function workflows(api, positional, flags, resolved) {
@@ -912,45 +1134,65 @@ async function workflows(api, positional, flags, resolved) {
 }
 
 function memoire(positional, flags, resolved) {
-  if (positional[1] !== 'verifier') usage('memoire attend verifier.');
-  if (flags.memoire === true) usage('Indiquez une valeur pour --memoire.');
+  if (positional[1] !== 'verifier') throw new Error('Use pm memoire verifier.');
   const folder = path.resolve(resolved);
   const { lieu, notes } = memoiresOf(folder);
-  const noms = flags.memoire ? [String(flags.memoire)] : Object.keys(notes).sort();
-  const etapes = etapesOf(folder);
-  const suivis = new Set(suivisOf(folder));
-  const acte = (nom) => Boolean(etapes.raisonnements?.[nom]) || suivis.has(`${nom}-suivi.json`) || fs.existsSync(path.join(folder, '.piecemaker', 'catala', nom));
-  return noms.flatMap((nom) => {
-    const fichier = lieu ? brainLib.goalFile(lieu, nom, 'Memory.md') : `${MEMOIRES_DIR}/${nom}.md`;
+  const file = (name) => lieu ? brainLib.goalFile(lieu, name, 'Memory.md') : `${MEMOIRES_DIR}/${name}.md`;
+  const goals = Object.keys(notes).sort();
+  const hint = goals.length ? `Goals: ${goals.join(', ')}.` : `No project memories. Create ${file('<goal>')}.`;
+  const name = flags.memoire;
+  if (name !== undefined) {
+    if (name === true || !name.trim() || name === '.' || /[\\/]|\.\.|\.md$/i.test(name)) {
+      throw new Error(`Set memory to one goal name, without a path, slash or file extension. ${hint}`);
+    }
+    if (!Object.hasOwn(notes, name)) {
+      const fix = goals.length ? `Create this file, or use one of these goals: ${goals.join(', ')}.` : 'Create this file.';
+      throw new Error(`Memory not found: ${file(name)}. ${fix}`);
+    }
+  }
+  if (!goals.length) return hint;
+  const etapes = lieu ? null : etapesOf(folder, null);
+  const suivis = new Set(lieu ? [] : suivisOf(folder, null));
+  const results = [];
+  let failed = false;
+  for (const nom of name === undefined ? goals : [name]) {
+    const fichier = file(nom);
     const texte = notes[nom];
-    if (texte === undefined) return [`${fichier} : introuvable.`];
-    const lignes = texte.replace(/\n$/, '').split('\n').length;
-    if (lieu) return [
-      ...(/^---\r?\n/.test(texte) ? [`${fichier}:1: erreur : pas de frontmatter.`] : []),
-      ...(lignes > brainLib.GOAL_LIMIT ? [`${fichier} : erreur : ${lignes} lignes, limite ${brainLib.GOAL_LIMIT}. Déplacez ce qui ne sert plus dans Archive.md.`] : []),
-    ];
-    return [
-      ...(/^---\r?\n/.test(texte) ? [`${fichier}:1: erreur : pas de frontmatter. Les échéances vont dans .piecemaker/${nom}-suivi.json ; l’étape en cours et le document à produire sont sur le tableau de l’onglet Suivi des dossiers (pm check). Reportez-y ses données, puis retirez le frontmatter.`] : []),
-      ...(acte(nom) ? [] : [`${fichier} : manque : aucun programme Catala, suivi ni carte du tableau ne s’appelle ${nom}. Nommez la mémoire comme son acte.`]),
-    ];
-  }).join('\n');
+    const problems = [];
+    if (/^---\r?\n/.test(texte)) problems.push(`${fichier}:1: Remove the frontmatter. Move deadlines to ${lieu ? 'Timeline.json' : `.piecemaker/${nom}-suivi.json`}.`);
+    if (lieu) {
+      const lines = texte.replace(/\n$/, '').split('\n').length;
+      if (lines > brainLib.GOAL_LIMIT) problems.push(`${fichier}: ${lines} lines. Limit: ${brainLib.GOAL_LIMIT}. Move old entries to Archive.md.`);
+    } else if (!Object.hasOwn(etapes.raisonnements ?? {}, nom) && !suivis.has(`${nom}-suivi.json`) && !fs.existsSync(path.join(folder, '.piecemaker', 'catala', nom))) {
+      problems.push(`${fichier}: No matching act. Rename the memory to match a Catala program, deadline file or board entry.`);
+    }
+    if (problems.length) failed = true;
+    results.push(...(problems.length ? problems : [`${fichier}: OK`]));
+  }
+  if (failed) throw new Error(results.join('\n'));
+  return results.join('\n');
 }
 
 async function catala(api, positional, flags, resolved) {
   const [, commande, ...args] = positional;
   if (!CATALA_COMMANDS.includes(commande)) usage(`catala attend ${CATALA_COMMANDS.join(', ')}.`);
+  const verify = commande === 'verifier';
+  const englishProgramCommand = verify || commande === 'formater' || commande === 'preuve' || commande === 'expliquer' || commande === 'exceptions' || commande === 'executer' || commande === 'squelette' || commande === 'catleg' || commande === 'section';
+  if (englishProgramCommand && (flags.programme === true || flags.programme?.trim() === '')) fail('Set program to a valid name or omit it.');
   if (flags.programme === true) usage('Indiquez une valeur pour --programme.');
   const input = { commande, cwd: path.resolve(resolved), flags, args, ...(flags.programme ? { programme: String(flags.programme) } : {}) };
-  if (commande === 'verifier' && api.catalaCitations) input.deps = { citations: api.catalaCitations };
+  if (englishProgramCommand || commande === 'lister' || commande === 'env') input.language = 'en';
+  if (verify && api.catalaCitations) input.deps = { citations: api.catalaCitations };
   const updatePanel = ['verifier', 'preuve', 'catleg', 'expliquer'].includes(commande) && api.catalaUpdated;
   try {
     const result = await (api.catalaFn || runCatala)(input);
     if (updatePanel) {
-      try { await api.catalaUpdated({ cwd: input.cwd }); } catch { return `${result}\nVolet non actualisé : rouvrez le volet Catala.`; }
+      try { await api.catalaUpdated({ cwd: input.cwd }); } catch { return `${result}\n${englishProgramCommand ? 'Reopen the Catala panel to refresh it.' : 'Volet non actualisé : rouvrez le volet Catala.'}`; }
     }
     return result;
   } catch (error) {
     if (updatePanel) { try { await api.catalaUpdated({ cwd: input.cwd }); } catch {} }
+    if (englishProgramCommand && error instanceof TypeError) throw Object.assign(error, { exitCode: 2 });
     if (error instanceof TypeError) usage(error.message);
     fail(error.message);
   }
@@ -979,14 +1221,17 @@ export async function run(argv, { cwd = process.cwd(), deps } = {}) {
 
   if (tool === 'bordereau') {
     const pieces = positional.slice(1);
-    if (!pieces.length) usage('Indiquez les pièces dans l’ordre du bordereau.');
+    if (!pieces.length) throw new Error('Set exhibits to case file paths in exhibit order.');
     const project = path.resolve(resolved);
-    const { results, message } = await api.stampFn({ folder: project, pieces });
-    const lines = results.map((entry) => `Pièce n°${entry.pieceNumber} : ${entry.success ? entry.filename : `ÉCHEC, ${entry.error}`}`);
+    const { results, message } = await api.stampFn({ folder: project, pieces, language: 'en' });
+    const lines = results.map(entry => `Exhibit ${entry.pieceNumber}: ${entry.filename} -> ${entry.success ? `Pièces tamponnées/${entry.outputFileName}` : `Failed. ${entry.error}`}`);
+    const next = results.some(entry => !entry.success)
+      ? 'Correct the failed files. Call stamp_exhibits again with the full list in the same order.'
+      : 'Check the stamped PDFs against the approved exhibit order.';
     const target = voletTarget(project, 'bordereau');
     const request = { project, tab: target.tab };
     if (await api.waitPanel(target, 0)) await api.openPanel(request);
-    return withNotice([...lines, message].join('\n'), await followPanel(api, request, target));
+    return withNotice([message, ...lines, next].join('\n'), await followPanel(api, request, target));
   }
 
   usage();

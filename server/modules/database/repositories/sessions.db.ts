@@ -1,7 +1,7 @@
 import { getConnection } from '@/modules/database/connection.js';
 import { projectsDb } from '@/modules/database/repositories/projects.db.js';
-import { normalizeProjectPath } from '@/shared/utils.js';
-import type { ClearedContextSegment, SessionForkAncestor } from '@/shared/types.js';
+import { normalizeProjectPath } from '@/shared/index.js';
+import type { ClearedContextSegment, SessionForkAncestor } from '@/shared/index.js';
 
 type SessionRow = {
   session_id: string;
@@ -10,10 +10,14 @@ type SessionRow = {
   project_path: string | null;
   jsonl_path: string | null;
   custom_name: string | null;
+  /** 1 while `custom_name` is still the placeholder made from the first message. */
+  name_is_provisional: number;
   /** Model this session runs with; NULL until the app records one for it. */
   model: string | null;
   /** Reasoning effort this session runs with; NULL until the app records one. */
   effort: string | null;
+  /** Permission mode this session runs with; NULL until the app records one. */
+  permission_mode: string | null;
   /** The app session this one was branched from; NULL unless it is a fork. */
   forked_from_session_id: string | null;
   isArchived: number;
@@ -28,8 +32,20 @@ type RecentSessionsPage = {
 
 const HIDDEN_SESSION = 2;
 
+// The caller's transaction replaces a duplicate row; preserve pin ordering and
+// collapse per-user duplicates after the canonical target exists.
+function preservePinsOnReplacement(sourceId: string, targetId: string, replace: () => void): void {
+  const db = getConnection();
+  const pins = sourceId === targetId ? [] : db.prepare(
+    'SELECT pin_id, user_id FROM session_pins WHERE session_id = ?'
+  ).all(sourceId) as Array<{ pin_id: number; user_id: number }>;
+  replace();
+  const restore = db.prepare('INSERT OR IGNORE INTO session_pins (pin_id, user_id, session_id) VALUES (?, ?, ?)');
+  for (const pin of pins) restore.run(pin.pin_id, pin.user_id, targetId);
+}
+
 const SESSION_ROW_COLUMNS =
-  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, model, effort, forked_from_session_id, isArchived, created_at, updated_at';
+  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_is_provisional, model, effort, permission_mode, forked_from_session_id, isArchived, created_at, updated_at';
 
 const SQLITE_UTC_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -176,7 +192,8 @@ export const sessionsDb = {
    * `session_id` is the stable app-facing id, while `provider_session_id`
    * stays NULL until the provider runtime announces its own id and
    * `assignProviderSessionId` records the mapping. `customName` is derived
-   * from the first visible CloudCLI message by the sessions service.
+   * from the first visible CloudCLI message by the sessions service, which
+   * passes `nameIsProvisional` so the provider's own title may replace it.
    */
   createAppSession(
     sessionId: string,
@@ -184,6 +201,7 @@ export const sessionsDb = {
     projectPath: string,
     customName?: string,
     hidden = false,
+    nameIsProvisional = false,
   ): string {
     const db = getConnection();
     const normalizedProjectPath = normalizeProjectPathForProvider(provider, projectPath);
@@ -191,9 +209,9 @@ export const sessionsDb = {
     projectsDb.createProjectPath(normalizedProjectPath);
 
     db.prepare(
-      `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, project_path, jsonl_path, isArchived, created_at, updated_at)
-       VALUES (?, ?, NULL, ?, ?, NULL, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
-    ).run(sessionId, provider, customName ?? null, normalizedProjectPath, hidden ? HIDDEN_SESSION : 0);
+      `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, name_is_provisional, project_path, jsonl_path, isArchived, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    ).run(sessionId, provider, customName ?? null, nameIsProvisional ? 1 : 0, normalizedProjectPath, hidden ? HIDDEN_SESSION : 0);
 
     return sessionId;
   },
@@ -216,6 +234,7 @@ export const sessionsDb = {
     forkedFromSessionId: string;
     model: string | null;
     effort: string | null;
+    permissionMode?: string | null;
   }): string {
     const db = getConnection();
     const normalizedProjectPath = normalizeProjectPathForProvider(input.provider, input.projectPath);
@@ -225,12 +244,12 @@ export const sessionsDb = {
     // The watcher may already have created a row for the new transcript. Its
     // id is the provider-native one, which is what this row claims, so replace
     // it rather than leaving two sidebar entries for one conversation.
-    db.transaction(() => {
+    db.transaction(() => preservePinsOnReplacement(input.providerSessionId, input.sessionId, () => {
       db.prepare('DELETE FROM sessions WHERE session_id = ? AND session_id <> ?')
         .run(input.providerSessionId, input.sessionId);
       db.prepare(
-        `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, project_path, jsonl_path, model, effort, forked_from_session_id, isArchived, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+        `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, project_path, jsonl_path, model, effort, permission_mode, forked_from_session_id, isArchived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
       ).run(
         input.sessionId,
         input.provider,
@@ -240,9 +259,10 @@ export const sessionsDb = {
         input.jsonlPath,
         input.model,
         input.effort,
+        input.permissionMode ?? null,
         input.forkedFromSessionId,
       );
-    })();
+    }))();
 
     return input.sessionId;
   },
@@ -270,15 +290,17 @@ export const sessionsDb = {
         .get(providerSessionId, providerSessionId, sessionId) as SessionRow | undefined;
 
       if (duplicate) {
-        db.prepare('DELETE FROM sessions WHERE session_id = ?').run(duplicate.session_id);
-        db.prepare(
-          `UPDATE sessions SET
-             provider_session_id = ?,
-             jsonl_path = COALESCE(jsonl_path, ?),
-             custom_name = COALESCE(custom_name, ?),
-             updated_at = CURRENT_TIMESTAMP
-           WHERE session_id = ?`
-        ).run(providerSessionId, duplicate.jsonl_path, duplicate.custom_name, sessionId);
+        preservePinsOnReplacement(duplicate.session_id, sessionId, () => {
+          db.prepare('DELETE FROM sessions WHERE session_id = ?').run(duplicate.session_id);
+          db.prepare(
+            `UPDATE sessions SET
+               provider_session_id = ?,
+               jsonl_path = COALESCE(jsonl_path, ?),
+               custom_name = COALESCE(custom_name, ?),
+               updated_at = CURRENT_TIMESTAMP
+             WHERE session_id = ?`
+          ).run(providerSessionId, duplicate.jsonl_path, duplicate.custom_name, sessionId);
+        });
         return;
       }
 
@@ -312,7 +334,7 @@ export const sessionsDb = {
   ): void {
     const db = getConnection();
 
-    db.transaction(() => {
+    db.transaction(() => preservePinsOnReplacement(input.providerSessionId, sessionId, () => {
       db.prepare('DELETE FROM sessions WHERE session_id = ? AND session_id <> ?')
         .run(input.providerSessionId, sessionId);
       db.prepare(
@@ -322,7 +344,7 @@ export const sessionsDb = {
            updated_at = CURRENT_TIMESTAMP
          WHERE session_id = ?`
       ).run(input.providerSessionId, input.jsonlPath, sessionId);
-    })();
+    }))();
   },
 
   /**
@@ -341,6 +363,39 @@ export const sessionsDb = {
          updated_at = CURRENT_TIMESTAMP
        WHERE session_id = ?`
     ).run(sessionId);
+  },
+
+  /**
+   * Moves a session onto the provider session that replaced its conversation.
+   *
+   * The one it leaves is recorded as superseded so the indexer does not offer
+   * it back. The transcript path is cleared unless the indexer already saw the
+   * new file, in which case its row is merged here; otherwise the indexer
+   * fills the path in, as it does for a brand-new chat.
+   *
+   * Used by the chat run registry when an edit of the first prompt announces
+   * its new provider session.
+   */
+  replaceProviderSession(sessionId: string, providerSessionId: string): void {
+    const db = getConnection();
+
+    db.transaction(() => {
+      const session = db
+        .prepare('SELECT provider, provider_session_id, jsonl_path FROM sessions WHERE session_id = ?')
+        .get(sessionId) as Pick<SessionRow, 'provider' | 'provider_session_id' | 'jsonl_path'> | undefined;
+
+      if (session?.provider_session_id && session.provider_session_id !== providerSessionId) {
+        sessionsDb.markProviderSessionSuperseded({
+          providerSessionId: session.provider_session_id,
+          provider: session.provider,
+          sessionId,
+          jsonlPath: session.jsonl_path,
+        });
+        sessionsDb.detachProviderSession(sessionId);
+      }
+
+      sessionsDb.assignProviderSessionId(sessionId, providerSessionId);
+    })();
   },
 
   /**
@@ -518,13 +573,70 @@ export const sessionsDb = {
     ).run(effort, sessionId);
   },
 
+  /** Records the permission mode one session runs with, like `setSessionEffort`. */
+  setSessionPermissionMode(sessionId: string, permissionMode: string): void {
+    const db = getConnection();
+    db.prepare(
+      `UPDATE sessions
+       SET permission_mode = ?
+       WHERE session_id = ?`
+    ).run(permissionMode, sessionId);
+  },
+
+  /**
+   * The selection of the provider's most recently active session in a project,
+   * which a new chat in that project starts from.
+   */
+  getLatestProjectSelection(
+    projectPath: string,
+    provider: string,
+  ): Pick<SessionRow, 'model' | 'effort' | 'permission_mode'> | null {
+    const db = getConnection();
+    const row = db
+      .prepare(
+        `SELECT model, effort, permission_mode
+         FROM sessions
+         WHERE project_path = ?
+           AND provider = ?
+           AND isArchived = 0
+           AND (model IS NOT NULL OR permission_mode IS NOT NULL)
+         ORDER BY julianday(COALESCE(updated_at, created_at)) DESC, session_id DESC
+         LIMIT 1`
+      )
+      .get(normalizeProjectPath(projectPath), provider) as
+      Pick<SessionRow, 'model' | 'effort' | 'permission_mode'> | undefined;
+
+    return row ?? null;
+  },
+
   updateSessionCustomName(sessionId: string, customName: string): void {
     const db = getConnection();
     db.prepare(
       `UPDATE sessions
-       SET custom_name = ?
+       SET custom_name = ?, name_is_provisional = 0
        WHERE session_id = ?`
     ).run(customName, sessionId);
+  },
+
+  /**
+   * Replaces a placeholder name with the title the provider gave the session.
+   *
+   * Only a row whose name is still provisional changes, and only once, so a
+   * name the user typed is never overwritten. The session must still belong
+   * to `providerSessionId`: the title is read from that transcript, and the
+   * chat may have been cleared while it was being read. Returns whether the
+   * name changed.
+   * Used by the Claude session synchronizer.
+   */
+  adoptProviderSessionTitle(sessionId: string, providerSessionId: string, title: string): boolean {
+    const db = getConnection();
+    const result = db.prepare(
+      `UPDATE sessions
+       SET custom_name = ?, name_is_provisional = 0
+       WHERE session_id = ? AND provider_session_id = ? AND name_is_provisional = 1`
+    ).run(title, sessionId, providerSessionId);
+
+    return result.changes > 0;
   },
 
   getSessionById(sessionId: string): SessionRow | null {

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { DocxEditor, type DocxEditorRef } from '@eigenpal/docx-editor-react';
 import { parseDocx, type Document as DocxModel } from '@eigenpal/docx-editor-core';
 import { toProseDoc } from '@eigenpal/docx-editor-core/prosemirror/conversion';
@@ -25,8 +25,8 @@ import { api, authenticatedFetch, docxReviewRequest, identityTerms } from '@/sha
 import { DocxSaveContext } from '@/piecemaker/docx/pendingSaves';
 import { useTheme } from '@/shared/context/ThemeContext';
 import { IdentityTab } from '@/piecemaker/editor-tabs/IdentityTab';
-import { highlightIdentities } from '@/piecemaker/docx/identityHighlights';
-import { documentTargetFromEvent, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
+import { footnotePassages, highlightIdentities, highlightRanges, renderedSourceRanges } from '@/piecemaker/docx/identityHighlights';
+import { documentTargetFromEvent, sourceRanges, type SourceEntry, type SourceRange, type DocumentTarget } from '@/piecemaker/docx/documentTarget';
 import { BODY_PART, trackedChangeCards, type TrackedChangeCard } from '@/piecemaker/docx/trackedChanges';
 import { DocxSourcesPanel } from '@/piecemaker/docx/DocxSourcesPanel';
 import { askOpenChat } from '@/piecemaker/chat/useDocxCommentQuestions';
@@ -37,7 +37,12 @@ import { DocxCommentsTab } from '@/piecemaker/docx/DocxCommentsTab';
 import { DocxParties } from '@/piecemaker/docx/DocxParties';
 import { DocxProposalsTab } from '@/piecemaker/docx/DocxProposalsTab';
 import { DocxWorkflowsTab } from '@/piecemaker/docx/DocxWorkflowsTab';
+import { useOptionalProjectMainState } from '@/piecemaker/projectState';
+import { useSelectedProvider } from '@/shared/selectedProvider';
 import type { CodeEditorFile } from '@/shared/types';
+
+// Imported lazily: the artifacts panel itself opens .docx artifacts with this viewer.
+const ProjectChosenView = lazy(() => import('@/modules/piecemaker-artifacts/ArtifactsPanel').then((module) => ({ default: module.ProjectChosenView })));
 
 const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const VERSION_POLL_MS = 1000;
@@ -280,30 +285,35 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [focusedCommentId, setFocusedCommentId] = useState<number | null>(null);
   const commentCount = countThreads(comments);
   const ide = useContext(IdeContext);
+  const main = useOptionalProjectMainState();
+  const selectedProvider = useSelectedProvider();
+  const projectPath = main?.selectedProject?.projectId === projectId ? main?.selectedProject?.fullPath : undefined;
   const [localOpen, setPanelOpen] = useState(true);
   const panelOpen = ide ? ide.visible : localOpen;
-  const [localTab, setLocalTab] = useState<DocxPanelTab>('comments');
+  const [localTab, setLocalTab] = useState<DocxPanelTab>('chat');
   const [ideTab, setIdeTab] = useState<DocxPanelTab>('chat');
-  const [panelTab, setPanelTab] = ide ? [ideTab, setIdeTab] as const : [localTab, setLocalTab] as const;
-  useLayoutEffect(() => {
-    if (!ide?.visible) setIdeTab('chat');
-  }, [ide?.visible]);
+  const [parallelTab, setParallelTab] = useState<DocxPanelTab>('chat');
+  const panelTab = ide ? ideTab : localTab;
+  const parallelFocused = Boolean(ide?.parallel && (ide.parallelFocused || !ide.target));
+  useLayoutEffect(() => setIdeTab('chat'), [ide?.visible, ide?.target, ide?.generation]);
+  useLayoutEffect(() => setParallelTab('chat'), [ide?.visible, ide?.parallel?.target, ide?.parallel?.generation]);
   const [demandeChat, setDemandeChat] = useState<string | null>(null);
-  const [workflow, setWorkflow] = useState<{ prompt: string; sessionId: string | null } | null>(null);
+  const [workflow, setWorkflow] = useState<{ prompt: string; sessionId: string | null; instance?: string } | null>(null);
+  const workflowChat = workflow?.instance ? ide?.parallel : ide;
   useEffect(() => {
     if (!workflow) return;
-    if (!projectId || !ide?.visible || ide.sessionId !== workflow.sessionId) {
+    if (!projectId || !ide?.visible || !workflowChat?.target || workflowChat.sessionId !== workflow.sessionId || workflowChat.instance !== workflow.instance) {
       setWorkflow(null);
       return;
     }
     const timer = window.setInterval(() => {
-      if (!askOpenChat(projectId, workflow.sessionId, workflow.prompt)) return;
+      if (!askOpenChat(projectId, workflow.sessionId, workflow.prompt, workflow.instance)) return;
       window.clearInterval(timer);
       setWorkflow(null);
     }, 300);
     return () => window.clearInterval(timer);
-  }, [workflow, projectId, ide?.visible, ide?.sessionId]);
-  const outlineShown = panelOpen && panelTab === 'outline';
+  }, [workflow, projectId, ide?.visible, workflowChat?.target, workflowChat?.sessionId, workflowChat?.instance]);
+  const outlineShown = panelOpen && (panelTab === 'outline' || parallelTab === 'outline');
   const outlineHostRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const host = outlineHostRef.current;
@@ -321,7 +331,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     observer.observe(host);
     window.addEventListener('resize', place);
     return () => { observer.disconnect(); window.removeEventListener('resize', place); };
-  }, [outlineShown]);
+  }, [outlineShown, parallelTab]);
   const [selectionMenu, setSelectionMenu] = useState<{ text: string; left: number; top: number } | null>(null);
   const lastPickedRef = useRef('');
   const passage = useCitationPassage(file.path);
@@ -329,6 +339,20 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
   const [identityLookup, setIdentityLookup] = useState<IdentityLookupState>(() => ({ projectId, filePath: file.path, target: null }));
   if (identityLookup.projectId !== projectId || identityLookup.filePath !== file.path) setIdentityLookup({ projectId, filePath: file.path, target: null });
   const currentIdentityTarget = identityLookup.projectId === projectId && identityLookup.filePath === file.path ? identityLookup.target : null;
+  const [sourceEntries, setSourceEntries] = useState<SourceEntry[]>([]);
+  const passages = useRef<SourceRange[]>([]);
+  useEffect(() => { setSourceEntries([]); }, [loaded?.filePath, projectId, sourcesVersion]);
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root || !sourceEntries.length) return;
+    const stop = highlightRanges(root, 'piecemaker-docx-source', () => {
+      const view = editorRef.current?.getEditorRef()?.getView();
+      if (!view) return [];
+      passages.current = sourceRanges(view.state.doc, sourceEntries);
+      return renderedSourceRanges(root, passages.current);
+    });
+    return () => { stop(); passages.current = []; };
+  }, [sourceEntries]);
   const [caseIdentityTerms, setCaseIdentityTerms] = useState<{ projectId?: string; terms: string[] }>({ terms: [] });
   useEffect(() => {
     if (!projectId) return;
@@ -569,14 +593,22 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     return true;
   };
 
-  const openPanel = (tab: DocxPanelTab) => {
-    ide?.web?.select(false);
-    setPanelTab(tab);
-    if (!ide) setPanelOpen(true);
+  const openPanel = (tab: DocxPanelTab, second = parallelFocused) => {
+    const chat = second ? ide?.parallel : ide;
+    chat?.web?.select(false);
+    chat?.review?.close();
+    if (!ide) {
+      setLocalTab(tab);
+      setPanelOpen(true);
+      return;
+    }
+    if (tab === 'outline' && (second ? ideTab : parallelTab) === 'outline') (second ? setIdeTab : setParallelTab)('chat');
+    (second ? setParallelTab : setIdeTab)(tab);
   };
 
   const commentQuestions = useCommentQuestions({
     projectId,
+    chat: ide ? (parallelFocused ? ide.parallel : ide.target ? ide : null) : undefined,
     filePath: loaded?.filePath,
     documentName: loaded?.filePath.split(/[\\/]/).pop() || file.name,
     editorRef,
@@ -718,7 +750,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     const context = renderedDomContextRef.current;
     if (!editor || !view || !context) return;
     if (event instanceof KeyboardEvent && (!(event.target instanceof Node) || !view.dom.contains(event.target))) return;
-    const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() }, caseIdentityTerms.projectId === projectId ? caseIdentityTerms.terms : []);
+    const target = documentTargetFromEvent(event, view, view, { ...context, zoom: editor.getZoom() }, caseIdentityTerms.projectId === projectId ? caseIdentityTerms.terms : [], passages.current);
     if (target?.kind === 'identity') {
       setIdentityLookup({ projectId, filePath: file.path, target });
       openPanel('fiche');
@@ -762,7 +794,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const closeSidePanel = () => {
     backToParties();
-    if (ide) setIdeTab('chat');
+    if (ide) openPanel('chat');
     else setPanelOpen(false);
   };
 
@@ -780,7 +812,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
       setSelectionMenu({ text, left: Math.max(0, Math.min(bounds.width - 110, anchor.left - bounds.left + 34)), top: Math.max(0, anchor.top - bounds.top - 34) });
     } else setSelectionMenu(null);
     if (!text) lastPickedRef.current = '';
-    if (!panelOpen || panelTab !== 'chat' || !text || text === lastPickedRef.current) return;
+    if (!panelOpen || (parallelFocused ? parallelTab : panelTab) !== 'chat' || !text || text === lastPickedRef.current) return;
     lastPickedRef.current = text;
     const titre = text.length > PASSAGE_TITLE_LENGTH ? `${text.slice(0, PASSAGE_TITLE_LENGTH)}…` : text;
     window.dispatchEvent(new CustomEvent('piecemaker:chat-pick', { detail: { titre, nature: 'Passage', fichier: loaded.filePath, note: text } }));
@@ -836,7 +868,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     setCommentDraft(null);
   };
 
-  const commentsTabShown = panelOpen && panelTab === 'comments';
+  const commentsTabShown = panelOpen && (panelTab === 'comments' || parallelTab === 'comments');
   useEffect(() => {
     if (!commentsTabShown && commentDraft !== null) cancelCommentDraft();
   });
@@ -892,18 +924,26 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     return true;
   };
 
-  const showNote = (type: 'footnote' | 'endnote', id: number, excerpt: string) => {
+  const showNote = (entry: SourceEntry) => {
     const editor = editorRef.current?.getEditorRef();
     const view = editor?.getView();
     if (!editor || !view) return;
-    let found = false;
-    view.state.doc.descendants((node, position) => {
-      if (found || !node.isText || !node.marks.some(mark => mark.type.name === 'footnoteRef' && Number(mark.attrs.id) === id && (mark.attrs.noteType ?? 'footnote') === type)) return;
-      found = true;
-      editor.highlightRange(position, position + node.nodeSize);
-      renderedDomContextRef.current?.findElementsForRange(position, position + node.nodeSize)[0]?.scrollIntoView({ block: 'center' });
-    });
-    if (!found && !showPassage(excerpt)) setError('Appel de note introuvable dans le document.');
+    const match = sourceRanges(view.state.doc, [entry])[0];
+    const note = containerRef.current && footnotePassages(containerRef.current, entry);
+    const selection = note?.quote ?? (!match?.title && note?.title);
+    if (!match?.quote && selection) {
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(selection);
+      selection.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const range = match && (match.quote ?? match.title ?? match.excerpt ?? match.reference);
+    if (!range) {
+      if (!showPassage(entry.quote || entry.excerpt)) setError('Citation introuvable dans le document.');
+      return;
+    }
+    editor.highlightRange(range.from, range.to);
+    renderedDomContextRef.current?.findElementsForRange(range.from, range.to)[0]?.scrollIntoView({ block: 'center' });
   };
 
   const resolveComment = (commentId: number, done = true) => {
@@ -913,17 +953,22 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
     scheduleSave();
   };
 
-  const panelContent = () => {
+  const panelContent = (tab: DocxPanelTab, second: boolean) => {
     if (!loaded) return null;
-    if (panelTab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} demande={demandeChat} onDemandeEnvoyee={() => setDemandeChat(null)} /> : null;
-    if (panelTab === 'outline') return <div ref={outlineHostRef} className="h-full" />;
+    if (tab === 'chat') return projectId ? <DocxChatTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} demande={demandeChat} onDemandeEnvoyee={() => setDemandeChat(null)} /> : null;
+    if (tab === 'outline') return <div ref={outlineHostRef} className="h-full" />;
+    if (tab === 'custom') return projectPath ? <Suspense fallback={null}><ProjectChosenView key={projectPath} project={projectPath} /></Suspense> : null;
     const pending = review?.annotations.filter((edit) => edit.status === 'pending') ?? [];
     const revisionIds = new Set(pending.flatMap((edit) => [edit.del_w_id, edit.ins_w_id]));
     const native = trackedChanges.filter((entry) => entry.part !== BODY_PART || ![entry.revisionId, ...(entry.coalescedRevisionIds ?? [])].some((id) => revisionIds.has(String(id))));
-    if (panelTab === 'comments') return (
+    if (tab === 'comments') return (
       <DocxCommentsTab
         comments={comments}
         providerLabel={commentQuestions.providerLabel}
+        model={commentQuestions.shownModel}
+        modelOptions={commentQuestions.modelOptions}
+        modelsLoading={commentQuestions.modelsLoading}
+        onModelChange={commentQuestions.changeModel}
         askEnabled={commentQuestions.askEnabled}
         onAskEnabledChange={commentQuestions.changeAskEnabled}
         questions={commentQuestions.questions}
@@ -954,19 +999,20 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
         focusedId={focusedCommentId}
       />
     );
-    if (panelTab === 'fiche' && currentIdentityTarget?.kind === 'add') return <IdentityTab mode="add" text={currentIdentityTarget.text} onClose={backToParties} />;
-    if (panelTab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
+    if (tab === 'fiche' && currentIdentityTarget?.kind === 'add') return <IdentityTab mode="add" text={currentIdentityTarget.text} onClose={backToParties} />;
+    if (tab === 'fiche') return projectId && currentIdentityTarget?.kind === 'identity'
       ? <IdentityTab mode="open" text={currentIdentityTarget.text} consultation={{ projectId, text: currentIdentityTarget.text, offset: currentIdentityTarget.offset, part: currentIdentityTarget.part }} onClose={backToParties} />
       : <DocxParties projectId={projectId} />;
-    if (panelTab === 'workflows') return projectId
+    if (tab === 'workflows') return projectId
       ? <DocxWorkflowsTab key={loaded.filePath} projectId={projectId} path={loaded.filePath} onCible={showPassage} onDemanderIa={(prompt) => {
-        if (ide) setWorkflow({ prompt: prompt + '\n\nDocument ouvert dans l’IDE : ' + JSON.stringify(loaded.filePath), sessionId: ide.sessionId });
+        const chat = second ? ide?.parallel : ide;
+        if (chat) setWorkflow({ prompt: prompt + '\n\nDocument ouvert dans l’IDE : ' + JSON.stringify(loaded.filePath), sessionId: chat.sessionId, instance: chat.instance });
         else setDemandeChat(prompt);
-        openPanel('chat');
+        openPanel('chat', second);
       }} />
       : null;
     const note = currentIdentityTarget?.kind === 'note' ? currentIdentityTarget : undefined;
-    return projectId && <DocxSourcesPanel key={`${loaded.filePath}:${note?.type}:${note?.id}`} projectId={projectId} path={loaded.filePath} note={note} refreshKey={sourcesVersion} onSelectNote={showNote} onClose={closeSidePanel} />;
+    return projectId && <DocxSourcesPanel key={`${loaded.filePath}:${note?.type}:${note?.id}`} projectId={projectId} path={loaded.filePath} note={note} refreshKey={sourcesVersion} onOverview={setSourceEntries} onSelectNote={showNote} onClose={second ? () => setParallelTab('chat') : closeSidePanel} />;
   };
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -1017,18 +1063,22 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
 
   const panelButtonClass = (active: boolean) => `relative rounded-md p-1.5 hover:bg-muted ${active ? 'bg-muted text-foreground' : 'text-muted-foreground'}`;
 
-  const renderPanel = () => (
-    <DocxSidePanel web={ide?.web} tab={panelTab} onTab={(tab) => {
-      if (tab === 'sources' || tab === 'fiche') setIdentityLookup({ projectId, filePath: file.path, target: null });
-      setPanelTab(tab);
-    }} counts={{ comments: commentCount }}>
-      {(!ide || panelTab !== 'chat') && panelContent()}
-    </DocxSidePanel>
-  );
+  const renderPanel = (second = false) => {
+    const currentTab = second ? parallelTab : panelTab;
+    return (
+      <DocxSidePanel ide={second ? ide?.parallel : ide} tab={currentTab} provider={(!second && main?.selectedSession?.__provider) || selectedProvider} onTab={(tab) => {
+        if (tab === 'sources' || tab === 'fiche') setIdentityLookup({ projectId, filePath: file.path, target: null });
+        openPanel(tab, second);
+      }} counts={{ comments: commentCount }}>
+        {(!ide || currentTab !== 'chat') && panelContent(currentTab, second)}
+      </DocxSidePanel>
+    );
+  };
 
   return (
     <>
     {loaded && ide?.visible && ide.target && createPortal(renderPanel(), ide.target)}
+    {loaded && ide?.visible && ide.parallel?.target && createPortal(renderPanel(true), ide.parallel.target)}
     <div
       ref={containerRef}
       className={`piecemaker-docx-viewer relative flex flex-col bg-background ${isSidebar ? 'h-full w-full' : 'fixed inset-0 z-[9999]'}`}
@@ -1083,7 +1133,7 @@ export default function DocxDocumentViewer({ file, projectId, isSidebar, onClose
             onOpenChange: setPanelOpen,
             title: 'Document',
             icon: <PanelRight className="h-4 w-4" />,
-            render: renderPanel,
+            render: () => renderPanel(),
           }}
           style={{ flex: 1, minHeight: 0 }}
         />

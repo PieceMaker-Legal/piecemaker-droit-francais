@@ -2,6 +2,7 @@ import type { Draft, Template } from '../shared.js';
 import { OPEN_EVENT, PANEL_FOCUS_EVENT, PENDING_SHOW_KEY, PENDING_TARGET_KEY, REVIEW_FOLDER, SHOW_EVENT } from '../shared.js';
 import type { App, Chronology, RowColumn, View } from './app.js';
 import { basename, errorMessage, escapeHtml, openModal, toast } from './dom.js';
+import { enableColumnResize } from './column-resize.js';
 import { createHistoryView } from './history.js';
 import { createRpc, loadHostProjects } from './host.js';
 import type { HostProject, PluginApi } from './host.js';
@@ -64,6 +65,7 @@ export function mount(container: HTMLElement, api: PluginApi, index?: IndexMount
     </header>
     <div class="ptr-main" data-main></div>`;
   container.append(style, root);
+  enableColumnResize(root);
   const main = root.querySelector<HTMLElement>('[data-main]')!;
 
   let projectsCache: Promise<HostProject[]> | null = null;

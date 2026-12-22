@@ -10,7 +10,7 @@ import { sortRow } from './classify.js';
 import { documentPath, reviewDirectory } from './paths.js';
 import { missingCell, parseCells, reviewNote, systemPrompt, userPrompt } from './prompt.js';
 import type { PromptDocument } from './prompt.js';
-import { readReview, reviewKey, updateReview } from './reviews.js';
+import { readReview, restoreMissingCopies, reviewKey, updateReview } from './reviews.js';
 import { alignDocumentTypes } from './templates.js';
 import type { Conversation } from './sessions.js';
 import { openSession } from './sessions.js';
@@ -206,8 +206,10 @@ export async function queueTasks(project: string, file: string, tasks: RowTask[]
   if (!count) return 0;
   const existing = jobs.get(key);
   const markPending = (review: Review) => {
-    for (const row of review.rows) {
-      if (runnable.some((task) => task.rowId === row.id) && row.status !== 'running') Object.assign(row, { status: 'pending', error: undefined, startedAt: undefined, finishedAt: undefined });
+    const rows = review.rows.filter((row) => runnable.some((task) => task.rowId === row.id));
+    if (reviewCategory(review) === 'documents') restoreMissingCopies(project, rows);
+    for (const row of rows) {
+      if (row.status !== 'running') Object.assign(row, { status: 'pending', error: undefined, startedAt: undefined, finishedAt: undefined });
     }
   };
   if (existing && !existing.controller.signal.aborted) {

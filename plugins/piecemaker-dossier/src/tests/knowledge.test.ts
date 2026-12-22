@@ -5,6 +5,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { buildCompanyValidationOperations } from '../company-search.js';
+import { generalView } from '../views.js';
 import { KnowledgeStore } from '../knowledge.js';
 import { scanResultOperations } from '../scan-result.js';
 import { EXCLUSIONS_NODE_ID } from '../types.js';
@@ -67,7 +69,7 @@ describe('knowledge graph schema', () => {
     expect(store.mappingCounts()).toEqual(new Map([['project-1', 2]]));
   });
 
-  it('purges a newly excluded writing on an empty update', () => {
+  it('keeps a newly excluded spelling on an empty update', () => {
     const store = createStore();
     store.update({ projectId: 'project-1', operations: [
       { op: 'upsertNode', node: { id: 'person-1', kind: 'person', label: 'Jean Dupont', aliases: ['Tribunal Exemple'] } },
@@ -76,8 +78,8 @@ describe('knowledge graph schema', () => {
     ] });
     useInstitutionalTerms(['Tribunal Exemple']);
     store.update({ projectId: 'project-1', operations: [] });
-    expect(store.snapshot('project-1').mappings.map((mapping) => mapping.real)).toEqual(['Jean Dupont']);
-    expect(store.mappingCounts()).toEqual(new Map([['project-1', 1]]));
+    expect(store.snapshot('project-1').mappings.map((mapping) => mapping.real)).toEqual(['Jean Dupont', 'Tribunal Exemple']);
+    expect(store.mappingCounts()).toEqual(new Map([['project-1', 2]]));
   });
 
   it('persists anonymization completion independently of the mapping contents', () => {
@@ -283,7 +285,7 @@ describe('GLiNER result persistence', () => {
     expect(store.query({ projectId: 'project-1', query: 'exclusions' }).matches).toHaveLength(0);
   });
 
-  it('keeps institutional entities out of the mapping, at ingestion and at read', () => {
+  it('stores institutional entities and aliases during ingestion', () => {
     useInstitutionalTerms(['Tribunal Judiciaire', 'RCS']);
     const store = createStore();
     store.mergeScan('project-1', scanResultOperations({
@@ -301,25 +303,11 @@ describe('GLiNER result persistence', () => {
       documents: [],
     }));
     const snapshot = store.snapshot('project-1');
-    expect(snapshot.nodes.map((node) => node.id)).toEqual(['entity:SAS_01']);
-    expect(snapshot.mappings.map((mapping) => mapping.real)).toEqual(['Société Alpha']);
+    expect(snapshot.nodes.find((node) => node.id === 'entity:SAS_01')?.aliases).toEqual(['RCS Nanterre']);
+    expect(snapshot.mappings.map((mapping) => mapping.real)).toContain('Tribunal Judiciaire de Nanterre');
   });
 
-  it('hides institutional entities already stored by an earlier scan', () => {
-    const store = createStore();
-    store.mergeScan('project-1', scanResultOperations({
-      projectId: 'project-1',
-      mapping: { mapping: { 'Tribunal Judiciaire de Nanterre': 'PERS_MORALE_01' } },
-      documents: [],
-    }));
-    expect(store.snapshot('project-1').nodes).toHaveLength(1);
-    useInstitutionalTerms(['Tribunal Judiciaire']);
-    const snapshot = store.snapshot('project-1');
-    expect(snapshot.nodes).toHaveLength(0);
-    expect(snapshot.mappings).toHaveLength(0);
-  });
-
-  it('deletes institutional entities stored before the term was listed', () => {
+  it('preserves stored entities after an exclusion and another write', () => {
     const store = createStore();
     store.mergeScan('project-1', scanResultOperations({
       projectId: 'project-1',
@@ -330,8 +318,8 @@ describe('GLiNER result persistence', () => {
     store.update({ projectId: 'project-1', operations: [] });
     useInstitutionalTerms([]);
     const snapshot = store.snapshot('project-1');
-    expect(snapshot.nodes.map((node) => node.id)).toEqual(['entity:Monsieur Laurent Dumas']);
-    expect(snapshot.mappings.map((mapping) => mapping.real)).toEqual(['Alice']);
+    expect(snapshot.nodes).toHaveLength(2);
+    expect(snapshot.mappings.map((mapping) => mapping.real)).toEqual(['Alice', 'Tribunal Judiciaire de Nanterre']);
   });
 
   it('keeps a piece whose name cites an institution', () => {
@@ -882,14 +870,14 @@ describe('second scans with exclusions and citations', () => {
     expect(snapshot.exclusions).toEqual([]);
   });
 
-  it('does not recreate an institutional term and cites nothing for it', () => {
+  it('retains mentions and citations for institutional terms', () => {
     useInstitutionalTerms(['Greffe Exemple']);
     const store = createStore();
     scan(store, { ...codes, SOCIETE_SAS_02: 'Greffe Exemple' }, [{ ...contract, entityCodes: [...contract.entityCodes, 'SOCIETE_SAS_02'] }], [], `${markdown} Le Greffe Exemple a enregistré.`);
     const snapshot = store.snapshot('project-1');
-    expect(snapshot.nodes.map((node) => node.id)).not.toContain('entity:SOCIETE_SAS_02');
-    expect(snapshot.mappings.map((mapping) => mapping.real).sort()).toEqual(['Jean Dupont', 'Société Exemple SAS']);
-    expect(snapshot.citations).toHaveLength(2);
+    expect(snapshot.nodes.map((node) => node.id)).toContain('entity:SOCIETE_SAS_02');
+    expect(snapshot.mappings.map((mapping) => mapping.real).sort()).toEqual(['Greffe Exemple', 'Jean Dupont', 'Société Exemple SAS']);
+    expect(snapshot.citations).toHaveLength(3);
   });
 
   it('keeps the case exclusions through scans and a scan of part of the case erases nothing', () => {
@@ -1014,4 +1002,30 @@ describe('ghost documents', () => {
     ]);
     expect(idsAfterReopening(databasePath)).toEqual(['document:also-here', 'document:corrected', 'document:corrected-successor', 'document:here', 'document:linked', 'document:no-path', 'document:offline', 'document:successor', 'entity:PERSONNE_01']);
   });
+});
+
+it('relit la fiche validée avec l’adresse détectée et sa source après changement de code', () => {
+  const store = createStore();
+  const projectId = 'project-1';
+  useInstitutionalTerms(['Paris']);
+  const address = '12 rue des Lilas, Paris';
+  const addressId = 'entity:ADRESSE_07';
+  store.mergeScan(projectId, scanResultOperations({
+    projectId, mapping: { mapping: { [address]: 'ADRESSE_07', Paris: 'ADRESSE_08' } }, documents: [],
+  }));
+  expect(store.snapshot(projectId).mappings.map((entry) => entry.real)).toContain(address);
+  const name = 'Société Exemple';
+  const siren = '123456789';
+  const operations = buildCompanyValidationOperations({
+    name, siren, summary: 'SAS', url: '', details: '',
+    fields: { legalName: name, legalForm: 'SAS', siren, siret: '', vat: '', legalFormCode: '5710', status: 'En activité',
+      naf: '62.01Z', creationDate: '', category: '', address: '12 RUE DES LILAS PARIS', capital: '500 EUR', directors: [], finances: [], source: '' },
+  }, { nodeId: 'manual:company', node: null, partySide: 'client', position: '', legalForm: '' }, store.snapshot(projectId));
+  store.update({ projectId, operations });
+  const graph = store.snapshot(projectId);
+  const company = graph.nodes.find((node) => node.kind === 'company')!;
+  expect(graph.nodes.filter((node) => node.kind === 'address')).toHaveLength(2);
+  expect(graph.citations).toContainEqual(expect.objectContaining({ fromNodeId: company.id, toNodeId: addressId, relation: 'adresse', source: 'Registre national des entreprises' }));
+  const html = generalView({ graph });
+  for (const value of [address, '500 EUR', '62.01Z', siren]) expect(html).toContain(value);
 });

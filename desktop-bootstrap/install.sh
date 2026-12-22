@@ -3,8 +3,8 @@ set -eu
 
 REPO="${PIECEMAKER_REPO:-PieceMaker-Legal/piecemaker-droit-francais}"
 BOOTSTRAP_HOME="${PIECEMAKER_BOOTSTRAP_HOME:-$HOME/.piecemaker/bootstrap}"
-NODE_CHANNEL="${PIECEMAKER_NODE_CHANNEL:-latest-v22.x}"
-MIN_NODE_MAJOR=22
+NODE_CHANNEL="${PIECEMAKER_NODE_CHANNEL:-latest-v24.x}"
+MIN_NODE_MAJOR=24
 unset PIECEMAKER_PREBUILT_APP_PATH
 
 say() { printf '\033[1;34m==\033[0m %s\n' "$1"; }

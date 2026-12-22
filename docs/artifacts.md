@@ -56,8 +56,9 @@ Une version est écrite dans un dossier temporaire puis renommée : jamais de ve
 - CSP de la page : `connect-src 'none'` (aucune requête réseau), images et médias de l'application ou `data:`/`blob:`, scripts des CDN admis par Claude (cdnjs, jsdelivr, unpkg, tailwind, jquery), styles Google Fonts.
 - Le serveur injecte `__piecemaker/runtime.js` en tête de la page : `window.artifact.db` (capability `db`), `window.artifact.theme`, `window.artifact.download`, événements `artifact:data` et `artifact:theme`. Les appels passent par `postMessage` vers l'onglet, qui vérifie la source et appelle `POST /api/piecemaker/artifacts/:id/data`, refusé sans la capability.
 - L'onglet interroge l'artifact affiché toutes les 3 s : nouvelle version → rechargement (si l'avocat regarde la dernière), base modifiée → `artifact:data`.
-- Galerie : trois onglets — **Artefacts** (tous les artifacts publiés du dossier), **Épinglés**, **Templates** (bibliothèque embarquée + dépôt cloné). Épingler, supprimer (deux clics), copier le lien, changer de version et ouvrir les commentaires. Un artéfact Word s’ouvre dans l’éditeur de fichiers.
-- Onglet **Templates** : `GET /api/piecemaker/artifact-templates` liste les templates (embarqués + dépôt cloné), `GET /api/piecemaker/artifact-templates/status` rend l’état GitHub (dépôt, branche, dernier `sync`, commit, modifications locales) et `POST /api/piecemaker/artifact-templates/sync` clone ou avance rapide le clone local — jamais de push, réservé à `ArtifactTemplates push`. Un clic sur un template copie son lien `piecemaker://template/<nom>` pour le donner à l’assistant (`Artifact publish type_url=…`).
+- La galerie de l’IDE affiche les **Artefacts** du dossier puis les **Modèles Word** de Legal-OKF sur la même page. Chaque carte d’artefact conserve son épingle.
+- `GET /api/piecemaker/legal-okf/word-templates` liste les fichiers Word des fiches de la bibliothèque locale. Pour une fiche PDF, la galerie cherche le fichier DOCX de même nom. Un clic sur un modèle DOCX en dépose une copie à la racine du dossier (`PUT /api/piecemaker/docx-document`), puis l’ouvre dans l’éditeur ; si un fichier du même nom existe déjà, il est ouvert sans être remplacé. Le modèle de la bibliothèque n’est jamais modifié. L’éditeur ne lit pas le format DOC : ces modèles restent téléchargés.
+- Les modèles d’artefacts restent accessibles à l’assistant avec `ArtifactTemplates`.
 
 ## Ouverture depuis Projet
 
@@ -65,6 +66,16 @@ Dans **Projet › Contexte › Artéfacts**, le contenu s’ouvre à gauche. La 
 
 - HTML : **Modifier le HTML** ouvre l’éditeur de fichiers. Enregistre le fichier, ferme l’éditeur puis choisis **Actualiser depuis le fichier** pour créer une version de l’artifact. Si la source n’est plus disponible dans le dossier, PieceMaker crée une copie de travail depuis la version affichée.
 - Word : `Artifact publish file_path=<document.docx>` référence le document du dossier. Eigenpal ouvre ce document et l’enregistre par le parcours Word habituel. Le fichier porte la mention **Artéfact** dans le volet Word, même si tu le rouvres par son chemin. La suppression de l’artifact retire la mention et conserve le document.
+
+## Vue personnalisée de l’agent
+
+1. Ouvre **Agent › Vue personnalisée**.
+2. Dans la session de l’agent, appelle `Artifact read url=piecemaker://artifact/vue-personnalisee`. Le résultat `not_found` indique que ce projet n’a pas encore de vue.
+3. Écris ou modifie une page HTML dans le dossier. Appelle `Artifact save_view file_path=Artifacts/vue.html`. Utilise `files` pour joindre des scripts, des styles ou des médias. Tu peux aussi passer `edits` pour appliquer des remplacements exacts dans la source.
+
+Le panneau ouvert affiche la nouvelle version dans les trois secondes environ. À la réouverture, il retrouve la dernière version du projet. Le tag `agent-custom-view` réserve l’affichage au volet Agent. L’agent lit une version antérieure avec `Artifact read` et `ver`.
+
+La vue utilise le bac à sable des artéfacts. Pour conserver les données saisies dans la page, déclare `capabilities={"db": {}}` et utilise `window.artifact.db`. L’agent peut lire et modifier ces données via `ArtifactData` avec la même URL.
 
 ## Commentaires et revue
 

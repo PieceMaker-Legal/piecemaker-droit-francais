@@ -189,7 +189,7 @@ describe('sessions Artifacts', () => {
 
       const unknownSession = await sessionB.callTool({ name: 'Artifact', arguments: { url, file_path: source } });
       expect(unknownSession.isError).toBe(true);
-      expect(firstText(unknownSession)).toContain('neither read nor published in this session');
+      expect(firstText(unknownSession)).toContain('was not read or published in this session');
 
       fs.writeFileSync(source, page(2));
       const updated = await sessionA.callTool({ name: 'Artifact', arguments: { url, file_path: source } });

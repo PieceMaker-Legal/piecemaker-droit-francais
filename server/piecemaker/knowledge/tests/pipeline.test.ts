@@ -90,6 +90,30 @@ test('configured Python remains usable for an existing non-shared installation',
   assert.equal(JSON.parse(fs.readFileSync(output, 'utf8')).executable, process.execPath);
 });
 
+test('scan counts new and ready files and lists only requested Markdown paths', async (t) => {
+  const { pipeline, output } = configuredPythonPipeline(t, true);
+  const root = path.dirname(output);
+  const files = Array.from({ length: 21 }, (_, index) => `piece-${index}.pdf`);
+  for (const file of files) writeFile(root, file);
+  writeFile(root, 'application/server/piecemaker/vendor/websocket-server/scripts/convert_and_scan_pipeline.py',
+    `const files = process.argv.slice(2, process.argv.indexOf('-o'));
+    for (const source of files) {
+      const file = require('node:path').basename(source);
+      console.log('CONVERSION_READY:' + JSON.stringify({ file, markdown: file.replace('.pdf', '.md'), reused: process.argv.includes('--skip-existing') }));
+    }`);
+  const selected = await pipeline.scan('project-1', files);
+  assert.equal(selected.documents, 21);
+  assert.equal(selected.converted, 21);
+  assert.equal(selected.alreadyReady, 0);
+  assert.equal(selected.markdownFolder, 'Fichiers convertis PieceMaker');
+  assert.equal(selected.markdownFiles?.length, 20);
+  assert.deepEqual(selected.markdownFiles?.[0], { file: files[0], markdown: 'Fichiers convertis PieceMaker/piece-0.md' });
+  const all = await pipeline.scan('project-1');
+  assert.equal(all.converted, 0);
+  assert.equal(all.alreadyReady, all.documents);
+  assert.equal(all.markdownFiles, undefined);
+});
+
 test('scan delegates every file format to the converter and still rejects unsafe paths', async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'piecemaker-knowledge-formats-')));
   const database = new Database(':memory:');
@@ -182,6 +206,7 @@ test('a document the converter could not convert is returned as failed and the s
       pythonPath: process.execPath,
     });
     const result = await pipeline.scan('project-1', ['piece.pdf']);
+    assert.equal(result.converted + result.alreadyReady, 0);
     assert.deepEqual(result.failedDocuments, [{ file: 'piece.pdf', reason: 'Conversion arrêtée : fictif' }]);
     assert.equal(result.documents, 1);
   } finally {
