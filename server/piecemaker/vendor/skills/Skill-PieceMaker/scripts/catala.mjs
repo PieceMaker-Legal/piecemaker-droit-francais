@@ -19,6 +19,7 @@ const PROOF_OK ='No errors found during the proof mode run.';
 const PROOF_OBLIGATION = 'This verification condition was generated';
 const Z3_UNTRANSLATED = /^\[([^\]]+)\] The translation to Z3 failed:\s*(?:\[Z3 encoding\]\s*)?(.*)$/;
 const TYPECHECK = ['typecheck', '--color=never', '--catala-opts=--check-invariants', '--catala-opts=--message-format=gnu'];
+const PARALLEL_CALLS = 4;
 const COMPILER_ERROR = /^(.+?):(\d+)\.[\d.-]+: \[ERROR\] (?:\d+\/\d+: )?(.+)$/;
 const { verifyQuoteAgainstSource } = createRequire(import.meta.url)('../../../piecemaker-plugin/scripts/lib/verify-citations.cjs');
 
@@ -225,7 +226,7 @@ export async function typecheckErrors(directory, file, content, { env = process.
     const copy = path.join(work, path.relative(directory, file));
     fs.mkdirSync(path.dirname(copy), { recursive: true });
     fs.writeFileSync(copy, content);
-    const { command, args } = toolCommand(pack, 'clerk', TYPECHECK, process.platform, env);
+    const { command, args } = toolCommand(pack, 'clerk', [...TYPECHECK, ...sourceFiles(work)], process.platform, env);
     const result = await run(command, args, { cwd: work, env: packEnv(pack, env), timeout });
     if (result.code === 0) return [];
     const lines = new Set(`${result.stdout}${result.stderr}`.split('\n').map((line) => line.trim()));
@@ -235,6 +236,18 @@ export async function typecheckErrors(directory, file, content, { env = process.
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
+}
+
+async function parallel(items, work) {
+  const results = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: PARALLEL_CALLS }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  }));
+  return results;
 }
 
 async function check(context, directory, name, tool, args, judge = (result) => result.code === 0, input) {
@@ -401,6 +414,7 @@ function verificationText(report, program, contents, cited, formatted, documenta
       else if (entry.name === 'explication') lines.push(`  ${error.split(' — ')[0]} — Check the scenario inputs in resultats/explication.log.`);
       else lines.push('  ' + error.replace(/test sans assertion.*$/, 'Add an assertion for the expected result.').replace(/— Renommez le fichier « (.*?) » en « (.*?) ».*/, 'Rename $1 to $2.').replace('autre(s) ligne(s) dans le journal.', 'more lines in the log.'));
     }
+    for (const warning of entry.name === 'explication' ? entry.warnings ?? [] : []) lines.push(`  ${warning.split(' — ')[0]} — catala explain drew no graph. The execution trace is used instead; do not change the program.`);
   }
   lines.push(`Reports: .piecemaker/catala/${program.name}/resultats/`);
   return lines.join('\n');
@@ -452,7 +466,7 @@ async function verifier(context, program, flags = {}) {
   const execution = async () => {
     const typed = await record('typecheck', 'clerk typecheck', async () => {
       if (!context.pack) return missing('Pack Catala absent.');
-      const { entry, result } = await check(context, program.directory, 'typecheck', 'clerk', TYPECHECK, (outcome) => outcome.code === 0 && !/\[WARNING\]/.test(`${outcome.stdout}${outcome.stderr}`));
+      const { entry, result } = await check(context, program.directory, 'typecheck', 'clerk', [...TYPECHECK, ...files], (outcome) => outcome.code === 0 && !/\[WARNING\]/.test(`${outcome.stdout}${outcome.stderr}`));
       return entry.passed ? entry : { ...entry, errors: compilerErrors(`${result.stdout}${result.stderr}`).flatMap(moduleNameFix) };
     });
     await record('format', 'catala-format', async () => {
@@ -524,7 +538,7 @@ async function verifier(context, program, flags = {}) {
       const { graphe, message, test_reussi, ...report } = selected;
       writeResult(program.directory, 'explication.json', report);
       writeResult(program.directory, 'explication.dot', graphe);
-      return { passed: scenarios.every((scenario) => scenario.passed), message: scenarios.filter((scenario) => !scenario.passed).map((scenario) => `${scenario.fichier} › ${scenario.scope}`).join(', ') };
+      return { passed: scenarios.every((scenario) => scenario.passed), warnings: scenarios.filter((scenario) => scenario.passed && !scenario.graphe).map(missingGraph), message: scenarios.filter((scenario) => !scenario.passed).map((scenario) => `${scenario.fichier} › ${scenario.scope}`).join(', ') };
     });
   };
   await Promise.all([
@@ -601,12 +615,21 @@ function proofWarnings(output) {
   });
 }
 
-function explainFailure({ fichier, scope, message }) {
+function explainCause({ fichier, scope, message }) {
   const place = message.match(/─➤ (\S+?):(\d+)\./);
   const error = message.split('\n').map((line) => line.match(/^\s*│ {2}(\S.*)$/)?.[1] ?? '').join('\n').split(/\n{2,}/).map((text) => text.trim().replace(/\n/g, ' ')).find((text) => text && !/bug in the compiler|Please report/.test(text)) ?? message.trim().split('\n')[0];
+  return `${fichier} › ${scope}${place ? ` (${place[1]}:${place[2]})` : ''} : ${error}`;
+}
+
+function explainFailure(scenario) {
+  const { message } = scenario;
   const condition = message.match(/value ø[\s\S]*?(?:contexte|entrée) (\S+) condition/)?.[1];
   const advice = /ø|∅/.test(message) ? `Le scénario laisse une entrée condition sans valeur : écrivez « règle calcul.${condition ?? '<condition>'} non rempli » pour chaque condition fausse.` : 'Lisez resultats/explication.log et réécrivez la règle désignée.';
-  return `${fichier} › ${scope}${place ? ` (${place[1]}:${place[2]})` : ''} : ${error} — ${advice}`;
+  return `${explainCause(scenario)} — ${advice}`;
+}
+
+function missingGraph(scenario) {
+  return `${explainCause(scenario)} — graphe catala explain indisponible ; le parcours utilise la trace d'exécution, le programme n'est pas à corriger.`;
 }
 
 function moduleNameFix(line) {
@@ -772,18 +795,21 @@ async function expliquer(context, program, flags) {
     throw new Error(`${cause} Check .piecemaker/catala/${program.name}/resultats/explication.log.`);
   }
   if (!report.passed) throw new Error(`Explication échouée :\n${message}\nDétail : .piecemaker/catala/${program.name}/resultats/explication.log`);
+  if (!graphe) return `Explication ${file} › ${flags.scope} : trace d'exécution calculée.\n${missingGraph({ fichier: file, scope: flags.scope, message })}\nTrace : .piecemaker/catala/${program.name}/resultats/explication.json`;
   return `Explication ${file} › ${flags.scope} : graphe des formules et conditions appliquées.\nGraphe : .piecemaker/catala/${program.name}/resultats/explication.dot`;
 }
 
 async function explainScenario(context, program, file, scope, cache) {
   const started = context.now();
   const digest = sourcesDigest(program.directory, sourceFiles(program.directory));
-  const { entry, result } = await check(context, program.directory, 'explication', 'catala', ['explain', '--color=never', '--whole-program', '--conditions', '--dot', '-I', '.', file, '-s', scope, '-o', '-']);
-  const provenance = await nativeProvenance(context, program, file, scope, cache);
+  const [{ entry, result }, provenance] = await Promise.all([
+    check(context, program.directory, 'explication', 'catala', ['explain', '--color=never', '--whole-program', '--conditions', '--dot', '-I', '.', file, '-s', scope, '-o', '-']),
+    nativeProvenance(context, program, file, scope, cache),
+  ]);
   const dotPassed = entry.passed && /^digraph\s/.test(result.stdout.trim());
   if (!dotPassed && provenance.trace.length) provenance.issues.push('Explication DOT indisponible : graphe issu de la trace JSON et des dépendances Catala.');
   const report = { started_utc: started, finished_utc: context.now(), programme: program.name, fichier: file, scope, passed: (dotPassed || provenance.trace.length > 0) && digest === sourcesDigest(program.directory, sourceFiles(program.directory)), sources_sha256: digest, checks: [entry], provenance };
-  return { report, graphe: report.passed && dotPassed ? result.stdout : '', message: report.passed ? '' : `${result.stdout}${result.stderr}` || 'Trace indisponible ou sources modifiées pendant le calcul.' };
+  return { report, graphe: report.passed && dotPassed ? result.stdout : '', message: report.passed && dotPassed ? '' : `${result.stdout}${result.stderr}` || 'Trace indisponible ou sources modifiées pendant le calcul.' };
 }
 
 async function nativeProvenance(context, program, file, scope, cache) {
@@ -830,8 +856,10 @@ async function nativeProvenance(context, program, file, scope, cache) {
         data.dependencies.push({ fichier: path.resolve(program.directory, name), intra_scopes: graph.intra_scopes });
       } catch { data.issues.push(`Dépendances Catala indisponibles pour ${name}.`); }
     }
-    for (const declaration of declarations.values()) {
-      const result = await cachedCheck('provenance-definitions', ['exceptions', '--color=never', '--output-format=json', '-I', '.', declaration.file, '-s', declaration.scope, '-v', declaration.variable]);
+    const declared = [...declarations.values()];
+    const listed = await parallel(declared, (declaration) => cachedCheck('provenance-definitions', ['exceptions', '--color=never', '--output-format=json', '-I', '.', declaration.file, '-s', declaration.scope, '-v', declaration.variable]));
+    for (const [index, declaration] of declared.entries()) {
+      const result = listed[index];
       try {
         if (!result.entry.passed) throw new Error();
         const definitions = JSON.parse(result.result.stdout);

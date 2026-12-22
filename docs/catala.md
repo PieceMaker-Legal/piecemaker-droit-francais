@@ -123,6 +123,10 @@ Une preuve réussit si `catala proof --debug` produit au moins une obligation, s
 
 `pm catala verifier --programme <nom>` produit aussi le graphe après une vérification réussie. Le scénario précédent est conservé s’il existe encore ; sinon, le premier scénario réussi est choisi. Les résultats de tests officiels de clerk désignent ce scénario. Un échec d’explication est signalé séparément des contrôles. Quand `catala explain` échoue sur un scénario dont le test réussit, le contrôle donne le scénario, la ligne, l’erreur du compilateur et la correction ; Catala 1.3 plante ainsi sur une `condition` que le scénario ne remplit pas, d’où `règle calcul.<condition> non rempli` pour chaque condition fausse.
 
+Quand `catala explain` échoue alors que la trace d’exécution existe, le contrôle réussit et signale l’absence de graphe : le parcours utilise la trace, et le programme n’est pas à corriger. Ce défaut du compilateur touche une `condition` en contexte laissée à sa valeur par défaut et l’égalité entre énumérations.
+
+Pour réduire l’attente, `clerk typecheck` reçoit les fichiers du programme, sinon il revérifie toute la bibliothèque standard, et les appels à `catala exceptions` partent par quatre.
+
 `pm catala expliquer --programme <nom> --fichier test_<module>.catala_fr --scope <Scenario>` reste disponible pour choisir une autre exécution.
 
 Le champ choisi doit avoir ses entrées fixées dans le scénario. Quand le programme contient un seul fichier, `--fichier` est facultatif.

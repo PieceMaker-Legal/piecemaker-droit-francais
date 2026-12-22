@@ -135,6 +135,46 @@ test('verifier names the scenario, the line and the fix when explain crashes on 
   } finally { cleanup(); }
 });
 
+test('verifier reports a missing explain graph, runs exceptions in parallel and typechecks only the program files', async () => {
+  const { home, dossier, cleanup } = scratch();
+  try {
+    const directory = program(dossier, 'prime');
+    const position = () => ({ file: 'prime.catala_fr', start: { line: 4, character: 1 }, end: { line: 4, character: 10 }, law_headings: ['Texte fictif'] });
+    const variables = Array.from({ length: 9 }, (_, index) => `montant_${index}`);
+    const { runner } = fakeRun();
+    let running = 0, highest = 0, typecheck;
+    const run = async (command, args, options) => {
+      if (args[0] === 'typecheck') typecheck = args;
+      if (args[0] === 'explain') return { code: 123, stdout: '', stderr: '┌─[ERROR]─\n│\n│  Invalid exception justification ∅\n│\n├─➤ prime.catala_fr:4.1-10:\n└─\n' };
+      if (args[0] === 'interpret') {
+        fs.writeFileSync(args.find((arg) => arg.startsWith('--trace=')).slice(8), JSON.stringify([{ element: { kind: 'scope_call', name: 'Prime', decl_pos: position() }, pos: position(), value: {}, trace: variables.map((name) => ({ element: { kind: 'scope_var', name, decl_pos: position(), output: true }, pos: position(), value: 10 })) }]));
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      if (args[0] === 'exceptions') {
+        highest = Math.max(highest, ++running);
+        const variable = args.at(-1);
+        await new Promise((resolve) => setTimeout(resolve, variable === 'montant_0' ? 20 : 2));
+        running -= 1;
+        return { code: 0, stdout: JSON.stringify({ scope: 'Prime', variable, trees: [] }), stderr: '' };
+      }
+      return runner(command, args, options);
+    };
+    const input = { cwd: dossier, deps: { env: { PIECEMAKER_HOME: home }, homeDir: home, run, python: null, credentials: null } };
+    const text = await runCatala({ ...input, commande: 'verifier', flags: { au: '2026-01-02' } });
+    assert.match(text, /explication : ok\n  test_prime\.catala_fr › JeanDupont \(prime\.catala_fr:4\) : Invalid exception justification ∅ — graphe catala explain indisponible/);
+    assert.doesNotMatch(text, /non rempli/);
+    assert.deepEqual(typecheck.filter((arg) => arg.endsWith('.catala_fr')), ['prime.catala_fr', 'test_prime.catala_fr']);
+    assert.equal(highest, 4);
+    const saved = JSON.parse(fs.readFileSync(path.join(directory, 'resultats', 'scenarios.json'), 'utf8'));
+    assert.deepEqual(saved.scenarios[0].provenance.definitions.map((entry) => entry.variable), variables);
+    assert.match(fs.readFileSync(path.join(directory, 'resultats', 'explication.log'), 'utf8'), /Invalid exception justification/);
+    assert.match(await runCatala({ ...input, language: 'en', commande: 'verifier', flags: { au: '2026-01-02' } }), /Invalid exception justification ∅ — catala explain drew no graph\./);
+    const explained = await runCatala({ ...input, commande: 'expliquer', flags: { fichier: 'test_prime.catala_fr', scope: 'JeanDupont' } });
+    assert.match(explained, /trace d'exécution calculée[\s\S]*explication\.json/);
+    assert.doesNotMatch(explained, /explication\.dot/);
+  } finally { cleanup(); }
+});
+
 test('verifier computes dependencies and exceptions once for all scenarios', async () => {
   const { home, dossier, cleanup } = scratch();
   try {
@@ -960,7 +1000,7 @@ test('typecheckErrors compiles a copy with the written content and keeps only re
     assert.deepEqual(await typecheckErrors(directory, file, 'nouveau', { env: {}, homeDir: dossier, run }), []);
     assert.deepEqual(seen, []);
     assert.deepEqual(await typecheckErrors(directory, file, 'nouveau', options), [{ file: 'prime.catala_fr', line: 3, message: 'Unknown identifier "x"' }]);
-    assert.deepEqual(seen[0], { tool: 'clerk', args: ['typecheck', '--color=never', '--catala-opts=--check-invariants', '--catala-opts=--message-format=gnu'], copied: ['clerk.toml', 'prime.catala_fr', 'tache.json', 'test_prime.catala_fr'], content: 'nouveau', timeout: 5 });
+    assert.deepEqual(seen[0], { tool: 'clerk', args: ['typecheck', '--color=never', '--catala-opts=--check-invariants', '--catala-opts=--message-format=gnu', 'prime.catala_fr', 'test_prime.catala_fr'], copied: ['clerk.toml', 'prime.catala_fr', 'tache.json', 'test_prime.catala_fr'], content: 'nouveau', timeout: 5 });
     assert.deepEqual(await typecheckErrors(directory, file, 'crash', options), []);
     assert.equal(fs.readFileSync(file, 'utf8'), MODULE);
   } finally { cleanup(); }
