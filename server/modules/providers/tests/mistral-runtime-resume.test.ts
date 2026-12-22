@@ -205,3 +205,25 @@ test('a Vibe launch that fails before the process starts is shown in the chat', 
   assert.match(sent.find((message) => message.kind === 'error')?.content ?? '', /spawn EPERM/);
   assert.equal(sent.filter((message) => message.kind === 'complete').length, 1);
 });
+
+test('a resumed Vibe turn runs the Python CLI, which accepts --resume with -p', async (t) => {
+  const spawned: NodeJS.ProcessEnv[] = [];
+  t.mock.method(childProcess, 'spawn', (_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+    spawned.push(options.env);
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
+    setImmediate(() => child.emit('close', 0));
+    return child;
+  });
+  const writer = { send() {}, userId: null } as unknown as ProviderRuntimeWriter;
+  for (const providerSessionId of ['vibe-1', null]) {
+    const context = {
+      resolveProviderSessionId: () => providerSessionId,
+      resolveResumeModel: async () => undefined,
+      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: '' }),
+      normalizeMessage: () => [],
+      isProviderInstalled: async () => true,
+    } as unknown as ProviderRuntimeContext;
+    await mistralRuntime.run('bonjour', { sessionId: 'app-3', cwd: os.tmpdir() }, writer, context);
+  }
+  assert.deepEqual(spawned.map((env) => env.VIBE_CLI), ['python', process.env.VIBE_CLI]);
+});
