@@ -6472,7 +6472,7 @@
       "quand": "Quand un service refuse une requête avec le code HTTP 429.",
       "de": "mcp:legifrance",
       "vers": "agent",
-      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/legifrance_client.py",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/rate_limit.py",
       "guillemet": "\"",
       "ancre": "Too many requests. Wait before the next call."
     },

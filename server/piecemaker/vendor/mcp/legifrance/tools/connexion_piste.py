@@ -10,6 +10,7 @@ import requests
 
 from config.settings import JUDILIBRE_API_URL, LEGIFRANCE_API_URL, LEGIFRANCE_OAUTH_URL
 from tools.legifrance_client import legifrance_client
+from tools.rate_limit import RateLimitError
 
 DELAI_SECONDES = 20
 LONGUEUR_MAX = 200
@@ -40,16 +41,17 @@ def lire_presse_papiers() -> Optional[str]:
         return None
 
 
-def _erreur_service(nom: str, statut: int) -> str:
+def _erreur_service(nom: str, reponse: requests.Response) -> str:
+    statut = reponse.status_code
     if nom != "PISTE" and statut in (401, 403):
         return (
             f"The application cannot access {nom} (HTTP {statut}). "
             f"Accept the terms for {nom} in step 2. Select {nom} under « Sélectionner les API » "
             f"in the PRODUCTION application. Allow up to two minutes for access. {REESSAYER}"
         )
-    cause = "limits requests" if statut == 429 else "is unavailable"
+    cause = str(RateLimitError(nom, reponse)) if statut == 429 else f"{nom} is unavailable (HTTP {statut})."
     verification = " The credentials were not checked." if nom == "PISTE" else ""
-    return f"{nom} {cause} (HTTP {statut}).{verification} {REESSAYER}"
+    return f"{cause}{verification} {REESSAYER}"
 
 
 def valider(client_id: str, client_secret: str) -> Optional[str]:
@@ -70,7 +72,7 @@ def valider(client_id: str, client_secret: str) -> Optional[str]:
                 "from the PRODUCTION application. Restart with etape=client_id."
             )
         if not reponse.ok:
-            return _erreur_service("PISTE", reponse.status_code)
+            return _erreur_service("PISTE", reponse)
         try:
             jeton = reponse.json().get("access_token")
         except ValueError:
@@ -101,11 +103,11 @@ def valider(client_id: str, client_secret: str) -> Optional[str]:
             timeout=DELAI_SECONDES,
         )
         if not legifrance.ok:
-            return _erreur_service("Légifrance", legifrance.status_code)
+            return _erreur_service("Légifrance", legifrance)
 
         judilibre = requests.get(f"{JUDILIBRE_API_URL}/healthcheck", headers=entetes, timeout=DELAI_SECONDES)
         if not judilibre.ok:
-            return _erreur_service("JUDILIBRE", judilibre.status_code)
+            return _erreur_service("JUDILIBRE", judilibre)
     except requests.RequestException:
         return f"The connection failed. {REESSAYER}"
     return None
@@ -201,6 +203,7 @@ def handle_connexion(args: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     legifrance_client.client_secret = valeur
     legifrance_client.access_token = None
     legifrance_client.token_expires_at = None
+    legifrance_client.refus.clear()
     _client_id = None
     return _reponse(
         f"Connected to PISTE. Credentials saved in {fichier_env()}. The user can clear the clipboard. "

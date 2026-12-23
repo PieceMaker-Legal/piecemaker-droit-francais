@@ -6,6 +6,7 @@ import json
 import requests
 from typing import Dict, Any
 from config.settings import BODACC_API_URL
+from tools.rate_limit import RateLimitError
 
 
 def capital_publie(fields, siren):
@@ -107,7 +108,7 @@ class BodaccClient:
         except requests.HTTPError as error:
             status = error.response.status_code if error.response is not None else None
             if status == 429:
-                message = "BODACC received too many requests (HTTP 429). Wait and try again."
+                message = str(RateLimitError("BODACC", error.response))
             else:
                 code = f" (HTTP {status})" if status else ""
                 message = f"The BODACC request failed{code}. Try again later."

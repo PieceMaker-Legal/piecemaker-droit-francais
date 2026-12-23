@@ -3,10 +3,12 @@
 # -*- coding: utf-8 -*-
 """Client API Légifrance via PISTE."""
 
+import time
 import requests
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Any
+from typing import Callable, Dict, List, Optional, Any
 from tools import decision_cache
+from tools.rate_limit import RateLimitError, maintenant
 from config.settings import (
     LEGIFRANCE_CLIENT_ID,
     LEGIFRANCE_CLIENT_SECRET,
@@ -72,12 +74,6 @@ class JudilibreError(Exception):
     pass
 
 
-class RateLimitError(Exception):
-    def __init__(self, service: str):
-        self.service = service
-        super().__init__(f"{service} refused the call (HTTP 429). Too many requests. Wait before the next call. Do not retry immediately.")
-
-
 class LegifranceClient:
     """Client pour l'API Légifrance"""
     
@@ -86,7 +82,23 @@ class LegifranceClient:
         self.client_secret = LEGIFRANCE_CLIENT_SECRET
         self.access_token = None
         self.token_expires_at = None
-    
+        self.refus: Dict[str, RateLimitError] = {}
+
+    def _appeler(self, service: str, envoyer: Callable[[], requests.Response]) -> requests.Response:
+        for dernier_essai in (False, True):
+            refus = self.refus.get(service)
+            if refus and maintenant() < refus.pause:
+                raise refus
+            response = envoyer()
+            if response.status_code != 429:
+                self.refus.pop(service, None)
+                return response
+            refus = RateLimitError(service, response)
+            if dernier_essai or not refus.attente_courte:
+                self.refus[service] = refus
+                raise refus
+            time.sleep(max((refus.reprise - maintenant()).total_seconds(), 0))
+
     def _get_token(self) -> str:
         """Obtient ou renouvelle le token OAuth2"""
         # Ported behaviour (not present upstream): fail fast with a clear French
@@ -106,7 +118,7 @@ class LegifranceClient:
                 return self.access_token
         
         try:
-            response = requests.post(
+            response = self._appeler("PISTE", lambda: requests.post(
                 LEGIFRANCE_OAUTH_URL,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
                 data={
@@ -116,10 +128,7 @@ class LegifranceClient:
                     "scope": "openid"
                 },
                 timeout=30
-            )
-            
-            if response.status_code == 429:
-                raise RateLimitError("PISTE")
+            ))
             response.raise_for_status()
             
             token_data = response.json()
@@ -137,7 +146,7 @@ class LegifranceClient:
         url = f"{LEGIFRANCE_API_URL}{endpoint}"
 
         try:
-            response = requests.post(
+            response = self._appeler("Legifrance", lambda: requests.post(
                 url,
                 headers={
                     "Authorization": f"Bearer {token}",
@@ -146,10 +155,7 @@ class LegifranceClient:
                 },
                 json=payload,
                 timeout=30
-            )
-            
-            if response.status_code == 429:
-                raise RateLimitError("Legifrance")
+            ))
             response.raise_for_status()
             result = response.json()
             return result
@@ -160,16 +166,14 @@ class LegifranceClient:
     def judilibre(self, route: str, params: List[tuple]) -> Dict[str, Any]:
         token = self._get_token()
         try:
-            response = requests.get(
+            response = self._appeler("Judilibre", lambda: requests.get(
                 f"{JUDILIBRE_API_URL}{route}",
                 headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
                 params=params,
                 timeout=30
-            )
+            ))
         except requests.exceptions.RequestException as e:
             raise JudilibreError(f"Cannot reach Judilibre: {e}")
-        if response.status_code == 429:
-            raise RateLimitError("Judilibre")
         if response.status_code in (401, 403):
             raise JudilibreError(
                 f"PISTE denied access (HTTP {response.status_code}). Subscribe the PISTE application to the Judilibre API."
