@@ -75,30 +75,37 @@ function checkValue(schema: LegalJsonSchema | undefined, value: unknown, at: str
       : schema.type === 'object' ? typeof value === 'object' && value !== null && !Array.isArray(value)
       : false;
     if (!valid) {
-      issues.push(`${at} : ${schema.type} attendu`);
+      const expected = schema.type === 'integer' ? 'a whole number'
+        : schema.type === 'array' && schema.items?.type === 'string' ? 'an array of strings'
+        : `${/^[aeiou]/.test(schema.type) ? 'an' : 'a'} ${schema.type}`;
+      issues.push(`${at}: must be ${expected}`);
       return;
     }
   }
   if (schema.enum && !schema.enum.some((candidate) => candidate === value)) {
-    issues.push(`${at} : valeur hors de [${schema.enum.map(String).join(', ')}]`);
+    issues.push(`${at}: must be one of: ${schema.enum.map(String).join(', ')}`);
   }
   if (typeof value === 'string') {
     if (schema.minLength !== undefined && value.length < schema.minLength) {
-      issues.push(`${at} : ${schema.minLength} caractères minimum`);
+      issues.push(schema.minLength === 1 ? `${at}: must not be empty` : `${at}: must contain at least ${schema.minLength} characters`);
     }
     if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
-      issues.push(`${at} : format ${schema.pattern} attendu`);
+      issues.push(`${at}: must match ${schema.pattern}`);
     }
   }
   if (Array.isArray(value)) {
     if (schema.minItems !== undefined && value.length < schema.minItems) {
-      issues.push(`${at} : ${schema.minItems} éléments minimum`);
+      issues.push(schema.minItems === 1 ? `${at}: must not be empty` : `${at}: must have at least ${schema.minItems} items`);
     }
     value.forEach((item, index) => checkValue(schema.items, item, `${at}[${index}]`, issues));
   }
   if (typeof value === 'number') {
-    if (schema.minimum !== undefined && value < schema.minimum) issues.push(`${at} : minimum ${schema.minimum}`);
-    if (schema.maximum !== undefined && value > schema.maximum) issues.push(`${at} : maximum ${schema.maximum}`);
+    const { minimum, maximum } = schema;
+    if ((minimum !== undefined && value < minimum) || (maximum !== undefined && value > maximum)) {
+      const bound = minimum !== undefined && maximum !== undefined ? `between ${minimum} and ${maximum}`
+        : minimum !== undefined ? `at least ${minimum}` : `at most ${maximum}`;
+      issues.push(`${at}: must be ${bound}`);
+    }
   }
   if (schema.type === 'object' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
     checkObject(schema, value as Record<string, unknown>, at, issues);
@@ -107,13 +114,18 @@ function checkValue(schema: LegalJsonSchema | undefined, value: unknown, at: str
 
 function checkObject(schema: LegalJsonSchema, value: Record<string, unknown>, at: string, issues: string[]): void {
   const label = (key: string) => at ? `${at}.${key}` : key;
-  for (const key of schema.required ?? []) {
-    if (!(key in value)) issues.push(`${label(key)} : obligatoire`);
-  }
   const properties = schema.properties ?? {};
+  for (const key of schema.required ?? []) {
+    const type = properties[key]?.type;
+    if (!(key in value)) issues.push(`${label(key)}: required ${type === 'integer' ? 'number' : type ?? 'value'}`);
+  }
   if (schema.additionalProperties !== true) {
-    for (const key of Object.keys(value)) {
-      if (!(key in properties)) issues.push(`${label(key)} : propriété inconnue`);
+    const unknown = Object.keys(value).filter(key => !(key in properties)).map(label);
+    if (unknown.length) {
+      const parameters = Object.keys(properties);
+      const hint = parameters.length ? `Parameters${at ? ' of ' + at : ''}: ${parameters.join(', ')}`
+        : 'This tool takes no parameters. Call it with {}';
+      issues.push(`Unknown parameter: ${unknown.join(', ')}. ${hint}`);
     }
   }
   for (const [key, propertySchema] of Object.entries(properties)) {
@@ -293,7 +305,7 @@ export function createLegalAdapter(context: LegalAdapterContext = {}): LegalAdap
           return {
             refused: true as const,
             reason: 'tool_unavailable' as const,
-            message: `L’outil ${tool} n’est pas exposé par le moteur juridique : connexion PISTE non établie ou outil retiré. Utiliser legal.connexion pour la connexion guidée.`,
+            message: `${tool} is not available. The PISTE connection is not set up or the tool was removed. Use legal.connexion.`,
           };
         }
         const result = await client.callTool({ name: tool, arguments: args }, undefined, requestOptions) as CallToolResult;

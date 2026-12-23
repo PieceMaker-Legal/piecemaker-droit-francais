@@ -13,7 +13,7 @@ async function call(tool, { session_key, ...args }) {
     body: JSON.stringify({ root: process.cwd(), session_key, tool, args }),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? `Erreur HTTP ${response.status}.`);
+  if (!response.ok) throw new Error(result.error ?? `HTTP error ${response.status}.`);
   return { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }] };
 }
 
@@ -21,7 +21,7 @@ export function createRelayServer(name, tools) {
   const server = new McpServer({ name, version: '0.1.0' });
   for (const [tool, [description, fields]] of Object.entries(tools)) {
     const inputSchema = z.strictObject({
-      session_key: text.describe('Clé de session reçue dans le wake ou le premier message.'),
+      session_key: text.describe('Use the session key from the wake or the first message.'),
       ...fields,
     });
     server.registerTool(tool, { description, inputSchema }, args => call(tool, args));

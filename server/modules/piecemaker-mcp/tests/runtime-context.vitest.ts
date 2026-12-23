@@ -202,7 +202,10 @@ describe('contexte d’exécution du runtime unifié', () => {
     f.service.recycle(f.base);
     const recycled = await f.coordinatorKey();
     expect(recycled).not.toBe(key);
-    expect(unified.startFacade({ caseRoot: f.base, profile: 'coordinateur', sessionKey: key })).toMatchObject({ ok: false, reason: 'invalid_session_key' });
+    expect(unified.startFacade({ caseRoot: f.base, profile: 'coordinateur', sessionKey: key })).toMatchObject({
+      ok: false, reason: 'invalid_session_key',
+      message: 'Unknown, expired or replaced session key. Use the key from the current wake or first message.',
+    });
     const folder = path.join(f.base, 'autre-dossier');
     const stranger = unified.startFacade({ caseRoot: folder, profile: 'coordinateur', sessionKey: recycled });
     expect(stranger).toMatchObject({ ok: false, reason: 'invalid_session_key' });
@@ -241,7 +244,7 @@ describe('contexte d’exécution du runtime unifié', () => {
       expect(() => JSON.parse(memory.text)).not.toThrow();
       const refused = await connected.call('thread.read_memory', { session_key: 'cle-inventee-fictive' });
       expect(refused.isError).toBe(true);
-      expect(refused.text).toMatch(/Clé de session/);
+      expect(refused.text).toMatch(/session key/);
     } finally {
       await connected.close();
     }
@@ -262,7 +265,7 @@ describe('contexte d’exécution du runtime unifié', () => {
       expect(outcome.names).not.toContain('features.Feature.list');
       expect(outcome.names).not.toContain('thread.read_memory');
       expect(outcome.refused.isError).toBe(true);
-      expect(outcome.refused.text).toMatch(/Clé de session/);
+      expect(outcome.refused.text).toMatch(/session key/);
     } finally {
       await connected.close();
     }

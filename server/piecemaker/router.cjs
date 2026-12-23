@@ -15,7 +15,7 @@ const VENDOR_ROOT = path.join(__dirname, 'vendor');
 const { createAnonymizerRouter } = require('./anonymizer/routes.cjs');
 const { createAdminRouter, registerLegalCase } = require('./vendor/websocket-server/admin-routes.cjs');
 const { stopOriginalsJobs } = require('./vendor/websocket-server/originals-pipeline.cjs');
-const { resolveCaseReference } = require('./vendor/websocket-server/case-registry.cjs');
+const { listProjectCases, resolveCaseReference } = require('./vendor/websocket-server/case-registry.cjs');
 const { publishProjectSource } = require('./vendor/piecemaker-plugin/scripts/lib/case-folders.cjs');
 const protectionLibrary = require('./vendor/piecemaker-plugin/scripts/lib/protection.cjs');
 const { createProtectionBypassRouter } = require('./protection/routes.cjs');
@@ -79,6 +79,7 @@ function createPieceMakerRouter({ getRuntimeStatus = defaultRuntimeStatus, anony
   // le vendor, qui n'expose que le classement pièce par pièce.
   router.use(createProtectionBypassRouter({
     resolveCase: (reference) => resolveCaseReference(reference),
+    listCases: listProjectCases,
     protection: protectionLibrary,
   }));
 

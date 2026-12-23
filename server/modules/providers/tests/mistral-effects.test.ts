@@ -41,3 +41,12 @@ test('cancelled and skipped effects preserve their reason', () => {
     assert.deepEqual(message.toolResult, { content: 'Permission refusée', isError: true });
   }
 });
+
+test('a refused approval callback is shown with the requested action', () => {
+  const callback = { id: 'approval-example', sessionId: 'native-example', type: 'callback', detail: { kind: 'approval', effect: { toolName: 'file_system.bash', display: { summary: 'bash: printf exemple > essai.txt' } } } };
+  const [message] = provider.normalizeMessage(callback, null);
+  assert.equal(message.kind, 'error');
+  assert.match(message.content ?? '', /« bash: printf exemple > essai\.txt »/);
+  assert.match(message.content ?? '', /Contourner les permissions/);
+  assert.deepEqual(provider.normalizeMessage({ ...callback, detail: { kind: 'question' } }, null), []);
+});

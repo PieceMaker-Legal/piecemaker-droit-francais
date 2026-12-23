@@ -116,7 +116,7 @@ class CacheDecisions(unittest.TestCase):
     def test_le_controle_historique_n_est_calcule_qu_une_fois_par_jour(self):
         with mock.patch.object(LegifranceClient, "_request", return_value=REPONSE_LEGIFRANCE):
             self.client.get_decision_text(LEGIFRANCE_ID)
-        with mock.patch.object(decision_history, "build_decision_history", return_value={}) as historique, \
+        with mock.patch.object(decision_history, "build_decision_history", return_value={"telemetrie": {"tronque": True, "echecs": []}, "citations_completes": False}) as historique, \
                 mock.patch.object(decision_history, "controle_historique", return_value=("aucun", ["- Rien."])):
             premier = decision_history.render_controle(LEGIFRANCE_ID)
             second = decision_history.render_controle(LEGIFRANCE_ID)

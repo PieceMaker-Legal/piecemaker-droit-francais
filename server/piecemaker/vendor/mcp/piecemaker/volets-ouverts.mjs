@@ -16,7 +16,7 @@ const LABELS = {
   'plugin:piecemaker-catala': 'Catala',
 };
 
-const VIEWS = { chronology: 'index', general: 'vue générale', 'index-analysis': 'analyse tabulaire de l’index' };
+const VIEWS = { chronology: 'index', general: 'general view', 'index-analysis': 'tabular review of the index' };
 
 export const openPanelsFile = (home = process.env.PIECEMAKER_HOME || path.join(os.homedir(), '.piecemaker')) => path.join(home, 'volets-ouverts.json');
 
@@ -71,7 +71,7 @@ export async function waitForClosedPanel({ cwd, tab, document }, file = openPane
 
 function panelLabel(tab, focus, project) {
   const label = LABELS[tab] ?? (tab.startsWith('plugin:') ? tab.slice('plugin:'.length) : tab);
-  const details = [focus?.view && (VIEWS[focus.view] ?? focus.view), focus?.file && `fichier : ${relative(focus.file, project)}`].filter(Boolean);
+  const details = [focus?.view && (VIEWS[focus.view] ?? focus.view), focus?.file && `file: ${relative(focus.file, project)}`].filter(Boolean);
   return details.length ? `${label} (${details.join(', ')})` : label;
 }
 
@@ -86,14 +86,14 @@ export function describeOpenPanels(cwd = process.cwd(), file = openPanelsFile())
   const found = readEntry(file, cwd);
   const panels = Array.isArray(found?.entry?.panels) ? found.entry.panels : [];
   const document = typeof found?.entry?.document === 'string' ? found.entry.document : null;
-  if (!found || (!panels.length && !document)) return 'Aucun volet ouvert à côté du chat.';
+  if (!found || (!panels.length && !document)) return 'No panel is open beside the chat.';
   const { project, entry } = found;
   const focus = entry.focus ?? {};
   const last = entry.last?.kind === 'document' ? `document ${relative(entry.last.path, project)}`
-    : entry.last?.kind === 'panel' ? panelLabel(entry.last.tab, focus[entry.last.tab], project) : 'aucun';
+    : entry.last?.kind === 'panel' ? panelLabel(entry.last.tab, focus[entry.last.tab], project) : 'none';
   return [
-    `Volets ouverts, dans l’ordre d’ouverture : ${panels.length ? panels.map((tab) => panelLabel(tab, focus[tab], project)).join(' ; ') : 'aucun'}.`,
-    `Document affiché : ${document ? relative(document, project) : 'aucun'}.`,
-    `Dernier ouvert, celui que l’avocat regarde : ${last}.`,
+    `Open panels in opening order: ${panels.length ? panels.map((tab) => panelLabel(tab, focus[tab], project)).join(' ; ') : 'none'}.`,
+    `Displayed document: ${document ? relative(document, project) : 'none'}.`,
+    `Last item opened (the lawyer is viewing it): ${last}.`,
   ].join('\n');
 }

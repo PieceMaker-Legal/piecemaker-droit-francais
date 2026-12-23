@@ -8,16 +8,13 @@ import JSZip from 'jszip';
 
 import type { DocxNoteCitationSource } from '../../../shared/piecemaker/docx-note-citations.js';
 import type { PieceNoteSourceResult } from '../../../shared/piecemaker/docx-note-source.js';
+import { locateQuote, verifyQuoteAgainstSource } from '../../piecemaker/vendor/piecemaker-plugin/scripts/lib/verify-citations.cjs';
 
 import { PieceLocationError } from './docx-document-errors.js';
 
 const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 const WORD_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const require = createRequire(import.meta.url);
-const { locateQuote, verifyQuoteAgainstSource } = require('../../piecemaker/vendor/piecemaker-plugin/scripts/lib/verify-citations.cjs') as {
-  locateQuote(source: string, quote: string): { start: number; end: number } | null;
-  verifyQuoteAgainstSource(source: string, quote: string): { verified: boolean };
-};
 
 export type { PieceNoteSourceResult } from '../../../shared/piecemaker/docx-note-source.js';
 

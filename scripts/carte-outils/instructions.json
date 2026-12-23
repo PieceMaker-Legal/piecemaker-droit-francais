@@ -3027,6 +3027,226 @@
       "ancre": "Each word must appear in the name, title or description."
     },
     {
+      "id": "mcp-artifacts--artifacttemplates-status",
+      "titre": "Description (ArtifactTemplates.status)",
+      "quand": "À la consultation de artifacts.ArtifactTemplates.status.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Show the template repository, branch, last sync, local copy and templates."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-push-description",
+      "titre": "Description (ArtifactTemplates.push)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.push.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Send commits from the local copy to the configured repository and branch."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-push-unknown",
+      "titre": "Paramètre inconnu (ArtifactTemplates.push)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.push.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "This tool takes no parameters. Call it with {}."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-outil",
+      "titre": "Description (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "If a bundled template has this name, PieceMaker uses the repository template instead."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-url",
+      "titre": "Paramètre url (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Artifact link from artifacts.Artifact.list. Use an HTML page."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-name",
+      "titre": "Paramètre name (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Template folder name. Use 2 to 64 characters. Start with a lowercase letter. Then use lowercase letters, digits or \"-\"."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-title",
+      "titre": "Paramètre title (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Template title. A new template uses the artifact title by default."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-description",
+      "titre": "Paramètre description (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Template description. A new template uses the artifact description by default."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-readme",
+      "titre": "Paramètre readme (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Instructions for the next author in README.md."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-document",
+      "titre": "Document sans page (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "is a document. Only a page can become a template. Call artifacts.Artifact.list to find an HTML page."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-argument",
+      "titre": "Paramètre invalide (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Invalid arguments. ${key}: ${reason.replace"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-unknown",
+      "titre": "Paramètre inconnu (ArtifactTemplates.save)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.save.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/server.mjs",
+      "guillemet": "`",
+      "ancre": "Unknown parameter: ${key}. Parameters: ${Object.keys(schema)"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-description",
+      "titre": "Description (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Clone the template repository"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-repository",
+      "titre": "Paramètre repository (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Git repository URL or local path. If the environment variable PIECEMAKER_ARTIFACT_TEMPLATES_REPO sets this value, the tool refuses a different value."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-branch",
+      "titre": "Paramètre branch (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
+      "guillemet": "'",
+      "ancre": "Git branch to copy. If the environment variable PIECEMAKER_ARTIFACT_TEMPLATES_BRANCH sets this value, the tool refuses a different value."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-empty",
+      "titre": "Valeur vide (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "`",
+      "ancre": "${key}: must not be empty."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-option",
+      "titre": "Option Git (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "`",
+      "ancre": "${key} must not start"
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-env",
+      "titre": "Variable d’environnement (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "`",
+      "ancre": "The environment variable ${variable} sets ${key}."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-changes",
+      "titre": "Modifications locales (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "'",
+      "ancre": "The lawyer must decide what to do with the local changes."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-unknown",
+      "titre": "Comparaison impossible (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "'",
+      "ancre": "Git cannot check for commits to push."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-pending",
+      "titre": "Commits à envoyer (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "'",
+      "ancre": "The lawyer must decide what to do with the commits to push."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-sync-diverged",
+      "titre": "Branches divergentes (ArtifactTemplates.sync)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.sync.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "`",
+      "ancre": "The local copy has commits that the remote"
+    },
+    {
       "id": "mcp-artifacts--artifacttemplates-list",
       "titre": "Description (ArtifactTemplates.list)",
       "quand": "À la consultation de artifacts.ArtifactTemplates.list.",
@@ -3068,8 +3288,8 @@
     },
     {
       "id": "mcp-artifacts--artifacttemplates-read-empty-path",
-      "titre": "Erreur path vide (ArtifactTemplates.read)",
-      "quand": "À la consultation de artifacts.ArtifactTemplates.read.",
+      "titre": "Erreur de chaîne vide (ArtifactTemplates.read, sync et save)",
+      "quand": "À la validation de path, repository, branch, url, title, description ou readme.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/contracts.mjs",
@@ -3887,7 +4107,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
       "guillemet": "`",
-      "ancre": "clone of ${settings.repository} failed"
+      "ancre": "Cannot clone branch \"${branch}\" of ${repository}"
     },
     {
       "id": "mcp-artifacts--erreur-mise-a-jour-du-depot-de-templates-echouee",
@@ -3897,7 +4117,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
       "guillemet": "`",
-      "ancre": "update of ${settings.repository} failed"
+      "ancre": "Cannot update ${repository}"
     },
     {
       "id": "mcp-artifacts--erreur-nom-de-template-invalide",
@@ -3921,23 +4141,43 @@
     },
     {
       "id": "mcp-artifacts--erreur-depot-de-templates-non-clone-save",
-      "titre": "Erreur : dépôt de templates non cloné (save)",
-      "quand": "Renvoyé quand save est appelé avant sync.",
+      "titre": "Erreur : dépôt de templates non cloné (save et push)",
+      "quand": "Renvoyé quand save ou push est appelé avant sync.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
       "guillemet": "'",
-      "ancre": "the templates repository is not cloned yet: run ArtifactTemplates"
+      "ancre": "There is no local copy. Call artifacts.ArtifactTemplates.sync first."
     },
     {
-      "id": "mcp-artifacts--erreur-depot-de-templates-non-clone-push",
-      "titre": "Erreur : dépôt de templates non cloné (push)",
-      "quand": "Renvoyé quand push est appelé sans dépôt cloné.",
+      "id": "mcp-artifacts--artifacttemplates-push-origin",
+      "titre": "Dépôt différent (ArtifactTemplates.push)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.push.",
       "de": "mcp:artifacts",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
       "guillemet": "'",
-      "ancre": "the templates repository is not cloned yet."
+      "ancre": "The local copy uses a different repository."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-push-diverged",
+      "titre": "Commits distants (ArtifactTemplates.push)",
+      "quand": "À la consultation ou à l’exécution de artifacts.ArtifactTemplates.push.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "'",
+      "ancre": "The remote has commits that the local copy does not have."
+    },
+    {
+      "id": "mcp-artifacts--artifacttemplates-save-invalid-json",
+      "titre": "Manifeste invalide (ArtifactTemplates.save)",
+      "quand": "Le fichier template.json existant contient du JSON invalide.",
+      "de": "mcp:artifacts",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
+      "guillemet": "`",
+      "ancre": "contains invalid JSON. Correct the file and try again."
     },
     {
       "id": "mcp-artifacts--erreur-commit-du-template-echoue",
@@ -3947,7 +4187,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
       "guillemet": "`",
-      "ancre": "commit failed: ${commit.stderr}"
+      "ancre": "The files are saved in the local copy but are not committed."
     },
     {
       "id": "mcp-artifacts--erreur-push-du-depot-de-templates-echoue",
@@ -3957,7 +4197,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/artifacts/templates.mjs",
       "guillemet": "`",
-      "ancre": "push failed: ${result.stderr}"
+      "ancre": "Cannot send to ${repository}. Nothing was sent."
     },
     {
       "id": "mcp-artifacts--erreur-environnement-python-partage-absent",
@@ -5602,7 +5842,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Formule une seule requête à partir de la question de droit"
+      "ancre": "Write one query from the legal question."
     },
     {
       "id": "mcp-legifrance--instructions-serveur-sans-identifiants-piste",
@@ -5612,7 +5852,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Les identifiants PISTE sont absents : la recherche juridique"
+      "ancre": "Legal search requires PISTE credentials."
     },
     {
       "id": "mcp-legifrance--parametre-query-commun-a-la-recherche-jurisprude",
@@ -5622,7 +5862,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Requête unique, appliquée telle quelle à Légifrance et à Judilibre."
+      "ancre": "Use ET for both terms and OU for alternatives"
     },
     {
       "id": "mcp-legifrance--parametre-query-regle-ou-en-premiere-instance",
@@ -5632,7 +5872,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "En première instance, sans `ET` ou `OU` explicite"
+      "ancre": "For premiere_instance, unquoted words use OU if you omit ET and OU."
     },
     {
       "id": "mcp-legifrance--parametre-sources-bases-interrogees",
@@ -5642,7 +5882,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Bases interrogées. Défaut : les deux."
+      "ancre": "Both sources are active by default"
     },
     {
       "id": "mcp-legifrance--parametre-matiere-obligatoire-pour-la-cour-de-ca",
@@ -5652,7 +5892,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "OBLIGATOIRE si `juridictions` contient cassation."
+      "ancre": "Required for cassation"
     },
     {
       "id": "mcp-legifrance--parametre-publication-cassation",
@@ -5662,7 +5902,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Cour de cassation. PUBLIE = arrêts publiés au Bulletin"
+      "ancre": "For cassation, use PUBLIE for decisions in the Bulletin and INEDIT for unpublished decisions."
     },
     {
       "id": "mcp-legifrance--parametre-sieges-appel",
@@ -5672,7 +5912,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Cour(s) d'appel ciblée(s) par ville. Sans valeur : toutes."
+      "ancre": "Select appeal courts by city"
     },
     {
       "id": "mcp-legifrance--parametre-types-premiere-instance-obligatoire-en",
@@ -5682,7 +5922,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"\"\"",
-      "ancre": "OBLIGATOIRE si `juridictions` contient premiere_instance"
+      "ancre": "Required for premiere_instance"
     },
     {
       "id": "mcp-legifrance--parametre-villes-caa",
@@ -5692,7 +5932,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Cour(s) administrative(s) d'appel ciblée(s) par ville"
+      "ancre": "Select administrative appeal courts by city"
     },
     {
       "id": "mcp-legifrance--parametre-publication-recueil",
@@ -5702,7 +5942,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Conseil d'État et CAA. PUBLIE = décisions publiées au recueil Lebon."
+      "ancre": "For conseil_etat and caa, use PUBLIE for decisions in the Recueil Lebon."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-connexion-guidage-pas-a-p",
@@ -5712,7 +5952,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"\"\"",
-      "ancre": "Connecte le serveur à Légifrance et JUDILIBRE avec des identifiants"
+      "ancre": "Connect to Légifrance and JUDILIBRE through PISTE."
     },
     {
       "id": "mcp-legifrance--parametre-etape-de-connexion",
@@ -5722,17 +5962,17 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Identifiant que l'utilisateur vient de copier dans le presse-papiers."
+      "ancre": "The credential the user copied to the clipboard."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-search-jurisprudence-regl",
-      "titre": "Description de l'outil Search_Jurisprudence (règles de fusion, plafond 500 décisions)",
+      "titre": "Description de l'outil Search_Jurisprudence (sources, fusion, plafond et vérification des expressions exactes)",
       "quand": "Au tools/list, avant tout appel : description lue par le modèle pour choisir l'outil.",
       "de": "mcp:legifrance",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Outil unique de recherche jurisprudentielle : interroge en un appel"
+      "ancre": "Search Legifrance and Judilibre with one query."
     },
     {
       "id": "mcp-legifrance--parametre-juridictions",
@@ -5742,7 +5982,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Juridictions interrogées ensemble. Défaut : cassation."
+      "ancre": "Select one or more courts."
     },
     {
       "id": "mcp-legifrance--parametre-date-debut-valeurs-par-defaut",
@@ -5752,7 +5992,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Date de décision minimale AAAA-MM-JJ. Défaut : 5 ans"
+      "ancre": "Earliest decision date (YYYY-MM-DD)"
     },
     {
       "id": "mcp-legifrance--parametre-date-fin",
@@ -5762,7 +6002,28 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Date de décision maximale AAAA-MM-JJ. Défaut : aujourd'hui."
+      "ancre": "Latest decision date (YYYY-MM-DD)"
+    },
+    {
+      "id": "mcp-legifrance--parametre-page-size",
+      "titre": "Paramètre page_size",
+      "quand": "Au tools/list : description du paramètre lue par le modèle avant d'appeler l'outil.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
+      "guillemet": "\"",
+      "ancre": "Decisions per page. Range: 1 to 100. Default: 10."
+    },
+    {
+      "id": "mcp-legifrance--parametre-page-number",
+      "titre": "Paramètre page_number",
+      "quand": "Au tools/list : description du paramètre lue par le modèle avant d'appeler l'outil.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
+      "guillemet": "\"",
+      "rang": 0,
+      "ancre": "Page number. Minimum: 1. Default: 1."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-search-code",
@@ -5772,7 +6033,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Recherche INTELLIGENTE dans les codes juridiques français"
+      "ancre": "Search French codes on Legifrance"
     },
     {
       "id": "mcp-legifrance--parametre-query-de-search-code-reference-d-artic",
@@ -5782,7 +6043,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Requête Légifrance unique. Pour une référence d'article seule"
+      "ancre": "A number alone searches by article number in all codes."
     },
     {
       "id": "mcp-legifrance--parametre-date-de-search-code-version-en-vigueur",
@@ -5792,7 +6053,38 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Date de vigueur souhaitée au format YYYY-MM-DD (ex: '2020-01-15')"
+      "ancre": "Search the version in force on this date (YYYY-MM-DD). Default: today."
+    },
+    {
+      "id": "mcp-legifrance--search-code-sort",
+      "titre": "Paramètre sort de Search_Code",
+      "quand": "Au tools/list : description du paramètre lue par le modèle avant d'appeler l'outil.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
+      "guillemet": "\"",
+      "ancre": "Sort by relevance (default) or version date."
+    },
+    {
+      "id": "mcp-legifrance--search-code-page-size",
+      "titre": "Paramètre page_size de Search_Code",
+      "quand": "Au tools/list : description du paramètre lue par le modèle avant d'appeler l'outil.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
+      "guillemet": "\"",
+      "ancre": "Articles per page. Range: 1 to 50. Default: 10."
+    },
+    {
+      "id": "mcp-legifrance--search-code-page-number",
+      "titre": "Paramètre page_number de Search_Code",
+      "quand": "Au tools/list : description du paramètre lue par le modèle avant d'appeler l'outil.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
+      "guillemet": "\"",
+      "rang": 1,
+      "ancre": "Page number. Minimum: 1. Default: 1."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-consulter-article",
@@ -5802,7 +6094,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Consulte le texte intégral et les informations de vigueur"
+      "ancre": "Read one version of a code article. Get the text, dates in force and link. For another date, use legal.Search_Code again with that date."
     },
     {
       "id": "mcp-legifrance--parametre-article-id",
@@ -5812,7 +6104,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Identifiant technique officiel de la version d'article"
+      "ancre": "Use the ID from legal.Search_Code (LEGIARTI followed by 12 digits)."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-consulter-decision",
@@ -5822,7 +6114,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Texte intégral d'une décision : identifiant Légifrance (JURITEXT,"
+      "ancre": "Read one decision from Legifrance or Judilibre. Get the ID from legal.Search_Jurisprudence."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-historique-judiciaire-reg",
@@ -5832,7 +6124,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Rend en un seul appel deux relevés distincts pour une décision"
+      "ancre": "Get two separate lists for one decision: its procedural history from the official metadata"
     },
     {
       "id": "mcp-legifrance--parametre-text-id-de-historique-judiciaire",
@@ -5842,7 +6134,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Identifiant officiel de la décision de départ : JURITEXT000047074185"
+      "ancre": "Use JURITEXT or CETATEXT followed by 12 digits for the starting decision."
     },
     {
       "id": "mcp-legifrance--parametre-max-decisions",
@@ -5852,7 +6144,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Nombre maximal de décisions retenues dans le fil."
+      "ancre": "Maximum number of decisions in the procedural history."
     },
     {
       "id": "mcp-legifrance--parametre-max-citations",
@@ -5862,7 +6154,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Nombre maximal de décisions citantes relevées. 0 désactive le relevé"
+      "ancre": "Maximum number of citing decisions. Set to 0 to skip citations."
     },
     {
       "id": "mcp-legifrance--parametre-max-api-calls-troncature-signalee",
@@ -5872,7 +6164,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Plafond d'appels API (recherches + consultations), fil procédural et"
+      "ancre": "Maximum number of API calls for both lists."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-tracking-bodacc-en-anglai",
@@ -5882,7 +6174,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Search French BODACC for company situation with its SIREN number"
+      "ancre": "Search BODACC notices published since 2008 by SIREN. In complet and historique modes, the text shows the number of notices for each family. It then shows up to 20 insolvency, conciliation, professional recovery and removal notices. If there are none in these families, it shows the 5 most recent notices. The attached JSON contains all notices for the selected mode. The notices do not show the current status of the company. Some notices have no SIREN. This tool cannot find them."
     },
     {
       "id": "mcp-legifrance--parametre-siren",
@@ -5892,7 +6184,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Numéro SIREN de l'entreprise (9 chiffres)"
+      "ancre": "Enter the 9 digits of the SIREN. Spaces are permitted."
     },
     {
       "id": "mcp-legifrance--parametre-type-recherche-de-tracking-bodacc",
@@ -5902,17 +6194,17 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Type de recherche à effectuer"
+      "ancre": "Use complet or historique for all notices. Both give the same result. Use procedures_collectives for insolvency notices only. This mode does not include conciliation, professional recovery or removal notices."
     },
     {
       "id": "mcp-legifrance--description-de-l-outil-dictionnaire-juridique-ne",
-      "titre": "Description de l'outil dictionnaire_juridique (ne renvoie que la définition exacte ou des intitulés)",
+      "titre": "Description de l'outil dictionnaire_juridique",
       "quand": "Au tools/list, avant tout appel : description lue par le modèle pour choisir l'outil.",
       "de": "mcp:legifrance",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Renvoie uniquement la définition d'un terme exact du lexique"
+      "ancre": "Search the justice.fr legal lexicon for the general public."
     },
     {
       "id": "mcp-legifrance--parametre-terme",
@@ -5922,7 +6214,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/config/mcp_definitions.py",
       "guillemet": "\"",
-      "ancre": "Terme juridique à rechercher dans les intitulés du lexique."
+      "ancre": "Enter a French legal term. Use an exact title for definitions or the start of each word to find matching titles. Ignore case and accents."
     },
     {
       "id": "mcp-legifrance--description-de-la-ressource-mcp-du-lexique",
@@ -5942,7 +6234,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
       "guillemet": "\"",
-      "ancre": "**Décision trop longue** (≈ {estimated_tokens:,} tokens)"
+      "ancre": "Long decision (about {estimated_tokens:,} tokens). Read the full text in the attached MCP resource."
     },
     {
       "id": "mcp-legifrance--decision-trop-longue-judilibre-texte-joint-en-re",
@@ -5952,7 +6244,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
       "guillemet": "\"",
-      "ancre": "**Décision trop longue** (≈ {len(texte) // 4:,} tokens)"
+      "ancre": "Long decision (about {len(texte) // 4:,} tokens). Read the full text in the attached MCP resource."
     },
     {
       "id": "mcp-legifrance--erreur-date-de-vigueur-invalide-dans-search-code",
@@ -5960,9 +6252,39 @@
       "quand": "Dans le résultat de Search_Code, quand le paramètre date n'est pas au format AAAA-MM-JJ (erreur renvoyée au modèle).",
       "de": "mcp:legifrance",
       "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "must be a valid date in YYYY-MM-DD format."
+    },
+    {
+      "id": "mcp-legifrance--search-code-page",
+      "titre": "Page hors limites dans Search_Code",
+      "quand": "Quand la page demandée dépasse la dernière page disponible.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
       "guillemet": "\"",
-      "ancre": "Utilisez le format YYYY-MM-DD (par exemple 2020-01-15)."
+      "ancre": "is after the last page ({derniere_page}). Total: {total} articles."
+    },
+    {
+      "id": "mcp-legifrance--search-code-vide",
+      "titre": "Aucun article dans Search_Code",
+      "quand": "Quand aucun article ne correspond à la date demandée.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "No article matches in the version in force"
+    },
+    {
+      "id": "mcp-legifrance--search-code-echec",
+      "titre": "Échec de la recherche dans Search_Code",
+      "quand": "Quand la recherche dans les codes échoue.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "Code search failed."
     },
     {
       "id": "mcp-legifrance--avertissement-plus-de-500-resultats-dans-search-",
@@ -5972,7 +6294,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
       "guillemet": "\"",
-      "ancre": "résultats : la requête manque de contexte. Resserre-la."
+      "ancre": "articles match. Add terms to narrow the search."
     },
     {
       "id": "mcp-legifrance--libelle-resultats-judilibre-ecartes-expression-e",
@@ -5985,6 +6307,56 @@
       "ancre": "(expression exacte absente du texte intégral)"
     },
     {
+      "id": "mcp-legifrance--page-hors-limites",
+      "titre": "Page hors limites",
+      "quand": "Quand la page demandée dépasse la dernière page disponible.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "is after the last page ({derniere_page}). Total: {len(resultats)} decisions."
+    },
+    {
+      "id": "mcp-legifrance--recherche-incomplete",
+      "titre": "Recherche incomplète",
+      "quand": "Quand la recherche sans résultat comporte un avertissement.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "Search incomplete."
+    },
+    {
+      "id": "mcp-legifrance--aucune-decision",
+      "titre": "Aucune décision",
+      "quand": "Quand la recherche sans avertissement ne renvoie aucune décision.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "No decision matches."
+    },
+    {
+      "id": "mcp-legifrance--elargir-periode",
+      "titre": "Élargir la période",
+      "quand": "Quand la date de début par défaut s’applique sans résultat.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "Only the period shown was searched."
+    },
+    {
+      "id": "mcp-legifrance--elargir-requete",
+      "titre": "Élargir la requête",
+      "quand": "Quand une date de début explicite s’applique sans résultat.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "Use fewer or broader terms."
+    },
+    {
       "id": "mcp-legifrance--refus-matiere-obligatoire-pour-la-cour-de-cassat",
       "titre": "Refus : matière obligatoire pour la Cour de cassation",
       "quand": "Dans le résultat de Search_Jurisprudence (erreur), quand la Cour de cassation est visée sans matière : le modèle doit préciser la matière.",
@@ -5992,7 +6364,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
       "guillemet": "\"",
-      "ancre": "Filtre `matiere` obligatoire pour la Cour de cassation"
+      "ancre": "Specify `matiere` for cassation."
     },
     {
       "id": "mcp-legifrance--refus-famille-de-juridiction-obligatoire-en-prem",
@@ -6002,7 +6374,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
       "guillemet": "\"",
-      "ancre": "Filtre `types_premiere_instance` obligatoire pour la première instance"
+      "ancre": "Specify `types_premiere_instance` for premiere_instance."
     },
     {
       "id": "mcp-legifrance--avertissement-judilibre-indisponible",
@@ -6012,17 +6384,107 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
       "guillemet": "\"",
-      "ancre": "Judilibre indisponible, résultats Légifrance seuls"
+      "ancre": "Judilibre failed. Legifrance answered."
     },
     {
-      "id": "mcp-legifrance--avertissement-plus-de-500-decisions-contexte-ins",
-      "titre": "Avertissement : plus de 500 décisions (contexte insuffisant)",
-      "quand": "Dans le résultat de Search_Jurisprudence, quand plus de 500 décisions sont trouvées après fusion.",
+      "id": "mcp-legifrance--requete-invalide",
+      "titre": "Requête invalide",
+      "quand": "Quand la syntaxe booléenne est incorrecte.",
       "de": "mcp:legifrance",
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
       "guillemet": "\"",
-      "ancre": "décisions : seules les {LIMITE_RESULTATS} les mieux classées par"
+      "ancre": "Invalid Boolean query."
+    },
+    {
+      "id": "mcp-legifrance--requete-parentheses",
+      "titre": "Parenthèses",
+      "quand": "Quand le parseur signale une parenthèse manquante ou inattendue.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "Close each parenthesis."
+    },
+    {
+      "id": "mcp-legifrance--requete-guillemets",
+      "titre": "Guillemets",
+      "quand": "Quand le parseur signale des guillemets non fermés.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "Close each quotation mark."
+    },
+    {
+      "id": "mcp-legifrance--requete-clauses",
+      "titre": "Limite de clauses",
+      "quand": "Quand la requête dépasse 64 clauses.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "Use at most 64 clauses."
+    },
+    {
+      "id": "mcp-legifrance--requete-syntaxe",
+      "titre": "Syntaxe booléenne",
+      "quand": "Pour les autres erreurs de syntaxe booléenne.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "Check ET, OU, quotes and parentheses."
+    },
+    {
+      "id": "mcp-legifrance--echec-judilibre",
+      "titre": "Échec de Judilibre",
+      "quand": "Quand aucune source ne répond.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "Judilibre failed for {etape"
+    },
+    {
+      "id": "mcp-legifrance--juridictions-exclues",
+      "titre": "Juridictions non couvertes",
+      "quand": "Quand Judilibre seul ne couvre pas la sélection.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "Judilibre cannot apply these filters."
+    },
+    {
+      "id": "mcp-legifrance--source-alternative",
+      "titre": "Alternative Judilibre",
+      "quand": "Quand Légifrance refuse la recherche et que Judilibre couvre toutes les juridictions.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "'",
+      "ancre": "Tell the lawyer that Legifrance was not searched."
+    },
+    {
+      "id": "mcp-legifrance--refus-429",
+      "titre": "Limite de requêtes",
+      "quand": "Quand un service refuse une requête avec le code HTTP 429.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/rate_limit.py",
+      "guillemet": "\"",
+      "ancre": "Too many requests. Wait before the next call."
+    },
+    {
+      "id": "mcp-legifrance--avertissement-plus-de-500-decisions-contexte-ins",
+      "titre": "Avertissement : plus de 500 décisions (contexte insuffisant)",
+      "quand": "Quand Search_Jurisprudence limite la sélection avant la vérification des expressions exactes.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
+      "guillemet": "\"",
+      "ancre": "The sources returned {total} matches before the merge"
     },
     {
       "id": "mcp-legifrance--libelle-de-verification-texte-judilibre-indispon",
@@ -6032,7 +6494,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/jurisprudence_search.py",
       "guillemet": "\"",
-      "ancre": "texte indisponible ({erreur}) : expression exacte non vérifiée"
+      "ancre": "Cannot verify the exact phrase."
     },
     {
       "id": "mcp-legifrance--refus-identifiant-d-historique-non-reconnu",
@@ -6042,7 +6504,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/decision_history.py",
       "guillemet": "\"",
-      "ancre": "Identifiant non reconnu : {text_id}. Attendu un identifiant officiel"
+      "ancre": "text_id: use JURITEXT or CETATEXT followed by 12 digits. Use legal.Search_Jurisprudence"
     },
     {
       "id": "mcp-legifrance--note-methodologique-fixe-de-l-historique-index-i",
@@ -6052,7 +6514,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/decision_history.py",
       "guillemet": "\"",
-      "ancre": "Les pourvois en cassation contre une décision sont obtenus par"
+      "ancre": "La juridiction et la date ne distinguent pas deux décisions"
     },
     {
       "id": "mcp-legifrance--note-fixe-fonds-cetat-sans-historique-procedural",
@@ -6062,7 +6524,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/decision_history.py",
       "guillemet": "\"",
-      "ancre": "Dans le fonds CETAT, la métadonnée « décision attaquée » n'est jamais"
+      "ancre": "Le fonds CETAT fournit uniquement les citations"
     },
     {
       "id": "mcp-legifrance--avertissement-releve-des-citations-tronque-conse",
@@ -6102,7 +6564,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "Les identifiants sont reconnus, mais l'application n'a pas accès à"
+      "ancre": "The application cannot access {nom}"
     },
     {
       "id": "mcp-legifrance--refus-identifiants-piste-rejetes",
@@ -6112,7 +6574,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "PISTE refuse ces identifiants. Recopiez le Client ID et le Client"
+      "ancre": "PISTE rejected the credentials."
     },
     {
       "id": "mcp-legifrance--refus-presse-papiers-inaccessible-repli-saisie-m",
@@ -6122,7 +6584,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "Le presse-papiers est inaccessible sur cet ordinateur."
+      "ancre": "Cannot read the clipboard."
     },
     {
       "id": "mcp-legifrance--refus-le-presse-papiers-ne-contient-pas-un-ident",
@@ -6132,7 +6594,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "Le presse-papiers ne contient pas un identifiant PISTE."
+      "ancre": "The clipboard does not contain a PISTE credential."
     },
     {
       "id": "mcp-legifrance--refus-client-secret-transmis-avant-le-client-id",
@@ -6142,7 +6604,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "Le Client ID manque : commence par etape=client_id."
+      "ancre": "Missing Client ID. Start with etape=client_id."
     },
     {
       "id": "mcp-legifrance--refus-le-presse-papiers-contient-encore-le-clien",
@@ -6152,7 +6614,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "Le presse-papiers contient encore le Client ID."
+      "ancre": "The clipboard still contains the Client ID."
     },
     {
       "id": "mcp-legifrance--guidage-client-id-recu-etape-suivante-du-client-",
@@ -6162,7 +6624,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "Client ID reçu. L'utilisateur doit maintenant cliquer sur"
+      "ancre": "Client ID received. Ask the user to click"
     },
     {
       "id": "mcp-legifrance--confirmation-connexion-reussie-et-consignes-a-l-",
@@ -6172,7 +6634,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/connexion_piste.py",
       "guillemet": "\"",
-      "ancre": "Connexion réussie. Les identifiants sont enregistrés dans"
+      "ancre": "Connected to PISTE. Credentials saved in"
     },
     {
       "id": "mcp-legifrance--erreur-identifiants-legifrance-absents-procedure",
@@ -6192,7 +6654,87 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/legifrance_client.py",
       "guillemet": "\"",
-      "ancre": "abonnez l'application PISTE à l'API Judilibre"
+      "ancre": "Subscribe the PISTE application to the Judilibre API."
+    },
+    {
+      "id": "mcp-legifrance--lexique-vide",
+      "titre": "Le terme est vide",
+      "quand": "Dans le résultat de dictionnaire_juridique. Le terme est vide.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
+      "guillemet": "\"",
+      "ancre": "Invalid arguments. terme: must not be empty."
+    },
+    {
+      "id": "mcp-legifrance--lexique-lettre",
+      "titre": "Le terme ne contient aucune lettre",
+      "quand": "Dans le résultat de dictionnaire_juridique. Le terme ne contient aucune lettre.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
+      "guillemet": "\"",
+      "ancre": "Invalid arguments. terme: include at least one letter from A to Z."
+    },
+    {
+      "id": "mcp-legifrance--lexique-delai",
+      "titre": "Le délai de réponse est dépassé",
+      "quand": "Dans le résultat de dictionnaire_juridique. Le délai de réponse est dépassé.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
+      "guillemet": "\"",
+      "ancre": "justice.fr did not respond in time. Try again later."
+    },
+    {
+      "id": "mcp-legifrance--lexique-http",
+      "titre": "La requête échoue avec un statut HTTP",
+      "quand": "Dans le résultat de dictionnaire_juridique. La requête échoue avec un statut HTTP.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
+      "guillemet": "\"",
+      "ancre": "The request to justice.fr failed (HTTP {status})."
+    },
+    {
+      "id": "mcp-legifrance--lexique-requete",
+      "titre": "La requête échoue sans statut HTTP",
+      "quand": "Dans le résultat de dictionnaire_juridique. La requête échoue sans statut HTTP.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
+      "guillemet": "\"",
+      "ancre": "The request to justice.fr failed. Try again later."
+    },
+    {
+      "id": "mcp-legifrance--lexique-aucun",
+      "titre": "Aucun titre ne correspond",
+      "quand": "Dans le résultat de dictionnaire_juridique. Aucun titre ne correspond.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
+      "guillemet": "\"",
+      "ancre": "No title contains all the words. The lexicon has a limited number of terms. Try another term."
+    },
+    {
+      "id": "mcp-legifrance--lexique-titres",
+      "titre": "Le lexique propose des titres",
+      "quand": "Dans le résultat de dictionnaire_juridique. Le lexique propose des titres.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "No exact title. These are titles, not definitions. Call again with one exact title:"
+    },
+    {
+      "id": "mcp-legifrance--lexique-limite",
+      "titre": "Plus de 30 titres correspondent",
+      "quand": "Dans le résultat de dictionnaire_juridique. Plus de 30 titres correspondent.",
+      "de": "mcp:legifrance",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/handlers.py",
+      "guillemet": "\"",
+      "ancre": "{len(titles) - 30} more titles not shown. Use a more specific term."
     },
     {
       "id": "mcp-legifrance--erreur-lexique-justice-fr-en-maintenance",
@@ -6202,7 +6744,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
       "guillemet": "\"",
-      "ancre": "Le lexique officiel justice.fr est temporairement en maintenance."
+      "ancre": "The justice.fr lexicon is under maintenance. Try again later."
     },
     {
       "id": "mcp-legifrance--refus-justice-fr-bloque-la-requete-automatisee",
@@ -6212,7 +6754,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
       "guillemet": "\"",
-      "ancre": "justice.fr a refusé la requête automatisée (page de sécurité F5)."
+      "ancre": "The justice.fr security page refused the request."
     },
     {
       "id": "mcp-legifrance--refus-structure-du-lexique-justice-fr-absente",
@@ -6222,7 +6764,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/legifrance/tools/justice_lexicon.py",
       "guillemet": "\"",
-      "ancre": "La structure attendue du lexique justice.fr est absente"
+      "ancre": "The justice.fr lexicon page has an unexpected structure."
     },
     {
       "id": "mcp-orchestrateur--outil-post-message-message-dans-le-chat-du-proje",
@@ -6934,7 +7476,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/client.mjs",
       "guillemet": "'",
-      "ancre": "Clé de session reçue dans le wake ou le premier message."
+      "ancre": "Use the session key from the wake or the first message."
     },
     {
       "id": "mcp-orchestrateur--parametre-attached-outputs-replyfields",
@@ -6944,7 +7486,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
-      "ancre": "Fichiers, artifacts ou liens joints au message."
+      "ancre": "Attach files, artifacts or links."
     },
     {
       "id": "mcp-orchestrateur--parametre-ref-des-pieces-jointes-replyfields",
@@ -6954,7 +7496,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
-      "ancre": "Chemin du fichier, référence de l’artifact ou URL du lien."
+      "ancre": "Give the file path relative to the case folder, the artifact reference or the link URL."
     },
     {
       "id": "mcp-orchestrateur--parametre-version-des-pieces-jointes-replyfields",
@@ -6964,7 +7506,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
-      "ancre": "Version ou empreinte du contenu. Une valeur différente de la version enregistrée renvoie le livrable à relire."
+      "ancre": "Give the version or content hash. If it differs from the recorded version, the lawyer must review the deliverable again."
     },
     {
       "id": "mcp-orchestrateur--parametre-options-decisionfields",
@@ -6974,7 +7516,37 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
-      "ancre": "Deux à quatre choix présentés à l’avocat avec leurs conséquences."
+      "ancre": "Give the lawyer 2 to 4 options."
+    },
+    {
+      "id": "mcp-orchestrateur--parametre-question-decisionfields",
+      "titre": "Paramètre question (decisionFields)",
+      "quand": "Quand une décision est demandée par l'orchestrateur ou un fil.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
+      "guillemet": "'",
+      "ancre": "Write the question for the lawyer."
+    },
+    {
+      "id": "mcp-orchestrateur--parametre-label-decisionfields",
+      "titre": "Paramètre label (decisionFields)",
+      "quand": "Quand une décision est demandée par l'orchestrateur ou un fil.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
+      "guillemet": "'",
+      "ancre": "Give each option a different label."
+    },
+    {
+      "id": "mcp-orchestrateur--parametre-consequence-decisionfields",
+      "titre": "Paramètre consequence (decisionFields)",
+      "quand": "Quand une décision est demandée par l'orchestrateur ou un fil.",
+      "de": "mcp:orchestrateur",
+      "vers": "agent",
+      "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
+      "guillemet": "'",
+      "ancre": "Describe what happens if the lawyer selects this option."
     },
     {
       "id": "mcp-orchestrateur--parametre-recommended-decisionfields",
@@ -6984,7 +7556,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
-      "ancre": "Index de l’option recommandée, à partir de zéro."
+      "ancre": "Give the index of the recommended option. The first index is 0."
     },
     {
       "id": "mcp-orchestrateur--parametre-reason-decisionfields",
@@ -6994,7 +7566,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/orchestrateur/relay-fields.mjs",
       "guillemet": "'",
-      "ancre": "Motif de la recommandation."
+      "ancre": "Explain why you recommend this option."
     },
     {
       "id": "mcp-fil--outil-reply-reponse-du-fil",
@@ -7004,7 +7576,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Répond au tour du fil. Les fichiers et artifacts joints deviennent"
+      "ancre": "Reply to the coordinator during an active turn."
     },
     {
       "id": "mcp-fil--outil-ask-decision-decision-demandee-par-un-fil",
@@ -7014,7 +7586,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Demande une décision pour le fil et avertit l’orchestrateur par un"
+      "ancre": "Ask the coordinator for a decision, even outside a turn."
     },
     {
       "id": "mcp-fil--outil-message-orchestrator-message-du-fil-a-l-or",
@@ -7024,7 +7596,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Transmet un message du fil à l’orchestrateur par un événement"
+      "ancre": "Send a message to the coordinator, even outside a turn."
     },
     {
       "id": "mcp-fil--outil-update-progress-checklist",
@@ -7034,7 +7606,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Remplace la liste de progression visible du fil. Ses mises à jour ne publient aucun message."
+      "ancre": "Each call replaces the full checklist. Include all your steps each time, even if only one step changed. The lawyer sees the checklist in the thread card. This call sends no message."
     },
     {
       "id": "mcp-fil--outil-read-memory-lecture-de-la-memoire-du-dossier",
@@ -7044,7 +7616,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Lit la mémoire du dossier du fil, sujet par sujet"
+      "ancre": "Read one subject from the memory of your case folder."
     },
     {
       "id": "mcp-fil--outil-write-memory-remplacement-d-un-sujet-du-dossier",
@@ -7054,7 +7626,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Remplace le texte d’un sujet de mémoire du dossier du fil si la révision est à jour."
+      "ancre": "Replace the full text of one subject in the memory of your case folder."
     },
     {
       "id": "mcp-fil--outil-rename-thread",
@@ -7064,7 +7636,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Renomme le fil."
+      "ancre": "Change the title of your own thread. The lawyer sees the title in the list of threads."
     },
     {
       "id": "mcp-fil--outil-set-thread-resolved",
@@ -7074,7 +7646,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Marque le fil comme terminé, ou le remet en relecture."
+      "ancre": "Mark your own thread as finished or open it again."
     },
     {
       "id": "mcp-fil--outil-set-thread-reminder",
@@ -7084,7 +7656,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Programme un rappel pour le fil, ou l’annule."
+      "ancre": "Set a reminder for your own thread. A new reminder replaces the previous reminder. When the reminder is due, the coordinator receives only the thread title. The reminder does not start your thread. The coordinator can then send you a message. Before you end this turn, tell the coordinator what to check. Use message_orchestrator or reply."
     },
     {
       "id": "mcp-fil--outil-no-reply-needed",
@@ -7094,7 +7666,7 @@
       "vers": "agent",
       "fichier": "server/piecemaker/vendor/mcp/fil/contracts.mjs",
       "guillemet": "'",
-      "ancre": "Termine le tour sans transmettre de réponse au projet. Une réponse ou un livrable déjà envoyé reste transmis."
+      "ancre": "Call this tool if you owe no reply for this turn. The coordinator does not receive your last answer. This call does not end the turn. After this call, end your turn. Do no more work and write no more text. The coordinator still receives any message you send with the reply tool."
     },
     {
       "id": "hook-mistral--refus-protection-piecemaker-par-defaut",
@@ -7686,7 +8258,7 @@
       "vers": "agent",
       "fichier": "server/modules/piecemaker-mcp/server.ts",
       "guillemet": "'",
-      "ancre": "Liste les onglets et volets ouverts à côté du chat"
+      "ancre": "List the tabs and panels open beside the chat for the case folder of this session. Show the displayed document and the last panel or document opened."
     },
     {
       "id": "mcp-piecebridge--description-de-pm-search",
@@ -7796,7 +8368,7 @@
       "vers": "agent",
       "fichier": "server/modules/piecemaker-mcp/discovery.ts",
       "guillemet": "'",
-      "ancre": "Clé de session reçue dans le wake ou le premier message."
+      "ancre": "Use the session key from the wake or the first message."
     }
   ]
 }

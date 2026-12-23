@@ -27,6 +27,15 @@ type CaseProtectionShieldProps = {
   anonymizedLabel: string;
 };
 
+let bypassesRequest: Promise<ProtectionBypassState[]> | null = null;
+
+function readBypasses(): Promise<ProtectionBypassState[]> {
+  bypassesRequest ??= pmGet<ProtectionBypassState[]>('/protection/bypasses').catch(() => []).finally(() => {
+    bypassesRequest = null;
+  });
+  return bypassesRequest;
+}
+
 function errorMessage(cause: unknown): string {
   return cause instanceof PieceMakerApiError ? cause.message : String(cause);
 }
@@ -44,14 +53,18 @@ export function CaseProtectionShield({ projectPath, anonymized, anonymizedLabel 
 
   const loadState = useCallback(async () => {
     try {
-      const { selectedCase } = await ensureDossierRegistration(projectPath);
+      const { cases } = await ensureDossierRegistration();
+      const knownCase = cases.find((entry) => entry.location === projectPath);
+      if (!knownCase && !anonymized) return setState(null);
+      const selectedCase = knownCase ?? (await ensureDossierRegistration(projectPath)).selectedCase;
       if (!selectedCase) return;
       setCaseId(selectedCase.path);
-      setState(await pmGet<ProtectionBypassState>('/protection/bypass', { case: selectedCase.path }));
+      const listed = (await readBypasses()).find((entry) => entry.case === selectedCase.path);
+      setState(listed ?? await pmGet<ProtectionBypassState>('/protection/bypass', { case: selectedCase.path }));
     } catch {
       setState(null);
     }
-  }, [projectPath]);
+  }, [anonymized, projectPath]);
 
   useEffect(() => {
     void loadState();

@@ -31,7 +31,7 @@ test('expose les outils du projet et exige la clé de session sur chacun', async
     assert.match(tool.inputSchema.properties.session_key.description, /wake/, tool.name);
   }
   const decision = tools.find(tool => tool.name === 'ask_decision');
-  assert.match(decision.inputSchema.properties.recommended.description, /zéro/);
+  assert.match(decision.inputSchema.properties.recommended.description, /first index is 0/);
 });
 
 test('borne les pages : 8 identifiants au plus, 100 éléments au plus, 25 artifacts par défaut', async t => {

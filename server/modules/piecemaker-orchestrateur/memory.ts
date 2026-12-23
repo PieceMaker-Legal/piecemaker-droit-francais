@@ -23,7 +23,10 @@ function isLink(target: string) {
 
 export function subjectName(value: unknown): string {
   if (value === undefined || value === null) return GENERAL;
-  if (typeof value !== 'string' || !SUBJECT.test(value)) refuse(400, 'Sujet invalide : lettres minuscules, chiffres et tirets, 64 caractères au plus.');
+  if (typeof value !== 'string' || !SUBJECT.test(value)) {
+    const name = typeof value === 'string' ? ` "${value.slice(0, 64)}"` : '';
+    refuse(400, `Invalid subject${name}. Use lowercase letters without accents, digits and hyphens, at most 64 characters. Start with a letter or a digit.`);
+  }
   return value;
 }
 
@@ -34,7 +37,7 @@ export function openMemory(folder: string) {
   const old = (name: string) => path.join(legacy, name);
   function guard(...targets: string[]) {
     for (const target of [path.join(folder, '.piecemaker'), legacy, dir, ...targets]) {
-      if (isLink(target)) refuse(403, 'Mémoire hors du dossier.');
+      if (isLink(target)) refuse(403, 'A symbolic link blocks access to memory. You cannot fix this. Tell the coordinator.');
     }
   }
   function readText(target: string): string | null {
@@ -83,11 +86,16 @@ export function openMemory(folder: string) {
     },
     write(subject: unknown, text: string, revision: number, updatedAt: string): MemoryText {
       const name = subjectName(subject);
-      if (text.length > MEMORY_LIMITS.characters) refuse(400, `Mémoire trop longue : ${MEMORY_LIMITS.characters} caractères au plus.`);
+      if (text.length > MEMORY_LIMITS.characters) refuse(400, `The text has ${text.length} characters. The limit is ${MEMORY_LIMITS.characters} characters. Shorten it or use another subject.`);
       const index = readIndex();
       const current = index.subjects[name]?.revision ?? 0;
-      if (current !== revision) refuse(400, `Révision de mémoire périmée : le sujet « ${name} » est à la révision ${current}. Relisez-le avant d’écrire.`);
-      if (!index.subjects[name] && Object.keys(index.subjects).length >= MEMORY_LIMITS.subjects) refuse(400, 'Trop de sujets de mémoire.');
+      if (current !== revision) {
+        const action = current === 0
+          ? 'The subject does not exist. Use revision 0 to create it.'
+          : 'Read the subject again with read_memory. Merge the changes. Write with the new revision.';
+        refuse(400, `Subject "${name}": current revision ${current}, received revision ${revision}. ${action}`);
+      }
+      if (!index.subjects[name] && Object.keys(index.subjects).length >= MEMORY_LIMITS.subjects) refuse(400, `The limit is ${MEMORY_LIMITS.subjects} subjects. Use an existing subject.`);
       const next = { subject: name, text, revision: revision + 1, updatedAt };
       guard(file(name + '.md'));
       writeText(file('pending.json'), JSON.stringify(next));

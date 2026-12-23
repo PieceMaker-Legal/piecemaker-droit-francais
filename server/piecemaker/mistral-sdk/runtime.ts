@@ -10,8 +10,9 @@ import type { AnyRecord, NormalizedMessage, ProviderRuntimeContext, ProviderRunt
 import { appendFilesInputTag } from '@/shared/index.js';
 import { AppError, buildDefaultProviderCurrentActiveModel, createCompleteMessage, createNormalizedMessage } from '@/shared/utils.js';
 import { getConnection } from '@/modules/database/index.js';
-import { setVibeUserEnvironment } from '@/modules/providers/list/mistral/mistral-runtime.provider.js';
+import { resolveVibeHome, setVibeUserEnvironment } from '@/modules/providers/list/mistral/mistral-runtime.provider.js';
 
+import { UNIFIED_SERVER_NAME } from '@/modules/piecemaker-mcp/index.js';
 import { unifiedMcpSession } from '../orchestrator-mcp.js';
 import type { UnifiedMcpLaunch, UnifiedMcpRuntime } from '../unified-mcp-runtime.js';
 
@@ -94,9 +95,46 @@ export function installMistralTokenUsage(
     const row = session(sessionId);
     if (row?.provider !== 'mistral') return read(sessionId, currentContextOnly);
     const record = await history.load(row.provider_session_id || sessionId);
-    if (!record) return read(sessionId, currentContextOnly);
+    if (!record) return await vibeTokenUsage(row.provider_session_id || sessionId) ?? read(sessionId, currentContextOnly);
     return record.tokenUsage ?? mistralTokenBudget({}, MISTRAL_DEFAULT_CONTEXT_WINDOW);
   };
+}
+
+export async function vibeTokenUsage(sessionId: string): Promise<MistralTokenUsage | null> {
+  const journal = path.join(resolveVibeHome(), 'logs', 'session', 'unified', path.basename(sessionId), 'journal');
+  const files = (await fs.readdir(journal).catch(() => [] as string[])).filter(name => name.endsWith('.jsonl')).sort().reverse();
+  for (const file of files) {
+    const lines = (await fs.readFile(path.join(journal, file), 'utf8').catch(() => '')).split('\n').reverse();
+    for (const line of lines) {
+      if (!line.includes('"contextUsage":{')) continue;
+      let record: { payload?: { delta?: Array<{ state?: { session?: { contextUsage?: { inputTokens?: number; outputTokens?: number } } } }> } };
+      try { record = JSON.parse(line); } catch { continue; }
+      const usage = record.payload?.delta?.map(delta => delta.state?.session?.contextUsage).filter(Boolean).pop();
+      // shortcut: Vibe does not journal the model window, so the default window is used until Vibe exposes it.
+      if (usage) return mistralTokenBudget({ promptTokens: usage.inputTokens, completionTokens: usage.outputTokens }, MISTRAL_DEFAULT_CONTEXT_WINDOW);
+    }
+  }
+  return null;
+}
+
+async function runVibeWithTokenUsage(run: (writer: ProviderRuntimeWriter) => Promise<unknown>, writer: ProviderRuntimeWriter, nativeId: string | null, appSessionId: unknown) {
+  let complete: unknown;
+  let createdId: string | null = null;
+  const counted = Object.create(writer) as ProviderRuntimeWriter;
+  counted.send = (data: unknown) => {
+    const message = data as { kind?: string; newSessionId?: string };
+    if (message?.kind === 'session_created' && message.newSessionId) createdId = message.newSessionId;
+    if (message?.kind === 'complete') complete = data;
+    else writer.send(data);
+  };
+  try {
+    return await run(counted);
+  } finally {
+    const id = nativeId || createdId;
+    const tokenBudget = complete && id ? await vibeTokenUsage(id) : null;
+    if (tokenBudget) writer.send(createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, provider: 'mistral', sessionId: typeof appSessionId === 'string' && appSessionId ? appSessionId : id }));
+    if (complete) writer.send(complete);
+  }
 }
 
 export function mistralAccountConnected(): boolean {
@@ -152,13 +190,22 @@ export function installMistralSdk(provider: IProvider, home: string, unified?: U
   const runtime: IProviderRuntime = {
     run(command, options, writer, context) {
       const native = context.resolveProviderSessionId(options.sessionId);
-      return (native?.startsWith('mistral-sdk-') ? sdk : vibe).run(command, options, writer, context);
+      if (native?.startsWith('mistral-sdk-')) return sdk.run(command, options, writer, context);
+      return runVibeWithTokenUsage((counted: ProviderRuntimeWriter) => vibe.run(command, withVibeUnifiedServer(options, unified), counted, context), writer, native, options.sessionId);
     },
     async abort(sessionId) {
       return await vibe.abort(sessionId) || sdk.abort(sessionId);
     },
   };
   Object.assign(provider, { runtime, fork: createMistralSdkFork(history) });
+}
+
+export function withVibeUnifiedServer(options: AnyRecord, unified?: UnifiedMcpRuntime): AnyRecord {
+  const launch = (Object.hasOwn(options, unifiedMcpSession) ? (options as Record<symbol, unknown>)[unifiedMcpSession] : undefined) as UnifiedMcpLaunch | undefined;
+  if (!launch || !unified) return options;
+  const declaration = unified.serverDeclaration({ ...launch, mode: 'compact' });
+  if (!declaration.ok) throw new Error(declaration.message);
+  return { ...options, vibeEnvironment: { VIBE_MCP_SERVERS: JSON.stringify([{ name: UNIFIED_SERVER_NAME, ...declaration.server }]) } };
 }
 
 export function createMistralSdkFork(history: ReturnType<typeof createMistralHistory>): IProviderFork {

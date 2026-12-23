@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,28 @@ import { runtimeEnvironment } from './runtime.mjs';
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const quiet = { log() {}, error() {} };
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+function startsServer(cwd) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ['launcher.mjs'], { cwd, env: { ...process.env, PORT: '0' } });
+    let output = '';
+    let ready = false;
+    const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
+    const read = (chunk) => {
+      output += chunk;
+      if (!ready && output.includes('"ready":true')) {
+        ready = true;
+        child.kill('SIGTERM');
+      }
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    child.on('close', () => {
+      clearTimeout(timer);
+      resolve({ ready, output });
+    });
+  });
+}
 
 test('every plugins/piecemaker-* follows the shared contract', () => {
   const sources = fs.readdirSync(path.join(appRoot, 'plugins')).filter((name) => name.startsWith('piecemaker-')).sort();
@@ -50,6 +73,10 @@ test('builds every plugin, installs them, repairs, removes and keeps user choice
       assert.ok(fs.existsSync(path.join(dataRoot, 'plugins', id, 'runtime.mjs')));
     }
     assert.equal(config['piecemaker-tampon'].secrets, undefined);
+    for (const { id } of plugins.filter((plugin) => plugin.manifest.server)) {
+      const { ready, output } = await startsServer(path.join(dataRoot, 'plugins', id));
+      assert.ok(ready, `${id} : ${output}`);
+    }
 
     config['piecemaker-timesheet'].enabled = false;
     fs.writeFileSync(configPath, JSON.stringify(config));

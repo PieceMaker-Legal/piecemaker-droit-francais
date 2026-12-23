@@ -164,16 +164,11 @@ def formations_cassation(matiere: Any) -> Tuple[List[str], List[str]]:
     connues = ", ".join(MATIERES_CASSATION)
     if not demandees:
         raise RechercheInvalide(
-            "Filtre `matiere` obligatoire pour la Cour de cassation : indiquez au moins une matière parmi "
-            f"{connues}.\n"
-            "Sans ce filtre, la recherche renvoie toutes les chambres, y compris "
-            "la chambre criminelle sur une question civile ou commerciale.\n"
-            "Pour couvrir volontairement toutes les chambres, énumérez les "
-            "quatre matières."
+            f"Specify `matiere` for cassation. Select one or more values: {connues}. Select all four for all chambers."
         )
     inconnues = [m for m in demandees if m not in MATIERES_CASSATION]
     if inconnues:
-        raise RechercheInvalide(f"Matière(s) inconnue(s) : {', '.join(inconnues)}. Valeurs acceptées : {connues}.")
+        raise RechercheInvalide(f"Unknown matiere: {', '.join(inconnues)}. Allowed values: {connues}.")
     formations = []
     for m in demandees:
         for formation in MATIERES_CASSATION[m]:
@@ -187,15 +182,11 @@ def familles_premier_degre(argument: Any) -> List[str]:
     connues = ", ".join(FAMILLES_PREMIER_DEGRE)
     if not demandees:
         raise RechercheInvalide(
-            "Filtre `types_premiere_instance` obligatoire pour la première instance : indiquez au "
-            f"moins une famille parmi {connues}.\n"
-            "En première instance, la matière est portée par le nom de la "
-            "juridiction : sans ce filtre, la recherche mélange prud'hommes, "
-            "correctionnel et commerce."
+            f"Specify `types_premiere_instance` for premiere_instance. Select one or more court types: {connues}."
         )
     inconnues = [a for a in demandees if a not in FAMILLES_PREMIER_DEGRE]
     if inconnues:
-        raise RechercheInvalide(f"Famille(s) inconnue(s) : {', '.join(inconnues)}. Valeurs acceptées : {connues}.")
+        raise RechercheInvalide(f"Unknown types_premiere_instance: {', '.join(inconnues)}. Allowed values: {connues}.")
     return demandees
 
 
@@ -211,7 +202,7 @@ def valeurs_premier_degre(familles: List[str], valeurs_facette: List[str]) -> Li
 def _choix(valeur: Any, permis: List[str], nom: str, defaut: str) -> str:
     choisi = str(valeur or defaut).strip().upper()
     if choisi not in permis:
-        raise RechercheInvalide(f"`{nom}` inconnu : {choisi}. Valeurs acceptées : {', '.join(permis)}.")
+        raise RechercheInvalide(f"Unknown {nom}: {choisi}. Allowed values: {', '.join(permis)}.")
     return choisi
 
 
@@ -219,7 +210,7 @@ def _sous_ensemble(valeur: Any, permis: List[str], nom: str) -> List[str]:
     retenues = _liste(valeur)
     inconnues = [v for v in retenues if v not in permis]
     if inconnues:
-        raise RechercheInvalide(f"`{nom}` inconnu(s) : {', '.join(inconnues)}. Valeurs acceptées : {', '.join(permis)}.")
+        raise RechercheInvalide(f"Unknown {nom}: {', '.join(inconnues)}. Allowed values: {', '.join(permis)}.")
     return retenues
 
 
@@ -230,18 +221,31 @@ def _date(valeur: Any, nom: str) -> Optional[str]:
     try:
         datetime.strptime(texte, "%Y-%m-%d")
     except ValueError:
-        raise RechercheInvalide(f"`{nom}` doit être une date AAAA-MM-JJ (reçu : {texte}).")
+        raise RechercheInvalide(f"`{nom}` must be a valid date in YYYY-MM-DD format. Received: {texte}.")
     return texte
+
+
+def analyser_requete(requete: str, analyseur):
+    if not requete:
+        raise RechercheInvalide("query: must not be empty.")
+    try:
+        return analyseur(requete)
+    except ValueError as erreur:
+        cause = str(erreur)
+        if cause in ("parenthèse fermante manquante", "parenthèse fermante ou terme inattendu"):
+            conseil = "Close each parenthesis."
+        elif cause == "guillemets non fermés dans la requête":
+            conseil = "Close each quotation mark."
+        elif cause == "formule booléenne trop complexe (maximum 64 clauses)":
+            conseil = "Use at most 64 clauses."
+        else:
+            conseil = "Check ET, OU, quotes and parentheses."
+        raise RechercheInvalide(f"Invalid Boolean query. {conseil}") from None
 
 
 def preparer(args: Dict[str, Any], dates_par_defaut: bool = True) -> Dict[str, Any]:
     requete = re.sub(r"\s+", " ", str(args.get("query") or "")).strip()
-    if not requete:
-        raise RechercheInvalide("`query` est requis.")
-    try:
-        _operateur, _type, criteres = parse_query(requete)
-    except ValueError as erreur:
-        raise RechercheInvalide(f"Requête invalide : {erreur}.")
+    _operateur, _type, criteres = analyser_requete(requete, parse_query)
 
     juridictions = []
     for valeur in _liste(args.get("juridictions")) or ["CASSATION"]:
@@ -249,7 +253,7 @@ def preparer(args: Dict[str, Any], dates_par_defaut: bool = True) -> Dict[str, A
         for juridiction in ALIAS_JURIDICTIONS.get(cle, [cle]):
             if juridiction not in JURIDICTIONS:
                 raise RechercheInvalide(
-                    f"Juridiction inconnue : {cle}. Valeurs acceptées : {', '.join(JURIDICTIONS)}."
+                    f"Unknown court: {cle}. Allowed values: {', '.join(JURIDICTIONS)}."
                 )
             if juridiction not in juridictions:
                 juridictions.append(juridiction)
@@ -257,7 +261,7 @@ def preparer(args: Dict[str, Any], dates_par_defaut: bool = True) -> Dict[str, A
     sources = [s.lower() for s in _liste(args.get("sources"))] or list(SOURCES)
     inconnues = [s for s in sources if s not in SOURCES]
     if inconnues:
-        raise RechercheInvalide(f"Source(s) inconnue(s) : {', '.join(inconnues)}. Valeurs acceptées : {', '.join(SOURCES)}.")
+        raise RechercheInvalide(f"Unknown source: {', '.join(inconnues)}. Allowed values: {', '.join(SOURCES)}.")
 
     plan = {
         "query": requete,
@@ -276,7 +280,7 @@ def preparer(args: Dict[str, Any], dates_par_defaut: bool = True) -> Dict[str, A
         "dates_par_defaut": dates_par_defaut,
     }
     if plan["date_debut"] and plan["date_fin"] and plan["date_debut"] > plan["date_fin"]:
-        raise RechercheInvalide("`date_debut` est postérieure à `date_fin`.")
+        raise RechercheInvalide("`date_debut` must not be after `date_fin`.")
     if "cassation" in juridictions:
         plan["matieres"], plan["formations"] = formations_cassation(args.get("matiere"))
     if "premiere_instance" in juridictions:
@@ -424,6 +428,14 @@ def _filtres_judilibre(plan: Dict[str, Any], juridiction: str, debut: Optional[s
     if fin:
         filtres.append(("date_end", fin))
     return filtres
+
+
+def hors_judilibre(plan: Dict[str, Any]) -> List[str]:
+    selection = dict(plan, sources=["judilibre"])
+    exclus = [j for j in plan["juridictions"] if _filtres_judilibre(selection, j, None, None) is None]
+    if "premiere_instance" in plan["juridictions"]:
+        exclus.extend(t for t in plan["types_premiere_instance"] if t not in PREMIER_DEGRE_JUDILIBRE)
+    return exclus
 
 
 def _chercher_judilibre(client: Any, requete: str, filtres: List[Tuple[str, str]], page: int, taille: int) -> Dict[str, Any]:
@@ -632,7 +644,16 @@ def decision_judilibre(client: Any, identifiant: str) -> Dict[str, Any]:
 
 def _compter(client: Any, plan: Dict[str, Any], etat: Dict[str, Any]) -> List[Dict[str, Any]]:
     etapes = []
-    for juridiction in plan["juridictions"]:
+    juridictions = plan["juridictions"]
+    if "legifrance" not in plan["sources"]:
+        exclus = hors_judilibre(plan)
+        if exclus:
+            message = f"Judilibre cannot apply these filters. Courts not searched: {', '.join(exclus)}. Add legifrance to sources."
+            juridictions = [j for j in juridictions if j not in exclus]
+            if not juridictions:
+                raise RechercheInvalide(message)
+            etat["avertissements"].append(message)
+    for juridiction in juridictions:
         debut, fin = periode(plan, juridiction)
         criteres = criteres_juridiction(plan, juridiction)
         fond = FONDS[juridiction]
@@ -682,26 +703,31 @@ def _compter(client: Any, plan: Dict[str, Any], etat: Dict[str, Any]) -> List[Di
                     etat["appels"] += 1
                     compte = reponse.get("total")
                     if not isinstance(compte, int) or compte < 0:
-                        raise JudilibreError("nombre de résultats absent de la réponse")
+                        raise JudilibreError("The response has no valid result count.")
                     total += compte
                 etape["judilibre"] = total
                 etape["requetes_judilibre"] = requetes
                 etape["filtres_judilibre"] = filtres_judilibre
             except Exception as erreur:
-                _judilibre_indisponible(etat, erreur)
+                _judilibre_indisponible(etat, etape, erreur)
         etapes.append(etape)
     return etapes
 
 
-def _judilibre_indisponible(etat: Dict[str, Any], erreur: Exception) -> None:
+def _judilibre_indisponible(etat: Dict[str, Any], etape: Dict[str, Any], erreur: Exception) -> None:
+    if etape["legifrance"] is None:
+        raise RechercheInvalide(f"Judilibre failed for {etape['juridiction']}. No results are available. {erreur}") from erreur
     if etat["judilibre_actif"]:
-        etat["avertissements"].append(f"Judilibre indisponible, résultats Légifrance seuls : {erreur}")
+        etat["avertissements"].append(
+            f"Judilibre indisponible, résultats Légifrance seuls : {erreur}" if etat["fiche"] else
+            f"Judilibre failed. Legifrance answered. Judilibre results may be incomplete. {erreur}"
+        )
     etat["judilibre_actif"] = False
 
 
 def collecter(plan: Dict[str, Any], client: Any = None, refuser_si_trop_large: bool = False) -> Dict[str, Any]:
     client = client or legifrance_client
-    etat = {"appels": 0, "judilibre_actif": "judilibre" in plan["sources"], "avertissements": []}
+    etat = {"appels": 0, "fiche": plan.get("fiche"), "judilibre_actif": "judilibre" in plan["sources"], "avertissements": []}
     etapes = _compter(client, plan, etat)
     comptes = [
         {"juridiction": e["juridiction"], "debut": e["debut"], "fin": e["fin"], "legifrance": e["legifrance"], "judilibre": e["judilibre"]}
@@ -744,7 +770,7 @@ def collecter(plan: Dict[str, Any], client: Any = None, refuser_si_trop_large: b
                             break
                         page += 1
             except Exception as erreur:
-                _judilibre_indisponible(etat, erreur)
+                _judilibre_indisponible(etat, etape, erreur)
 
     fusionnees = 0
     restants = []
@@ -763,6 +789,10 @@ def collecter(plan: Dict[str, Any], client: Any = None, refuser_si_trop_large: b
         etat["avertissements"].append(
             f"Plus de {LIMITE_RESULTATS} décisions : seules les {LIMITE_RESULTATS} les mieux classées par "
             "les bases sont rendues. La requête manque de contexte : resserre-la pour obtenir une liste complète."
+            if etat["fiche"] else
+            f"The sources returned {total} matches before the merge, more than {LIMITE_RESULTATS}. "
+            f"The tool kept only the {LIMITE_RESULTATS} best-ranked decisions before the exact-phrase check. "
+            "The list is incomplete. Narrow the query."
         )
         gardees = {
             r["id"]
@@ -778,7 +808,7 @@ def collecter(plan: Dict[str, Any], client: Any = None, refuser_si_trop_large: b
             try:
                 resultat["decision"] = decision_judilibre(client, resultat["id"])
             except Exception as erreur:
-                resultat["verification"] = f"texte indisponible ({erreur}) : expression exacte non vérifiée"
+                resultat["verification"] = f"Cannot verify the exact phrase. Text unavailable: {erreur}"
         with ThreadPoolExecutor(max_workers=VERIFICATIONS_SIMULTANEES) as pool:
             list(pool.map(verifier, a_controler))
         etat["appels"] += len(a_controler)

@@ -40,30 +40,30 @@ const UNIFIED_SESSION_ROLES: readonly ExecutionProfile[] = ['dossier', 'fil', 'c
 const PRIVILEGED_SESSION_ROLES: readonly ExecutionProfile[] = ['fil', 'coordinateur'];
 
 const ROLE_FAILURE_MESSAGES: Record<UnifiedRoleFailure, string> = {
-  invalid_session_key: 'Clé de session inconnue, expirée ou recyclée.',
-  wrong_folder: 'La clé de session n’autorise pas ce dossier.',
-  role_mismatch: 'Cette clé de session n’est pas de la nature demandée : dossier, fil ou coordinateur ne sont pas interchangeables.',
-  inactive_session: 'La session porteuse de cette clé est terminée.',
+  invalid_session_key: 'Unknown, expired or replaced session key. Use the key from the current wake or first message.',
+  wrong_folder: 'This session key does not allow access to this case folder. Use the key for this folder.',
+  role_mismatch: 'The session key does not match the requested profile. Use the correct key for dossier, fil or coordinateur.',
+  inactive_session: 'The session for this key has ended. Use an active session.',
 };
 
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
 
 export function resolveUnifiedSession(request: UnifiedSessionRequest, authority: UnifiedSessionAuthority): UnifiedSessionOutcome {
   if (!request.caseRoot || !path.isAbsolute(request.caseRoot)) {
-    return { ok: false, reason: 'missing_case_root', message: 'Dossier de la session requis : chemin absolu attendu.' };
+    return { ok: false, reason: 'missing_case_root', message: 'The session requires a case folder. Give its absolute path.' };
   }
   if (!(UNIFIED_SESSION_ROLES as readonly string[]).includes(request.profile)) {
-    return { ok: false, reason: 'unknown_role', message: `Profil inconnu : « ${request.profile} ». Profils acceptés : dossier, fil, coordinateur.` };
+    return { ok: false, reason: 'unknown_role', message: `Unknown profile "${request.profile}". Use dossier, fil or coordinateur.` };
   }
   const profile = request.profile as ExecutionProfile;
   const subagent = textOrNull(request.subagent);
   const sessionKey = textOrNull(request.sessionKey);
   if (PRIVILEGED_SESSION_ROLES.includes(profile)) {
     if (subagent) {
-      return { ok: false, reason: 'subagent_role', message: `Un sous-agent ne reçoit pas les droits du profil ${profile} de son parent.` };
+      return { ok: false, reason: 'subagent_role', message: `A subagent cannot inherit the ${profile} permissions of its parent. Ask the parent to call the tool.` };
     }
     if (!sessionKey) {
-      return { ok: false, reason: 'missing_session_key', message: `Le profil ${profile} exige une clé de session du service orchestrateur : demander ce profil seul ne suffit pas.` };
+      return { ok: false, reason: 'missing_session_key', message: `The ${profile} profile requires a session key from the coordinator service. Use the key from the wake or the first message.` };
     }
     const verified = authority.verifyUnifiedSessionRole(request.root ?? request.caseRoot, sessionKey, profile as 'fil' | 'coordinateur', request.caseRoot);
     if (!verified.ok) {

@@ -241,7 +241,7 @@ describe('parcours de bout en bout sur un dossier fictif', () => {
 
       const connection = await facade.call('consulter_article', { article_id: 'LEGIARTI000099999999' });
       expect(connection.isError).toBe(true);
-      expect(connection.text).toContain('connexion PISTE');
+      expect(connection.text).toContain('The PISTE connection is not set up or the tool was removed.');
       expect(connection.text).toContain('legal.connexion');
 
       const connected = await facade.call('pm_act', { operation: 'legal.connexion', args: { etape: 'client_id' } });
@@ -363,7 +363,7 @@ describe('parcours fil et coordinateur vérifiés', () => {
       expect(written.isError).toBe(false);
       const messaged = await facade.call('pm_act', { operation: 'thread.message_orchestrator', args: { session_key: key, text: 'Message fictif vers l’orchestrateur.' } });
       expect(messaged.isError).toBe(false);
-      const checklist = await facade.call('pm_act', { operation: 'thread.update_progress_checklist', args: { session_key: key, text: 'Suivi fictif\n✱ Étape fictive en cours', start_new: true } });
+      const checklist = await facade.call('pm_act', { operation: 'thread.update_progress_checklist', args: { session_key: key, text: 'Suivi fictif\n✱ Étape fictive en cours' } });
       expect(checklist.isError).toBe(false);
       const decision = await facade.call('pm_act', {
         operation: 'thread.ask_decision',
@@ -379,6 +379,11 @@ describe('parcours fil et coordinateur vérifiés', () => {
       });
       expect(decision.isError).toBe(false);
       expect((JSON.parse(decision.text) as { decision_id: string }).decision_id).toBeTruthy();
+      for (const [title, reason] of [['A'.repeat(400), 'must be at most 80 characters'], ['Fil\nA', 'must be one line']]) {
+        const refused = await facade.call('pm_act', { operation: 'thread.rename_thread', args: { session_key: key, title } });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toBe(`Invalid arguments. title: ${reason}.`);
+      }
       const renamed = await facade.call('pm_act', { operation: 'thread.rename_thread', args: { session_key: key, title: 'Fil Exemple renommé' } });
       expect(renamed.isError).toBe(false);
       const reminder = await facade.call('pm_act', { operation: 'thread.set_thread_reminder', args: { session_key: key, days: 2 } });
@@ -387,7 +392,7 @@ describe('parcours fil et coordinateur vérifiés', () => {
 
       const otherReminder = await facade.call('pm_act', { operation: 'thread.set_thread_reminder', args: { session_key: key, days: 3, thread_id: other.id } });
       expect(otherReminder.isError).toBe(true);
-      expect(otherReminder.text).toContain('propre rappel');
+      expect(otherReminder.text).toContain('Unknown parameter: thread_id. Parameters:');
 
       const reply = await facade.call('pm_act', { operation: 'thread.reply', args: { session_key: key, text: 'Réponse fictive du fil.' } });
       expect(reply.isError).toBe(false);
@@ -405,7 +410,7 @@ describe('parcours fil et coordinateur vérifiés', () => {
 
       const unknownKey = await facade.call('pm_read', { operation: 'thread.read_memory', args: { session_key: 'cle-inventee-fictive' } });
       expect(unknownKey.isError).toBe(true);
-      expect(unknownKey.text).toMatch(/Clé de session/);
+      expect(unknownKey.text).toMatch(/session key/);
     } finally {
       await facade.close();
     }
@@ -480,7 +485,7 @@ describe('parcours dégradés', () => {
 
       const refused = await facade.call('consulter_article', { article_id: 'LEGIARTI000099999999' });
       expect(refused.isError).toBe(true);
-      expect(refused.text).toContain('connexion PISTE');
+      expect(refused.text).toContain('The PISTE connection is not set up or the tool was removed.');
       expect(refused.text).toContain('legal.connexion');
 
       const listing = await facade.call('pm_read', { operation: 'features.Feature.list', args: {} });
@@ -559,7 +564,7 @@ describe('consultation juridique réelle', () => {
     try {
       const refused = await facade.call('consulter_article', { article_id: 'LEGIARTI000000000000' });
       expect(refused.isError).toBe(true);
-      expect(refused.text).toContain('connexion PISTE');
+      expect(refused.text).toContain('The PISTE connection is not set up or the tool was removed.');
       expect(refused.text).toContain('legal.connexion');
 
       const listing = await facade.call('pm_read', { operation: 'features.Feature.list', args: {} });

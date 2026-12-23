@@ -131,7 +131,7 @@ function resolveMistralPermissionOptions(permissionMode: string | undefined): { 
     case 'acceptEdits':
       return { args: ['--agent', 'accept-edits'] };
     default:
-      return { args: ['--agent', 'ask', '--auto-approve'] };
+      return { args: ['--agent', 'ask'] };
   }
 }
 
@@ -211,6 +211,7 @@ async function spawnVibe(
       maxPrice,
       maxTokens,
       libraryDisabledSkills,
+      vibeEnvironment,
     } = options as {
       sessionId?: string;
       projectPath?: string;
@@ -223,11 +224,13 @@ async function spawnVibe(
       maxPrice?: number;
       maxTokens?: number;
       libraryDisabledSkills?: unknown;
+      vibeEnvironment?: Record<string, string>;
     };
 
     // Callers pass the stable app session id; Vibe resumes with the
     // provider-native session id recorded on the session row.
-    const providerSessionId = context.resolveProviderSessionId(sessionId);
+    const storedSessionId = context.resolveProviderSessionId(sessionId);
+    const providerSessionId = storedSessionId === sessionId ? null : storedSessionId;
     const workingDir = cwd || projectPath || process.cwd();
     const planCommand = readPlanCommand(command?.trim() || '');
     const planning = planCommand.plan || permissionMode === 'plan';
@@ -426,6 +429,7 @@ async function spawnVibe(
       }
       env.PIECEMAKER_DOSSIER = workingDir;
       if (providerSessionId) env.VIBE_CLI = 'python';
+      Object.assign(env, vibeEnvironment);
       env.VIBE_MODELS = buildVibeModelsEnvironment(resolvedModel ?? undefined, resolvedEffort);
       const disabledSkills = buildVibeDisabledSkills(libraryDisabledSkills, process.env.VIBE_DISABLED_SKILLS);
       if (disabledSkills) {

@@ -945,7 +945,7 @@ test('requires an explicit choice before saving an original exhibit', async () =
 test('affiche les outils Word dans la colonne IDE sans créer un autre chat', async () => {
   vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200 }));
   const target = document.createElement('div');
-  const web = { url: new URL('https://example.org/'), active: false, select: vi.fn(), close: vi.fn() };
+  const web = { url: new URL('https://example.org/'), query: null, active: false, select: vi.fn(), open: vi.fn(), close: vi.fn() };
   const review = { active: false, select: vi.fn(), close: vi.fn(), tab: null };
   const viewer = (visible: boolean) => (
     <IdeContext.Provider value={{ visible, target, web, review, projectId: 'project-1', sessionId: 'session-1', setPath: vi.fn() }}>

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDispatchSession } from '../index.js';
 import type { DispatchOutcome } from '../index.js';
@@ -280,6 +280,27 @@ describe('dispatch des opérations Node', () => {
     }
   });
 
+  it.each([
+    ['fil', 'thread.reply'],
+    ['coordinateur', 'project.post_message'],
+  ] as const)('refuse un champ inconnu dans une pièce jointe pour %s', async (profile, operation) => {
+    const session = createDispatchSession({ profile, caseRoot: await newCaseRoot() });
+    onTestFinished(() => session.close());
+    expect(await session.call('act', operation, {
+      session_key: 'cle-fictive', text: 'Done.', attached_outputs: [{ kind: 'link', ref: 'https://example.org', titre: 'Example' }],
+    })).toMatchObject({ refused: true, message: expect.stringContaining('Unknown parameter: attached_outputs[0].titre.') });
+  });
+
+  it('refuse un champ inconnu dans une option de thread.ask_decision', async () => {
+    const session = createDispatchSession({ profile: 'fil', caseRoot: await newCaseRoot() });
+    onTestFinished(() => session.close());
+    expect(await session.call('act', 'thread.ask_decision', {
+      session_key: 'cle-fictive', question: 'Quel format ?', recommended: 0, options: [
+        { label: 'Court', consequence: 'Une page', note: 'Exemple' }, { label: 'Long', consequence: 'Trois pages' },
+      ],
+    })).toMatchObject({ refused: true, message: expect.stringContaining('Unknown parameter: options[0].note.') });
+  });
+
   it('route le fil vers le relais avec la clé de session des arguments et conserve les erreurs isError', async () => {
     const root = await newCaseRoot();
     const fetch = vi.spyOn(globalThis, 'fetch');
@@ -289,6 +310,11 @@ describe('dispatch des opérations Node', () => {
       expect(await session.call('read', 'thread.read_memory', { session_key: '' })).toMatchObject({
         refused: true, message: 'Invalid arguments. session_key: must not be empty.',
       });
+      for (const operation of ['thread.message_orchestrator', 'thread.reply', 'thread.update_progress_checklist']) {
+        expect(await session.call('act', operation, { session_key: 'cle-fil-fictive', text: '   ' })).toMatchObject({
+          refused: true, message: 'Invalid arguments. text: must not be empty.',
+        });
+      }
       const outcome = await session.call('read', 'thread.read_memory', { session_key: 'cle-fil-fictive', subject: 'delais' });
       expect(outcome.refused).toBe(false);
       expect(resultOf(outcome).isError).not.toBe(true);
@@ -296,11 +322,11 @@ describe('dispatch des opérations Node', () => {
       const body = JSON.parse(String((fetch.mock.calls[0]?.[1] as { body?: string } | undefined)?.body ?? '{}'));
       expect(body).toEqual({ root: process.cwd(), session_key: 'cle-fil-fictive', tool: 'read_memory', args: { subject: 'delais' } });
 
-      fetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'Clé de session inconnue.' }) } as unknown as Response);
+      fetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'Unknown session key. Use the key from the wake or the first message.' }) } as unknown as Response);
       const failed = await session.call('act', 'thread.reply', { session_key: 'cle-fil-fictive', text: 'Réponse fictive du fil.' });
       expect(failed.refused).toBe(false);
       expect(resultOf(failed).isError).toBe(true);
-      expect(firstText(resultOf(failed))).toContain('Clé de session inconnue.');
+      expect(firstText(resultOf(failed))).toContain('Unknown session key. Use the key from the wake or the first message.');
 
       const withoutKey = await session.call('read', 'thread.read_memory', {});
       expect(withoutKey).toMatchObject({ refused: true, reason: 'invalid_arguments' });

@@ -74,7 +74,7 @@ def _initial_letter(term: str) -> str:
     for character in _normalise(term):
         if "a" <= character <= "z":
             return character
-    raise ValueError("Le terme doit contenir au moins une lettre de A à Z.")
+    raise ValueError("Invalid arguments. terme: include at least one letter from A to Z.")
 
 
 class _LexiconHTMLParser(HTMLParser):
@@ -161,64 +161,51 @@ class JusticeLexiconClient:
                 timeout=self.timeout,
             )
             response.raise_for_status()
+        except requests.Timeout as error:
+            raise JusticeLexiconError("justice.fr did not respond in time. Try again later.") from error
         except requests.RequestException as error:
-            raise JusticeLexiconError(
-                f"Impossible de consulter le lexique justice.fr : {error}"
-            ) from error
+            status = error.response.status_code if error.response is not None else None
+            if status:
+                raise JusticeLexiconError(f"The request to justice.fr failed (HTTP {status}).") from error
+            raise JusticeLexiconError("The request to justice.fr failed. Try again later.") from error
 
         body = response.text
         if re.search(r"(?:site|justice\.fr)\s+(?:est\s+)?en\s+cours\s+de\s+maintenance", body, re.IGNORECASE):
-            raise JusticeLexiconError(
-                "Le lexique officiel justice.fr est temporairement en maintenance. "
-                "Réessayez lorsque le site sera disponible."
-            )
+            raise JusticeLexiconError("The justice.fr lexicon is under maintenance. Try again later.")
         blocked_markers = (
             "Notre système de sécurité a détecté un comportement suspect",
             "ID de support",
             "Accès refusé",
         )
         if any(marker in body for marker in blocked_markers):
-            raise JusticeLexiconError(
-                "justice.fr a refusé la requête automatisée (page de sécurité F5). "
-                "Réessayez ultérieurement depuis une adresse autorisée."
-            )
+            raise JusticeLexiconError("The justice.fr security page refused the request.")
 
         entries = parse_lexicon_page(body)
         if not entries and 'id="lexique-content"' not in body:
-            raise JusticeLexiconError(
-                "La structure attendue du lexique justice.fr est absente ; "
-                "aucun résultat fiable ne peut être rendu."
-            )
+            raise JusticeLexiconError("The justice.fr lexicon page has an unexpected structure.")
         return page_url, entries
 
     def lookup(self, term: str) -> Dict[str, Any]:
         if not isinstance(term, str) or not term.strip():
-            raise ValueError("Le paramètre `terme` est obligatoire.")
+            raise ValueError("Invalid arguments. terme: must not be empty.")
 
         query = _clean_text(term)
         letter = _initial_letter(query)
         page_url, entries = self._fetch_letter(letter)
 
         needle = _normalise(query)
-        match = next(
-            (entry for entry in entries if _normalise(entry["terme"]) == needle),
-            None,
-        )
-        if match is not None:
-            # Le handler public ne rend que ``definition``. Les autres champs
-            # restent internes pour préserver la provenance du texte extrait.
+        matches = [entry for entry in entries if _normalise(entry["terme"]) == needle]
+        if matches:
+            match = matches[0]
             return {
                 "terme": match["terme"],
-                "definition": match["definition"],
+                "definitions": list(dict.fromkeys(entry["definition"] for entry in matches)),
                 "source_url": page_url + (
                     f"#{match['ancre']}" if match.get("ancre") else ""
                 ),
                 "suggestions": [],
             }
 
-        # Une suggestion peut commencer par une autre lettre que la requête
-        # (ex. « intérêts civils » -> « Renvoi sur intérêts civils »). Le
-        # balayage porte donc sur toutes les pages déclarées par justice.fr.
         all_entries = list(entries)
         for other_letter in JUSTICE_LEXICON_LETTERS:
             if other_letter == letter:
@@ -226,21 +213,21 @@ class JusticeLexiconClient:
             _, letter_entries = self._fetch_letter(other_letter)
             all_entries.extend(letter_entries)
 
-        query_words = [word for word in needle.split(" ") if word]
-        suggestions = {
-            entry["terme"]
-            for entry in all_entries
-            if all(word in _normalise(entry["terme"]) for word in query_words)
-        }
+        query_words = re.findall(r"[^\W_]+", needle)
+        suggestions = set()
+        for entry in all_entries:
+            title_words = re.findall(r"[^\W_]+", _normalise(entry["terme"]))
+            if all(any(word.startswith(prefix) for word in title_words) for prefix in query_words):
+                suggestions.add(entry["terme"])
         ordered_suggestions = sorted(suggestions, key=_normalise)
         if not ordered_suggestions:
             raise JusticeLexiconError(
-                f"Aucun terme du lexique justice.fr ne contient tous les mots de « {query} »."
+                "No title contains all the words. The lexicon has a limited number of terms. Try another term."
             )
 
         return {
             "terme": None,
-            "definition": None,
+            "definitions": [],
             "source_url": JUSTICE_LEXICON_BASE_URL,
             "suggestions": ordered_suggestions,
         }

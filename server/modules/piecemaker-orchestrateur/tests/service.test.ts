@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -73,6 +73,9 @@ test('Un tour regroupe les événements en attente, retire les yeux sans publier
   assert.deepEqual((await f.state()).messages[0].reactions, [{ by: 'system', emoji: '👀' }]);
   const key = (await f.state()).orchestrator.key;
   await assert.rejects(f.service.call(f.root, 'inconnue', 'post_message', { text: 'Refusé' }), { code: 403 });
+  await assert.rejects(f.service.call(f.root, 'inconnue', 'reply', { text: 'Refusé' }), {
+    code: 403, message: 'Invalid session key, or the coordinator is not active. Use the key from your own wake or first message.',
+  });
   await assert.rejects(f.call('reply', { text: 'Refusé' }), { code: 403 });
   f.user('Deuxième');
   f.service.react(f.root, first.id, '👍', true);
@@ -355,6 +358,7 @@ test('Une réponse déjà enregistrée reprend sans dupliquer sa réponse ni son
   await flush();
   const t = await f.start('Réponse avec livrable');
   const threadRunsBeforeRestart = f.turns.filter(turn => turn.session === t.sessionId).length;
+  writeFileSync(path.join(f.root, 'note-fictive.md'), '');
   await f.service.call(f.root, t.key, 'reply', { text: 'Réponse explicite', attached_outputs: [
     { kind: 'file', ref: 'note-fictive.md' },
   ] });
@@ -372,6 +376,22 @@ test('Une réponse déjà enregistrée reprend sans dupliquer sa réponse ni son
   assert.equal(f.turns.filter(turn => turn.session === t.sessionId).length, threadRunsBeforeRestart);
 });
 
+test('reply refuses missing files and folders without changing the reply or deliverables', async ctx => {
+  const f = fixture(ctx);
+  f.user('Start');
+  await flush();
+  const t = await f.start('Example');
+  await f.service.call(f.root, t.key, 'reply', { text: 'First' });
+  for (const ref of ['missing.md', '.']) {
+    await assert.rejects(f.service.call(f.root, t.key, 'reply', { text: 'Second', attached_outputs: [
+      { kind: 'artifact', ref: 'example' }, { kind: 'file', ref },
+    ] }), { code: 400, message: `"${ref}" is not a file in the case folder. Give a file path relative to the case folder.` });
+    const state = await f.state();
+    assert.deepEqual(state.deliverables, []);
+    assert.equal(state.threads[0].inFlight?.reply?.text, 'First');
+  }
+});
+
 test('L05-identité : une même référence reste une ligne par fil et par type', async ctx => {
   const f = fixture(ctx);
   f.user('Commence');
@@ -379,6 +399,7 @@ test('L05-identité : une même référence reste une ligne par fil et par type'
   const a = await f.start('Note fictive A');
   const b = await f.start('Note fictive B');
   const reference = { kind: 'file' as const, ref: 'note-fictive.md' };
+  writeFileSync(path.join(f.root, 'note-fictive.md'), '');
   await f.service.call(f.root, a.key, 'reply', { text: 'Premier envoi', attached_outputs: [reference, { kind: 'link', ref: 'https://example.org' }] });
   const [first] = (await f.state()).deliverables;
   await f.service.call(f.root, a.key, 'reply', { text: 'Deuxième envoi', attached_outputs: [reference] });
@@ -388,6 +409,7 @@ test('L05-identité : une même référence reste une ligne par fil et par type'
   assert.deepEqual(s.deliverables.map(d => [d.threadId, d.kind, d.ref]), [
     [a.id, 'document', 'note-fictive.md'], [a.id, 'artifact', 'note-fictive.md'], [b.id, 'document', 'note-fictive.md'],
   ]);
+  assert.equal(s.threads.find(t => t.id === a.id)?.inFlight?.reply?.text, 'Même type, autre sorte');
   assert.equal(s.deliverables[0].id, first.id);
   await f.call('update_deliverable', { thread_id: a.id, ref: 'note-fictive.md', kind: 'document', title: 'Titre mis à jour' });
   s = await f.state();
@@ -402,6 +424,7 @@ test('L05-validation : un nouveau tour garde identifiant, état et fil ; une pi�
   await flush();
   const a = await f.start('Validation fictive');
   const reference = { kind: 'file' as const, ref: 'note-fictive.md', title: 'Note fictive' };
+  writeFileSync(path.join(f.root, 'note-fictive.md'), '');
   await f.service.call(f.root, a.key, 'reply', { text: 'Note', attached_outputs: [reference] });
   const [row] = (await f.state()).deliverables;
   f.service.updateDeliverable(f.root, row.id, 'valide');
@@ -411,7 +434,7 @@ test('L05-validation : un nouveau tour garde identifiant, état et fil ; une pi�
   const before = JSON.parse(JSON.stringify(s.deliverables));
   await assert.rejects(f.service.call(f.root, a.key, 'reply', { text: 'Note', attached_outputs: [
     { ...reference, title: 'Titre modifié' }, { kind: 'file', ref: '../hors-dossier.md' },
-  ] }), { code: 400 });
+  ] }), { code: 400, message: 'Invalid path "../hors-dossier.md". Give a path relative to the case folder.' });
   assert.deepEqual(JSON.parse(JSON.stringify((await f.state()).deliverables)), before);
   await f.service.call(f.root, a.key, 'reply', { text: 'Nouvelle version', attached_outputs: [{ ...reference, version: 'v2' }] });
   s = await f.state();
@@ -423,6 +446,7 @@ test('L05-version : une autre version renvoie à relire ; la même version ou un
   f.user('Commence');
   await flush();
   const a = await f.start('Version fictive');
+  writeFileSync(path.join(f.root, 'note-fictive.md'), '');
   await f.service.call(f.root, a.key, 'reply', { text: 'Note', attached_outputs: [{ kind: 'file', ref: 'note-fictive.md', version: 'v1' }] });
   const [row] = (await f.state()).deliverables;
   f.service.updateDeliverable(f.root, row.id, 'valide');
@@ -441,6 +465,9 @@ test('L05-normalisation : une même pièce écrite avec ./ ou // reste une seule
   f.user('Commence');
   await flush();
   const a = await f.start('Normalisation fictive');
+  mkdirSync(path.join(f.root, 'sous'));
+  writeFileSync(path.join(f.root, 'c.md'), '');
+  writeFileSync(path.join(f.root, 'sous/c.md'), '');
   for (const ref of ['c.md', './c.md', './/c.md']) {
     await f.service.call(f.root, a.key, 'reply', { text: 'Envoi', attached_outputs: [{ kind: 'file', ref }] });
   }
@@ -455,6 +482,8 @@ test('L05-mise-à-jour : refus 409 vers une référence prise sur le fil, sauf p
   f.user('Commence');
   await flush();
   const a = await f.start('Mise à jour fictive');
+  writeFileSync(path.join(f.root, 'a-fictive.md'), '');
+  writeFileSync(path.join(f.root, 'b-fictive.md'), '');
   await f.service.call(f.root, a.key, 'reply', { text: 'Deux pièces', attached_outputs: [{ kind: 'file', ref: 'a-fictive.md' }, { kind: 'file', ref: 'b-fictive.md' }] });
   const [first, second] = (await f.state()).deliverables;
   await assert.rejects(f.call('update_deliverable', { deliverable_id: first.id, ref: 'b-fictive.md' }), { code: 409 });
@@ -518,6 +547,7 @@ test('Une autorisation bloque le fil. Le choix libère la carte et la boîte par
   s = await f.state();
   assert.equal(s.threads[0].state, 'working');
   assert.ok(s.orchestrator.pending.some(e => e.type === 'approval' && e.messageId === card.id && e.trust === 'principal'));
+  writeFileSync(path.join(f.root, 'note.docx'), '');
   await f.service.call(f.root, a.key, 'reply', { text: 'Note terminée', attached_outputs: [
     { kind: 'file', ref: 'note.docx' }, { kind: 'artifact', ref: '/artifacts/exemple' }, { kind: 'link', ref: 'https://example.org' },
   ] });
@@ -912,6 +942,26 @@ test('Le redémarrage conserve les événements et reprend une fois le fil inter
   assert.equal((await restarted.state(f.root)).threads[0].retries, 1);
   assert.ok(f.turns.slice().reverse().find(t => t.session === snapshot.threads[0].sessionId)!.content.includes(interruptedInput));
 });
+
+for (const [label, recommended, message] of [
+  ['Long', 3, 'recommended is 3, but there are 2 options. Use an index from 0 to 1.'],
+  [' Court ', 0, 'Duplicate label "Court". Give each option a different label.'],
+] as const) {
+  test(`ask_decision refuses without recording a decision: ${message}`, async ctx => {
+    const f = fixture(ctx);
+    f.user('Prépare une note');
+    await flush();
+    const t = await f.start('Préparer');
+    await assert.rejects(f.service.call(f.root, t.key, 'ask_decision', {
+      question: 'Quel format ?', recommended, options: [
+        { label: 'Court', consequence: 'Une page' }, { label, consequence: 'Trois pages' },
+      ],
+    }), { code: 400, message });
+    const state = await f.state();
+    assert.deepEqual(state.decisions, []);
+    assert.ok(!state.orchestrator.pending.some(event => event.type === 'thread_decision'));
+  });
+}
 
 test('Le fil reçoit le choix de l’avocat et la recherche rapide revient sans créer de fil', async ctx => {
   const f = fixture(ctx);
@@ -1505,6 +1555,24 @@ test('L03-continuité : chaque attente du récapitulatif se relit par son point 
   assert.notEqual(threads.find(thread => thread.thread_id === blocked.id)!.reminder_at, null);
 });
 
+test('rename_thread refuse les titres trop longs ou sur plusieurs lignes et renvoie le résumé du fil', async ctx => {
+  const f = fixture(ctx);
+  f.user('Démarre');
+  await flush();
+  const a = await f.start('Fil A');
+  const rename = (title: string) => f.service.call(f.root, a.key, 'rename_thread', { title });
+  const title = 'A'.repeat(80);
+  const result = await rename(title) as { thread_id: string; title: string; folder: string; state: string };
+  assert.equal(result.thread_id, a.id);
+  assert.equal(result.title, title);
+  assert.ok(result.folder);
+  assert.ok(result.state);
+  for (const invalid of ['A'.repeat(81), 'Fil\nA', 'Fil A\r']) {
+    await assert.rejects(rename(invalid), { code: 400 });
+  }
+  assert.equal((await f.state()).threads[0].title, title);
+});
+
 test('L06-droits : une clé de fil ne rappelle, ne renomme ni ne résout qu’à son propre fil', async ctx => {
   const f = fixture(ctx);
   f.user('Démarre');
@@ -1512,12 +1580,19 @@ test('L06-droits : une clé de fil ne rappelle, ne renomme ni ne résout qu’à
   const a = await f.start('Fil A');
   const b = await f.start('Fil B');
   const reminderOf = async (id: string) => (await f.state()).threads.find(thread => thread.id === id)!.reminderAt;
-  await assert.rejects(f.service.call(f.root, a.key, 'set_thread_reminder', { days: 3, thread_id: b.id }), { code: 403 });
-  assert.equal(await reminderOf(b.id), null);
-  await f.service.call(f.root, a.key, 'set_thread_reminder', { days: 3, thread_id: a.id });
-  assert.notEqual(await reminderOf(a.id), null);
-  assert.equal(await reminderOf(b.id), null);
-  await f.service.call(f.root, a.key, 'set_thread_reminder', { days: 0 });
+  await f.service.call(f.root, b.key, 'set_thread_reminder', { days: 2 });
+  const previous = await reminderOf(b.id);
+  for (const thread_id of [a.id, b.id]) {
+    await assert.rejects(f.service.call(f.root, a.key, 'set_thread_reminder', { days: 3, thread_id }), { code: 400 });
+  }
+  assert.equal(await reminderOf(b.id), previous);
+  assert.equal(await reminderOf(a.id), null);
+  await f.service.call(f.root, a.key, 'set_thread_reminder', { days: 30 });
+  const first = await reminderOf(a.id);
+  const replacement = await f.service.call(f.root, a.key, 'set_thread_reminder', { days: 3 });
+  assert.notEqual(await reminderOf(a.id), first);
+  assert.deepEqual(replacement, { thread_id: a.id, reminder_at: await reminderOf(a.id) });
+  assert.deepEqual(await f.service.call(f.root, a.key, 'set_thread_reminder', { days: 0 }), { thread_id: a.id, reminder_at: null });
   assert.equal(await reminderOf(a.id), null);
   await assert.rejects(f.service.call(f.root, a.key, 'set_thread_reminder', { days: 31 }));
   await f.service.call(f.root, a.key, 'rename_thread', { title: 'Fil A renommé' });
@@ -1537,7 +1612,10 @@ test('L06-carte : la checklist se remplace, se relit après redémarrage et ne p
   const other = await f.start('Fil ancien');
   const before = await f.state();
   await f.service.call(f.root, t.key, 'update_progress_checklist', { text: 'Plan\n✓ Lire\n✱ Rédiger' });
-  await f.service.call(f.root, t.key, 'update_progress_checklist', { text: 'Plan\n✓ Lire\n✓ Rédiger', start_new: true });
+  await assert.rejects(f.service.call(f.root, t.key, 'update_progress_checklist', { text: 'Plan', start_new: true }), {
+    code: 400, message: /Unrecognized key.*start_new/,
+  });
+  await f.service.call(f.root, t.key, 'update_progress_checklist', { text: 'Plan\n✓ Lire\n✓ Rédiger' });
   const after = await f.state();
   assert.equal(after.threads.find(thread => thread.id === t.id)!.checklist?.text, 'Plan\n✓ Lire\n✓ Rédiger');
   assert.equal(after.threads.find(thread => thread.id === other.id)!.checklist, undefined);
@@ -1572,6 +1650,7 @@ test('L06-fin : fin silencieuse, résolution, réouverture et reprise après int
   assert.equal(answerRelayed(t.sessionId), false);
 
   const livrable = await f.start('Fil livrable');
+  writeFileSync(path.join(f.root, 'note-fictive.md'), '');
   await f.service.call(f.root, livrable.key, 'reply', { text: 'Livrable', attached_outputs: [{ kind: 'file', ref: 'note-fictive.md' }] });
   await f.service.call(f.root, livrable.key, 'no_reply_needed', { reason: 'nothing_to_add' });
   turnOf(livrable.sessionId).end();

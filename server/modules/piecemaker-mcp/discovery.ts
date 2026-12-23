@@ -44,7 +44,7 @@ export type DiscoveryDescribeOutcome =
   | { ok: true; operations: readonly DescribedOperation[] }
   | { ok: false; message: string };
 
-const SESSION_KEY_FIELD = z.string().min(1).describe('Clé de session reçue dans le wake ou le premier message.');
+const SESSION_KEY_FIELD = z.string().min(1).describe('Use the session key from the wake or the first message.');
 const CURSOR_VERSION_PATTERN = /^[0-9a-f]{8}$/;
 const INVALID_CURSOR_MESSAGE = 'Curseur invalide : utiliser le next_cursor renvoyé par pm_search.';
 const VERSION_MISMATCH_MESSAGE = 'Curseur d’une autre version du catalogue : relancer pm_search sans curseur.';

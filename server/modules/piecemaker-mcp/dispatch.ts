@@ -110,6 +110,14 @@ const argumentError = (operation: Operation): z.core.$ZodErrorMap => issue => {
   return `must be ${/^[aeiou]/.test(issue.expected) ? 'an' : 'a'} ${issue.expected}`;
 };
 
+export function unknownParameterMessage(keys: string[], parameters: string[] = [], path = ''): string {
+  const message = `Unknown parameter: ${keys.join(', ')}.`;
+  if (path) return parameters.length ? `${message} Parameters of ${path}: ${parameters.join(', ')}.` : message;
+  return parameters.length
+    ? `${message} Parameters: ${parameters.join(', ')}.`
+    : `${message} This tool takes no parameters. Call it with {}.`;
+}
+
 function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutcome {
   const details = error.issues.map(issue => {
     const parts = issue.path[0] === 'args' ? issue.path.slice(1) : issue.path;
@@ -120,11 +128,7 @@ function invalidArguments(error: z.ZodError, operation: Operation): DispatchOutc
         return `Unknown parameter: ${keys.join(', ')}. Expected keys: ${reviewQuestionKeys}.`;
       }
       const parameters = Object.keys(parameterSchema(operation, parts).properties ?? {});
-      const message = `Unknown parameter: ${keys.join(', ')}.`;
-      if (path) return parameters.length ? `${message} Parameters of ${path}: ${parameters.join(', ')}.` : message;
-      return parameters.length
-        ? `${message} Parameters: ${parameters.join(', ')}.`
-        : `${message} This tool takes no parameters. Call it with {}.`;
+      return unknownParameterMessage(keys, parameters, path);
     }
     return `${path ? path + ': ' : ''}${issue.message}.`;
   });
@@ -187,7 +191,7 @@ export function createDispatchSession(context: DispatchSessionContext): Dispatch
       }
       if (operation.origin.server === 'legifrance') {
         const validated = validateLegalArguments(operation.contract as LegalToolContract, args);
-        if (!validated.ok) return refusal('invalid_arguments', `Invalid arguments. ${validated.issues.join('. ')}`);
+        if (!validated.ok) return refusal('invalid_arguments', `Invalid arguments. ${validated.issues.join('. ')}.`);
         const identity = identityOfOperation(operation, args, identityContextOf(options));
         try {
           const outcome = await (legal ??= createLegalAdapter(context)).callLegal(operation.origin.tool, validated.value, options);

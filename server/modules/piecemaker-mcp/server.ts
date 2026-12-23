@@ -8,7 +8,7 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { describeOpenPanels } from '../../piecemaker/vendor/mcp/piecemaker/volets-ouverts.mjs';
 import { findOperation } from './catalogue.js';
 import { describeOperations, operationAnnotations, operationDescription, operationInputSchema, searchOperations } from './discovery.js';
-import { createDispatchSession } from './dispatch.js';
+import { createDispatchSession, unknownParameterMessage } from './dispatch.js';
 import type { DispatchSessionContext } from './dispatch.js';
 import { UNIFIED_SERVER_NAME } from './identity.js';
 import type { DispatchMode, MetaOperationId } from './identity.js';
@@ -172,12 +172,13 @@ export function createUnifiedServer(options: { mode?: UnifiedServerMode; context
   if (options.context.profile !== 'coordinateur') {
     tools.push({
       name: 'volets_ouverts',
-      description: 'Liste les onglets et volets ouverts à côté du chat, le document affiché et le dernier volet ou document signalé par PieceMaker.',
+      description: 'List the tabs and panels open beside the chat for the case folder of this session. Show the displayed document and the last panel or document opened.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       annotations: READ_ONLY_ANNOTATIONS,
     });
     handlers.set('volets_ouverts', async (args) => {
-      if (Object.keys(args).length) return refusalResult('volets_ouverts ne prend aucun paramètre.');
+      const keys = Object.keys(args);
+      if (keys.length) return refusalResult(`Invalid arguments. ${unknownParameterMessage(keys)}`);
       return { content: [{ type: 'text', text: describeOpenPanels(options.context.caseRoot) }] };
     });
   }

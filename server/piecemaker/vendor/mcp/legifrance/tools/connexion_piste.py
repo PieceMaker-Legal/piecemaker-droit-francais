@@ -10,10 +10,12 @@ import requests
 
 from config.settings import JUDILIBRE_API_URL, LEGIFRANCE_API_URL, LEGIFRANCE_OAUTH_URL
 from tools.legifrance_client import legifrance_client
+from tools.rate_limit import RateLimitError
 
 DELAI_SECONDES = 20
 LONGUEUR_MAX = 200
-PISTE_INJOIGNABLE = "PISTE ne répond pas. Vérifiez la connexion Internet puis réessayez."
+REESSAYER = "If the Client Secret is still on the clipboard, try again later with etape=client_secret. Otherwise, copy it again first."
+
 
 _client_id: Optional[str] = None
 
@@ -39,13 +41,17 @@ def lire_presse_papiers() -> Optional[str]:
         return None
 
 
-def _acces_refuse(nom: str, statut: int) -> str:
-    return (
-        f"Les identifiants sont reconnus, mais l'application n'a pas accès à {nom} (HTTP {statut}). "
-        f"Vérifiez que les CGU de {nom} sont acceptées (étape 2) et que {nom} est coché dans "
-        "« Sélectionner les API » de l'application PRODUCTION (étape 3). Juste après l'enregistrement, "
-        "PISTE peut demander une à deux minutes avant d'ouvrir l'accès."
-    )
+def _erreur_service(nom: str, reponse: requests.Response) -> str:
+    statut = reponse.status_code
+    if nom != "PISTE" and statut in (401, 403):
+        return (
+            f"The application cannot access {nom} (HTTP {statut}). "
+            f"Accept the terms for {nom} in step 2. Select {nom} under « Sélectionner les API » "
+            f"in the PRODUCTION application. Allow up to two minutes for access. {REESSAYER}"
+        )
+    cause = str(RateLimitError(nom, reponse)) if statut == 429 else f"{nom} is unavailable (HTTP {statut})."
+    verification = " The credentials were not checked." if nom == "PISTE" else ""
+    return f"{cause}{verification} {REESSAYER}"
 
 
 def valider(client_id: str, client_secret: str) -> Optional[str]:
@@ -60,18 +66,19 @@ def valider(client_id: str, client_secret: str) -> Optional[str]:
             },
             timeout=DELAI_SECONDES,
         )
-        if not reponse.ok:
+        if reponse.status_code in (400, 401, 403):
             return (
-                "PISTE refuse ces identifiants. Recopiez le Client ID et le Client Secret affichés dans "
-                "« Identifiants Oauth » de l'application PRODUCTION (et non de l'application SANDBOX créée "
-                "automatiquement)."
+                "PISTE rejected the credentials. Ask the user to copy both the Client ID and the Client Secret again "
+                "from the PRODUCTION application. Restart with etape=client_id."
             )
+        if not reponse.ok:
+            return _erreur_service("PISTE", reponse)
         try:
             jeton = reponse.json().get("access_token")
         except ValueError:
             jeton = None
         if not jeton:
-            return "PISTE n'a pas renvoyé de jeton d'accès. Réessayez dans un instant."
+            return f"PISTE returned no access token. {REESSAYER}"
 
         entetes = {"Authorization": f"Bearer {jeton}", "Accept": "application/json"}
         legifrance = requests.post(
@@ -96,13 +103,13 @@ def valider(client_id: str, client_secret: str) -> Optional[str]:
             timeout=DELAI_SECONDES,
         )
         if not legifrance.ok:
-            return _acces_refuse("Légifrance", legifrance.status_code)
+            return _erreur_service("Légifrance", legifrance)
 
         judilibre = requests.get(f"{JUDILIBRE_API_URL}/healthcheck", headers=entetes, timeout=DELAI_SECONDES)
         if not judilibre.ok:
-            return _acces_refuse("JUDILIBRE", judilibre.status_code)
+            return _erreur_service("JUDILIBRE", judilibre)
     except requests.RequestException:
-        return PISTE_INJOIGNABLE
+        return f"The connection failed. {REESSAYER}"
     return None
 
 
@@ -126,12 +133,18 @@ def enregistrer(client_id: str, client_secret: str) -> None:
     fichier.parent.mkdir(parents=True, exist_ok=True)
     temporaire = fichier.with_name(f"{fichier.name}.tmp-{os.getpid()}")
     descripteur = os.open(temporaire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descripteur, "w", encoding="utf-8") as sortie:
-        sortie.write(corps)
-    os.replace(temporaire, fichier)
+    try:
+        with os.fdopen(descripteur, "w", encoding="utf-8") as sortie:
+            sortie.write(corps)
+        os.replace(temporaire, fichier)
+    except OSError:
+        temporaire.unlink(missing_ok=True)
+        raise
 
 
 def _reponse(texte: str, erreur: bool = False) -> Dict[str, Any]:
+    if erreur:
+        texte = f"<tool-use-error>\n{texte}\n</tool-use-error>"
     return {"content": [{"type": "text", "text": texte}], "isError": erreur}
 
 
@@ -139,38 +152,39 @@ def handle_connexion(args: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     global _client_id
 
     if connecte():
-        return _reponse("Le serveur est déjà connecté à PISTE.")
+        return _reponse("The server is already connected to PISTE.")
 
     etape = args.get("etape")
     if etape not in ("client_id", "client_secret"):
-        return _reponse("`etape` doit valoir client_id ou client_secret.", erreur=True)
+        return _reponse("Invalid arguments. etape: must be one of: client_id, client_secret.", erreur=True)
 
     valeur = lire_presse_papiers()
     if valeur is None:
         return _reponse(
-            f"Le presse-papiers est inaccessible sur cet ordinateur. L'utilisateur peut écrire lui-même "
-            f"LEGIFRANCE_CLIENT_ID et LEGIFRANCE_CLIENT_SECRET dans {fichier_env()}, puis ouvrir une nouvelle session.",
+            "Cannot read the clipboard. The user can set LEGIFRANCE_CLIENT_ID and "
+            f"LEGIFRANCE_CLIENT_SECRET in {fichier_env()} and open a new session.",
             erreur=True,
         )
     if not valeur or len(valeur) > LONGUEUR_MAX or any(c.isspace() for c in valeur):
         return _reponse(
-            "Le presse-papiers ne contient pas un identifiant PISTE. L'utilisateur doit copier la valeur "
-            "dans « Identifiants Oauth », puis confirmer.",
+            "The clipboard does not contain a PISTE credential. Ask the user to copy the value "
+            f"from « Identifiants Oauth » and confirm. Retry with etape={etape}.",
             erreur=True,
         )
 
     if etape == "client_id":
         _client_id = valeur
         return _reponse(
-            "Client ID reçu. L'utilisateur doit maintenant cliquer sur « Consulter le secret », copier le "
-            "Client Secret et confirmer. Appelle ensuite cet outil avec etape=client_secret."
+            "Client ID received. Ask the user to click « Consulter le secret » and copy the Client Secret. "
+            "After confirmation, call this tool with etape=client_secret."
         )
 
     if not _client_id:
-        return _reponse("Le Client ID manque : commence par etape=client_id.", erreur=True)
+        return _reponse("Missing Client ID. Start with etape=client_id.", erreur=True)
     if valeur == _client_id:
         return _reponse(
-            "Le presse-papiers contient encore le Client ID. L'utilisateur doit copier le Client Secret, puis confirmer.",
+            "The clipboard still contains the Client ID. Ask the user to copy the Client Secret and confirm. "
+            "Retry with etape=client_secret.",
             erreur=True,
         )
 
@@ -178,14 +192,20 @@ def handle_connexion(args: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     if refus:
         return _reponse(refus, erreur=True)
 
-    enregistrer(_client_id, valeur)
+    try:
+        enregistrer(_client_id, valeur)
+    except OSError:
+        return _reponse(
+            f"Cannot save the credentials. Check folder permissions and free disk space. {REESSAYER}",
+            erreur=True,
+        )
     legifrance_client.client_id = _client_id
     legifrance_client.client_secret = valeur
     legifrance_client.access_token = None
     legifrance_client.token_expires_at = None
+    legifrance_client.refus.clear()
     _client_id = None
     return _reponse(
-        f"Connexion réussie. Les identifiants sont enregistrés dans {fichier_env()}. Les outils de recherche "
-        "sont disponibles. Si le client ne les affiche pas encore, ouvre une nouvelle session. L'utilisateur "
-        "peut vider son presse-papiers."
+        f"Connected to PISTE. Credentials saved in {fichier_env()}. The user can clear the clipboard. "
+        "If the search tools do not appear, open a new session."
     )
