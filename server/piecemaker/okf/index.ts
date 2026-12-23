@@ -10,6 +10,8 @@ import { REVIEW_FOLDER } from '../../../plugins/piecemaker-tabular-review/src/sh
 
 import { DOCUMENT, bundleRoot, linksOf, parseConcept, pieceOf, readBundle, readTypes, resourceError, resourceOf, text, typeOf } from './bundle.js';
 import { DOCUMENTS, GENERATED_BY, writeDocuments } from './documents.js';
+import { DOSSIER, LINKS, checkFacts, eventDate, isFacts, parseFacts, writeDossier } from './faits.js';
+import type { SourceReader } from './faits.js';
 import { PERSONS, writePersons } from './persons.js';
 import { readArborescence } from './sealed.js';
 import { graphTypesOf, ontologyFile, readOntology, saveOntology } from './ontology.js';
@@ -26,6 +28,7 @@ type OkfOptions = {
   indexStore?: IndexStore;
   skillRoot: string;
   python(): string;
+  sources: SourceReader;
   isLoopback(request: express.Request): boolean;
 };
 
@@ -50,7 +53,7 @@ export function premiseDate(projectPath: string, title: string) {
   const date = text(concept?.frontmatter.date);
   const piece = pieceOf(concept?.frontmatter.resource);
   const citation = text(concept?.frontmatter.citation);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !piece || !citation) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !piece || !citation) return eventDate(projectPath, wanted);
   return { date, intitule: wanted, preuve: [{ piece, citation }] };
 }
 
@@ -66,14 +69,16 @@ export function createOkfBackend(options: OkfOptions) {
     writePersons(projectPath, snapshot);
     const review = options.indexStore ? loadIndex(options.indexStore, projectId, projectPath)?.review : null;
     writeDocuments(projectPath, review, graphTypesOf(projectPath));
+    writeDossier(projectPath);
     return Boolean(review);
   };
 
-  const verify = (projectId: string, english = false): Promise<OkfReport> => {
+  const verify = async (projectId: string, english = false): Promise<OkfReport> => {
     const projectPath = projectPathOf(projectId);
     const generatedDocuments = regenerate(projectId, projectPath, options.snapshot(projectId));
     const root = bundleRoot(projectPath);
-    if (!fs.existsSync(path.join(root, 'index.md'))) return Promise.resolve({ erreurs: [{ fiche: 'index.md', erreur: english ? 'Create .piecemaker/okf/index.md. See the okf skill.' : 'bundle OKF du dossier absent : créez .piecemaker/okf/index.md (skill okf)' }], lints: [], resume: '' });
+    if (!fs.existsSync(path.join(root, 'index.md'))) return { erreurs: [{ fiche: 'index.md', erreur: english ? 'Create .piecemaker/okf/index.md. See the okf skill.' : 'bundle OKF du dossier absent : créez .piecemaker/okf/index.md (skill okf)' }], lints: [], resume: '' };
+    const factFindings = await checkFacts(projectPath, options.sources, english);
     return new Promise((resolve, reject) => {
       execFile(options.python(), ['-E', '-s', path.join(options.skillRoot, 'scripts', 'validate.py'), root, '--strict', ...(english ? ['--agent'] : [])], { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
         const report = parseValidation(stdout);
@@ -90,6 +95,7 @@ export function createOkfBackend(options: OkfOptions) {
           const message = resource ? resourceError(projectPath, resource, folders, pieceTypes, english) : null;
           if (message) report.erreurs.push({ fiche: id, erreur: message });
         }
+        report.erreurs.push(...factFindings);
         if (english) {
           const visible = ({ fiche }: OkfFinding) => !fiche.startsWith(`${PERSONS}/`) && !excluded.has(fiche.normalize('NFC'));
           report.erreurs = report.erreurs.filter(visible);
@@ -137,14 +143,16 @@ export function createOkfBackend(options: OkfOptions) {
     const kindOf = new Map(concepts.map((concept) => [concept.id, text(concept.frontmatter.type)]));
     const sideOf = new Map(concepts.filter((concept) => concept.id.startsWith(`/${PERSONS}/`)).map((concept) => [concept.id, text(concept.frontmatter.side)]));
     const documentOf = new Map(concepts.filter((concept) => text(concept.frontmatter.type) === DOCUMENT).map((concept) => [pieceOf(concept.frontmatter.resource), concept.id]));
+    const factsOf = new Map(concepts.filter(isFacts).map((concept) => [pieceOf(concept.frontmatter.resource), parseFacts(concept).facts]));
     return {
       documentTypes: DEFAULT_DOCUMENT_TYPES,
       types,
       typesGraphe: graphTypesOf(projectPath),
-      fiches: concepts.map((concept) => {
+      fiches: concepts.filter((concept) => !isFacts(concept) && text(concept.frontmatter.type) !== DOSSIER).map((concept) => {
         const kind = text(concept.frontmatter.type);
         const resource = pieceOf(concept.frontmatter.resource);
         const document = kind === DOCUMENT;
+        const facts = document ? factsOf.get(resource) ?? [] : [];
         const nature = text(nodes.get(resource)?.data.nature) || (document ? text(concept.frontmatter.nature) : '');
         return {
           id: concept.id,
@@ -157,7 +165,8 @@ export function createOkfBackend(options: OkfOptions) {
           lof: kind,
           icon: document ? documentIcon(nature || 'legal document') : 'diamond',
           side: text(concept.frontmatter.side) || linksOf(concept.id, concept.body).map((target) => sideOf.get(target)).find(Boolean) || '',
-          relations: linksOf(concept.id, concept.body).filter((target) => kindOf.has(target)).map((target) => ({ relation: kindOf.get(target)!, target, piece: documentOf.get(resource) || '', citation: text(concept.frontmatter.citation), origin: 'okf' })),
+          faits: facts.filter((fact) => !fact.target).map(({ kind: genre, text: fait, quote, date }) => ({ genre, texte: [date, fait].filter(Boolean).join(' '), citation: quote })),
+          relations: [...facts.filter((fact) => kindOf.has(fact.target)).map((fact) => ({ relation: LINKS.includes(fact.kind) ? fact.kind : fact.text.split('), ')[1] || fact.kind, target: fact.target, piece: concept.id, citation: fact.quote, origin: 'okf' })), ...linksOf(concept.id, concept.body).filter((target) => kindOf.has(target)).map((target) => ({ relation: kindOf.get(target)!, target, piece: documentOf.get(resource) || '', citation: text(concept.frontmatter.citation), origin: 'okf' }))],
         };
       }),
     };

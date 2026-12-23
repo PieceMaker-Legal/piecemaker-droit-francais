@@ -82,6 +82,7 @@ function documentBody(index: OkfIndex, fiche: OkfFiche) {
       + row('Concepts', [...new Set(cited.map(({ other }) => other))].map((other) => pill(index, other)).join(''))
       + row('Liens', linksRow(index, fiche)),
     sections: section('Description', fiche.description && fiche.description !== fiche.nature ? `<p class="pmd-fact-text">${escapeText(fiche.description)}</p>` : '')
+      + section('Faits', (fiche.faits || []).map((fait) => `<p class="pmd-fact-text">${escapeText(fait.genre)} : ${escapeText(fait.texte)}${quote(fait.citation)}</p>`).join(''))
       + section('Citations', fiche.relations.filter((entry) => entry.citation).map((entry) => {
         const target = byId(index, entry.target);
         return target ? sourceRow(index, target, `${relationLabel(index, entry.relation)}${entry.value ? ` : ${entry.value}` : ''}`, entry.citation, entry) : '';

@@ -60,6 +60,7 @@ function backend(projectPath: string, snapshot: (projectId: string) => unknown =
     snapshot: snapshot as never,
     skillRoot: SKILL,
     python: () => 'python3',
+    sources: { source: async () => null, match: () => null },
     isLoopback: () => true,
   });
 }

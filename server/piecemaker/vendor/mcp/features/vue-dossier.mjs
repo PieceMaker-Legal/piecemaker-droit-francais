@@ -49,7 +49,7 @@ function legacySources(root) {
   const folder = path.join(root, '.piecemaker');
   return {
     okf: () => walk(path.join(folder, 'okf')).filter((file) => file.endsWith('.md') && file !== 'index.md')
-      .map((file) => ({ id: idOf(file), file: path.join(folder, 'okf', file), read: (text) => okfData(text) })),
+      .map((file) => ({ id: idOf(file.replaceAll('/', '~')), alias: idOf(file), file: path.join(folder, 'okf', file), read: (text) => okfData(text) })),
     deadlines: () => (fs.existsSync(folder) ? fs.readdirSync(folder) : []).filter((file) => file.endsWith('-suivi.json'))
       .map((file) => ({ id: idOf(file.slice(0, -'-suivi.json'.length)), file: path.join(folder, file), read: (text) => JSON.parse(text) })),
     memories: () => walk(path.join(folder, 'memoires')).filter((file) => file.endsWith('.md') && !file.includes('/'))
@@ -72,7 +72,7 @@ export function viewList(root, segments) {
 
 export function viewGet(root, segments) {
   if (segments.length !== 2) return null;
-  const entry = sources(root)[segments[0]]().find((candidate) => candidate.id === segments[1]);
+  const entry = sources(root)[segments[0]]().find((candidate) => candidate.id === segments[1] || candidate.alias === segments[1]);
   return entry ? toDoc(segments[0], entry) : null;
 }
 

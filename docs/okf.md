@@ -1,35 +1,35 @@
-# Bundle OKF du dossier
+# Index OKF du dossier
 
-Le bundle OKF du dossier suit Context-OKF : Open Knowledge Format 0.3 sur le socle de la Legal Ontologies Foundry (LOF) de David R. Koepsell (CC BY 4.0). L'OKF dit comment représenter ; la LOF dit quoi représenter, par ses six patterns ODP-001 à 006.
+L'index relève, pour chaque pièce, les parties, les clauses, les événements et les renvois, chacun avec son extrait littéral, puis les liens entre pièces. Il dit où chercher ; la pièce fait foi. Le format reste l'Open Knowledge Format 0.3.
 
-## Autorité
+Les genres, les limites de longueur et la règle de la version qui fait foi sont des choix de PieceMaker.
 
-Le bundle Markdown `.piecemaker/okf/` fait foi. L'agent l'écrit lui-même, avec Write ou Edit (Codex : apply_patch), en suivant le skill `okf` (`server/piecemaker/vendor/skills/okf/`). La nuit, le dream de l'agent central l'entretient : un passage analyze puis organize par dossier actif (voir [orchestrateur.md](orchestrateur.md)). Le serveur ne génère que `documents/` (depuis le Case index) et `persons/` (depuis la base) ; il lit le bundle pour l'onglet Case index.
+## Contenu de `.piecemaker/okf/`
 
-Le Case index (la revue tabulaire de toutes les pièces) reste dans SQLite (`server/piecemaker/okf/index-store.ts`) ; son `.json` dans `Tabular Review/` est une vue réécrite après chaque écriture.
-
-## Périmètre
-
-| Dossier | `type` | Contenu |
+| Fichier | Contenu | Auteur |
 | --- | --- | --- |
-| `documents/` | `Document` | une pièce du Case index, générée |
-| `actes/` | `Acte` | signature, modification, notification |
-| `contenus/` | `Contenu` | clause, obligation établie par l'acte |
-| `roles/` | `Rôle` | partie et rôle conféré (ODP-002) |
-| `positions/` | `Position` | claim, duty, power, liability (ODP-003) |
-| `chaines/` | `Chaîne` | norme, déclencheur, acte, effet, remède (ODP-004) |
-| `versions/` | `Version` | acte modificatif, dates de vigueur (ODP-005) |
-| `conflits/`, `determinations/` | `Conflit`, `Détermination` | normes opposées, précédence (ODP-006) |
+| `faits/<pièce>.md` | `type: Faits`, `resource`, puis une ligne par fait : `- genre \| fait \| « extrait »` | l'agent, avec le skill `okf` |
+| `dossier.md` | fiches, versions, modifications, remplacements, contradictions, chronologie, pièces sans fiche | le serveur (`faits.ts`) |
+| `documents/` | une fiche par pièce du Case index | le serveur (`documents.ts`) |
+| `persons/` | une fiche par personne ou organisation de la base | le serveur (`persons.ts`) |
 
-`index.md` porte `okf_version: "0.3"` ; chaque dossier a son `index.md` ; `log.md` date chaque maintenance. Un concept porte `type`, `title` et `description`, et selon le cas `resource` (chemin de la pièce depuis la racine du dossier, précédé de `/`), `date` (`AAAA-MM-JJ`) et `citation` (extrait littéral de la pièce). Un lien est un lien Markdown relatif vers un autre concept.
+Genres : `statut` (`signé`, `projet`), `partie`, `clause`, `événement` (date `AAAA-MM-JJ` en tête), `version de`, `modifie`, `remplace`, `renvoie à`, `contredit`. Les cinq derniers visent une fiche de `documents/`. Un fait compte 160 caractères au plus, un extrait 240.
+
+**Version qui fait foi.** `dossier.md` regroupe les pièces liées par `version de`. Une seule pièce signée et non remplacée par une pièce signée : elle fait foi. Sinon, la version est indéterminée.
+
+Rien n'est masqué à l'agent. Rien n'est chargé d'office : il lit `dossier.md`, puis les fiches utiles, dans le dossier ou par le MCP (`FeatureData.get`, feature `case`, collection `okf`, `dossier.md` ou `faits~<pièce>.md` ; l'ancien identifiant en base64url reste accepté).
+
+Les concepts LOF d'un index antérieur (`actes/`, `positions/`, `chaines/`…) restent lus et vérifiés ; l'agent n'en crée plus. Les six patterns restent affichés par `pm okf ontologie`.
+
+Le Case index (la revue tabulaire de toutes les pièces) reste dans SQLite (`server/piecemaker/okf/index-store.ts`) ; son `.json` dans `Tabular Review/` est une vue réécrite après chaque écriture. La nuit, le dream de l'agent central entretient l'index (voir [orchestrateur.md](orchestrateur.md)).
 
 ## Vérification
 
-`pm okf verify`, ou le bouton Vérifier de l'onglet Case index, lance `validate.py --strict` du skill `okf` sur le bundle. Chaque ligne `ERROR` (frontmatter, lien cassé) ou `LINT` (concept orphelin, champ recommandé absent) est rendue, puis le résumé. Le Hérisson le lance après chaque écriture sous `okf/`. Sans `index.md`, `verify` demande de créer le bundle.
+`pm okf verify`, ou le bouton Vérifier de l'onglet Case index, lance `validate.py --strict` du skill `okf` sur le bundle. Chaque ligne `ERROR` (frontmatter, lien cassé) ou `LINT` (concept orphelin, champ recommandé absent) est rendue, puis le résumé. Il contrôle aussi chaque ligne de `faits/` : forme, longueur, et présence de l'extrait dans le texte converti de la pièce. Une pièce non convertie est signalée. Il ne juge pas si l'extrait prouve le fait. Le Hérisson le lance après chaque écriture sous `okf/`. Sans `index.md`, `verify` demande de créer le bundle.
 
 ## Lecture par l'interface
 
-`GET /api/piecemaker/okf` lit les concepts valides. Pour chacun : identifiant (chemin dans le bundle), `type` (pour un Document, le type principal d'après l'arborescence), `lof` (le `type` du concept), titre, description, pièce, date et relations. Une relation suit chaque lien Markdown vers un autre concept ; elle porte le type de la cible, le Document de la même pièce et la citation du concept.
+`GET /api/piecemaker/okf` lit les concepts valides. Pour chacun : identifiant (chemin dans le bundle), `type` (pour un Document, le type principal d'après l'arborescence), `lof` (le `type` du concept), titre, description, pièce, date et relations. Une fiche `Faits` s'ajoute au Document de sa pièce : ses liens deviennent des relations, ses autres lignes la section « Faits ». Une relation suit chaque lien Markdown vers un autre concept ; elle porte le type de la cible, le Document de la même pièce et la citation du concept.
 
 L'onglet Case index garde le tableau, le graphe, la fiche et la visionneuse. Le graphe se manipule librement (glisser un nœud, déplacer le fond, zoom à la molette) ; il ne montre que les pièces (dossiers de type `Pièces`) et les concepts liés. Le lien « Arborescence » de la légende ouvre le Classement ; l'ontologie n'est plus affichée. Dans la visionneuse, « Lien OKF » sur un passage le met en pastille dans le chat, avec une demande à l'assistant : l'avocat ne pose plus de lien à la main.
 
@@ -63,7 +63,7 @@ Un changement de code (`renameNode`) garde l'ancien code dans `data_json.codes_r
 
 ## Suivi du dossier
 
-Un événement du suivi renvoie à un concept daté par son titre : `evenements.<nom>.okf` = `title` du concept, qui porte `date`, `resource` et `citation` (`premiseDate`).
+Un événement du suivi renvoie à un concept daté par son titre : `evenements.<nom>.okf` = `title` du concept, qui porte `date`, `resource` et `citation` (`premiseDate`). À défaut, il renvoie au texte d'une ligne `événement` d'une fiche `faits/`.
 
 ## Limites connues
 
@@ -77,6 +77,8 @@ Un événement du suivi renvoie à un concept daté par son titre : `evenements.
 
 | Rôle | Fichier |
 | --- | --- |
+| Fiches `faits/`, `dossier.md`, contrôle des extraits | `server/piecemaker/okf/faits.ts` |
+| Vue MCP | `server/piecemaker/vendor/mcp/features/vue-dossier.mjs` |
 | Lecture du bundle | `server/piecemaker/okf/bundle.ts` |
 | Documents générés depuis le Case index | `server/piecemaker/okf/documents.ts` |
 | Fiches `persons/` | `server/piecemaker/okf/persons.ts` |

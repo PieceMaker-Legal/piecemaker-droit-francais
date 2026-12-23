@@ -171,7 +171,7 @@ export function readSuivi(value: unknown, premise?: (title: string) => PremiseDa
         if (!text(raw.okf)) { problem(`${at}.okf`, 'okf : titre du concept daté du bundle OKF'); continue; }
         if (raw.date !== undefined || raw.preuve !== undefined || raw.hypothese !== undefined) { problem(`${at}.okf`, 'okf remplace date, preuve et hypothese : la date et sa preuve viennent du concept OKF, ne les recopie pas'); continue; }
         const found = premise?.(raw.okf.trim()) ?? null;
-        if (!found) { problem(`${at}.okf`, `concept « ${raw.okf.trim()} » absent du bundle OKF ou sans date : dans .piecemaker/okf/, donne au concept de ce titre date: AAAA-MM-JJ, resource et citation (skill okf)`); continue; }
+        if (!found) { problem(`${at}.okf`, `concept « ${raw.okf.trim()} » absent du bundle OKF ou sans date : dans la fiche faits/ de sa pièce, ajoute la ligne « - événement | AAAA-MM-JJ ce texte | « extrait » » (skill okf)`); continue; }
         events.set(nom, { nom, intitule: text(raw.intitule) ? raw.intitule : found.intitule || human(nom), date: found.date, hypothese: false, preuve: found.preuve, selon: sources(raw.selon, `${at}.selon`), okf: raw.okf.trim() });
         continue;
       }

@@ -244,7 +244,7 @@ def main(argv=None):
                 data_by_rel[rel] = data
                 paths_by_rel[rel] = md
                 if args.strict:
-                    for field in RECOMMENDED_FIELDS:
+                    for field in () if data.get("type") == "Faits" else RECOMMENDED_FIELDS:
                         if not is_nonempty_string(data.get(field)):
                             lints.append((rel, f"missing recommended field '{field}'"))
                     for msg in v02_lints(data, text):

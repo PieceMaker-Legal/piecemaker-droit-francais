@@ -134,7 +134,7 @@ export const featureToolContracts = {
   FeatureData: {
     actions: {
       get: {
-        description: 'Read one document. Return id, path, data, version and updatedAt. Pass version as if_version on the next write. To find doc_id, call features.FeatureData.list with the same feature and collection. Feature "case" also has 3 read-only collections: okf (case index data), deadlines (case events and deadlines), memories (case notes). A collection exists after its first write. An unknown collection reads as empty.',
+        description: 'Read one document. Return id, path, data, version and updatedAt. Pass version as if_version on the next write. To find doc_id, call features.FeatureData.list with the same feature and collection. Feature "case" also has 3 read-only collections: okf (case index data; start with doc_id dossier.md), deadlines (case events and deadlines), memories (case notes). A collection exists after its first write. An unknown collection reads as empty.',
         inputSchema: documentKey,
       },
       list: {
