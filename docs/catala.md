@@ -31,6 +31,8 @@ Aucune compilation OCaml, installation Homebrew ou résolution opam ne se fait s
 
 ### Construction et première livraison
 
+`buildRecipe` applique `catala-explain.patch` au compilateur 1.3.2 (`build.patches`, empreinte vérifiée). Il corrige `catala explain` pour une `condition` en contexte laissée à sa valeur par défaut et pour l’égalité entre énumérations à contenu calculé. Le contrôle de l’archive exécute ces deux cas. Retirez ce correctif quand Catala l’intègre.
+
 La recette actuelle ne contient aucune empreinte d'archive publiée. L'installateur signale donc `indisponible`. Le contrôle de livraison refuse cette recette. Il ne faut pas publier l'app avant ces étapes :
 
 1. Exécuter le workflow `piecemaker-catala-pack.yml` sur la branche choisie, après autorisation. Les runners macOS arm64 et Windows x64 construisent les mêmes outils et exécutent les contrôles.
