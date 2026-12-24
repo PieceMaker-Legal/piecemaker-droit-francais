@@ -60,7 +60,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 # Repository guidance
 
-Forking CloudCLI. Never modify original code, only plug additions on top so upstream merges stay possible. Clear separation in folder (PieceMaker subfolder). **Never comment inside code files** — self-evident names, one comment in the commit message. **Always commit once a task is over. Never push.**
+Forking CloudCLI. Never modify original code, only plug additions on top so upstream merges stay possible. Clear separation in folder (PieceMaker subfolder). **Never comment inside code files** — self-evident names, one comment in the commit message. **Always commit once a task is over. To commit, test, push, merge or release, follow the `livrer` skill.**
 
 ## Real data NEVER enters the repo
 
