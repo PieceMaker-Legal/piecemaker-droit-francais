@@ -24,6 +24,8 @@ export const VIBE_REASONING_EFFORT: NonNullable<ProviderModelOption['effort']> =
   ],
 };
 
+const REQUIRES_DEFAULT_TEMPERATURE = /^mistral-5-flash(?:-|$)/;
+
 const VIBE_THINKING_BY_EFFORT: Record<string, string> = { none: 'low', high: 'high' };
 
 export function vibeModelOption(alias: string, label: string, description?: string): ProviderModelOption {
@@ -48,7 +50,7 @@ export function buildVibeModelsEnvironment(selectedAlias?: string, effort?: stri
     adjustableReasoning && thinking && model.alias === selectedAlias ? { ...model, thinking } : model,
   ]));
   if (selectedAlias && selectedAlias !== 'local' && !models[selectedAlias]) {
-    models[selectedAlias] = { name: selectedAlias, provider: 'mistral', alias: selectedAlias, display_name: selectedAlias };
+    models[selectedAlias] = { name: selectedAlias, provider: 'mistral', alias: selectedAlias, display_name: selectedAlias, ...(REQUIRES_DEFAULT_TEMPERATURE.test(selectedAlias) ? { temperature: 1 } : {}) };
   }
   return JSON.stringify(models);
 }
