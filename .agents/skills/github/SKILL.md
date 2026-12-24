@@ -1,9 +1,9 @@
 ---
-name: livrer
+name: github
 description: Mène une modification de PieceMaker de la branche à la branche principale, puis à une version publiée. Use when l'utilisateur demande de modifier le code, commiter, pousser, fusionner, livrer ou publier une version.
 ---
 
-# Livrer
+# GitHub
 
 ## Commencer
 
