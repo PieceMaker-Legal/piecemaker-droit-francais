@@ -22,6 +22,16 @@ function isPunctuation(character: string): boolean {
   return !/[\p{L}\p{N}\s]/u.test(character);
 }
 
+function separatesDigits(text: string, index: number): boolean {
+  return /[.,:/-]/.test(text[index]) && /\d\\?$/.test(text.slice(Math.max(0, index - 2), index)) && /\d/.test(text[index + 1] ?? '');
+}
+
+function keepsNumbersWhole(source: string, start: number, end: number): boolean {
+  const cutsStart = /\d/.test(source[start]) && /\d(?:\\?[.,])?$/.test(source.slice(Math.max(0, start - 3), start));
+  const cutsEnd = /\d/.test(source[end - 1]) && /^(?:\\?[.,])?\d/.test(source.slice(end, end + 3));
+  return !cutsStart && !cutsEnd;
+}
+
 function normalizeWithMap(text: string, stripPunctuation: boolean): { norm: string; origin: number[] } {
   const norm: string[] = [];
   const origin: number[] = [];
@@ -34,7 +44,7 @@ function normalizeWithMap(text: string, stripPunctuation: boolean): { norm: stri
         origin.push(index);
         previousSpace = true;
       }
-    } else if (!(stripPunctuation && isPunctuation(character))) {
+    } else if (!(stripPunctuation && isPunctuation(character) && !separatesDigits(text, index))) {
       norm.push(character.toLowerCase());
       origin.push(index);
       previousSpace = false;
@@ -43,21 +53,24 @@ function normalizeWithMap(text: string, stripPunctuation: boolean): { norm: stri
   return { norm: norm.join(''), origin };
 }
 
-function locateNormalized(source: string, quote: string, stripPunctuation: boolean): TextRange | null {
+function locateNormalized(source: string, quote: string, from: number, stripPunctuation: boolean): TextRange | null {
   const needle = normalizeWithMap(quote, stripPunctuation).norm.trim();
   if (!needle) return null;
   const { norm, origin } = normalizeWithMap(source, stripPunctuation);
-  const position = norm.indexOf(needle);
-  if (position < 0) return null;
-  const last = position + needle.length - 1;
-  return { start: origin[position] ?? 0, end: last < origin.length ? origin[last] + 1 : source.length };
+  for (let position = norm.indexOf(needle); position >= 0; position = norm.indexOf(needle, position + 1)) {
+    const start = origin[position];
+    const end = origin[position + needle.length - 1] + 1;
+    if (start >= from && keepsNumbersWhole(source, start, end)) return { start, end };
+  }
+  return null;
 }
 
-export function locateQuote(source: string, quote: string): TextRange | null {
+export function locateQuote(source: string, quote: string, from = 0): TextRange | null {
   if (!source || !quote) return null;
-  const exact = source.indexOf(quote);
-  if (exact >= 0) return { start: exact, end: exact + quote.length };
-  return locateNormalized(source, quote, false) ?? locateNormalized(source, quote, true);
+  for (let start = source.indexOf(quote, from); start >= 0; start = source.indexOf(quote, start + 1)) {
+    if (keepsNumbersWhole(source, start, start + quote.length)) return { start, end: start + quote.length };
+  }
+  return locateNormalized(source, quote, from, false) ?? locateNormalized(source, quote, from, true);
 }
 
 export function quoteRanges(source: string, quote: string): TextRange[] | null {
@@ -65,7 +78,7 @@ export function quoteRanges(source: string, quote: string): TextRange[] | null {
   if (!segments.length) return null;
   const ranges: TextRange[] = [];
   for (const segment of segments) {
-    const range = locateQuote(source, segment);
+    const range: TextRange | null = locateQuote(source, segment, ranges.at(-1)?.end ?? 0);
     if (!range) return null;
     ranges.push(range);
   }

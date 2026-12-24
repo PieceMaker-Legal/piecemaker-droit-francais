@@ -51,35 +51,39 @@ const ELLIPSIS_PATTERN = /\.{3}|…/;
  *   3. espaces + casse + ponctuation normalisés (tolérant/flou)
  * Les offsets indexent le texte source EXTRAIT, pas les octets bruts du fichier.
  */
-function locateQuote(source, quote) {
+function locateQuote(source, quote, from = 0) {
   if (!source || !quote) return null;
 
   // Niveau 1 : exact.
-  const exactIdx = source.indexOf(quote);
-  if (exactIdx >= 0) {
-    return { start: exactIdx, end: exactIdx + quote.length, excerpt: quote };
+  for (let index = source.indexOf(quote, from); index >= 0; index = source.indexOf(quote, index + 1)) {
+    if (keepsNumbersWhole(source, index, index + quote.length)) return { start: index, end: index + quote.length, excerpt: quote };
   }
 
   // Niveau 2 : espaces + casse. Niveau 3 : aussi tolérant à la ponctuation.
   return (
-    locateNormalized(source, quote, {}) ??
-    locateNormalized(source, quote, { stripPunctuation: true })
+    locateNormalized(source, quote, from, {}) ??
+    locateNormalized(source, quote, from, { stripPunctuation: true })
   );
 }
 
-function locateNormalized(source, quote, opts) {
+function keepsNumbersWhole(source, start, end) {
+  const before = source.slice(Math.max(0, start - 3), start);
+  const after = source.slice(end, end + 3);
+  const cutsStart = /\d/.test(source[start]) && /\d(?:\\?[.,])?$/.test(before);
+  const cutsEnd = /\d/.test(source[end - 1]) && /^(?:\\?[.,])?\d/.test(after);
+  return !cutsStart && !cutsEnd;
+}
+
+function locateNormalized(source, quote, from, opts) {
   const { norm, origIdx } = normalizeWithMap(source, opts);
   const needle = normalizeWithMap(quote, opts).norm.trim();
   if (!needle) return null;
-  const pos = norm.indexOf(needle);
-  if (pos < 0) return null;
-  const endNormPos = pos + needle.length;
-  const start = origIdx[pos] ?? 0;
-  const end =
-    endNormPos - 1 < origIdx.length
-      ? origIdx[endNormPos - 1] + 1
-      : source.length;
-  return { start, end, excerpt: source.slice(start, end) };
+  for (let pos = norm.indexOf(needle); pos >= 0; pos = norm.indexOf(needle, pos + 1)) {
+    const start = origIdx[pos];
+    const end = origIdx[pos + needle.length - 1] + 1;
+    if (start >= from && keepsNumbersWhole(source, start, end)) return { start, end, excerpt: source.slice(start, end) };
+  }
+  return null;
 }
 
 /**
@@ -129,10 +133,12 @@ function verifyQuoteAgainstSource(source, quote) {
       // un segment cité.
       .filter((segment) => /[\p{L}\p{N}]/u.test(segment));
     if (!segments.length) return { verified: false, needs_correction: false };
-    const located = segments.map((segment) => ({
-      segment,
-      location: locateQuote(source, segment),
-    }));
+    let from = 0;
+    const located = segments.map((segment) => {
+      const location = locateQuote(source, segment, from);
+      if (location) from = location.end;
+      return { segment, location };
+    });
     if (located.some(({ location }) => !location)) {
       return { verified: false, needs_correction: false };
     }
